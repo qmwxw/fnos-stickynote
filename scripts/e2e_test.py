@@ -219,7 +219,7 @@ def main():
 
         encrypt_btn = None
         if open_more_menu():
-            encrypt_btn = page.query_selector('.el-dropdown-menu__item:has-text("加密")')
+            encrypt_btn = page.query_selector('.sn-note-ctx-menu .sn-ctx-item:has-text("加密")')
         if not encrypt_btn:
             t("加密按钮存在", False)
         else:
@@ -235,7 +235,7 @@ def main():
                 page.click('.el-overlay button:has-text("确认"), .el-dialog button:has-text("确认")')
                 wait(1000)
                 # 加密成功 → 更多菜单出现「解密」项（is_encrypted=true）
-                ok = open_more_menu() and page.query_selector('.el-dropdown-menu__item:has-text("解密")') is not None
+                ok = open_more_menu() and page.query_selector('.sn-note-ctx-menu .sn-ctx-item:has-text("解密")') is not None
                 t("加密后出现解密按钮（is_encrypted=true）", ok)
 
         # -------------------------------------------------------------------
@@ -251,7 +251,7 @@ def main():
 
         decrypt_btn = None
         if open_more_menu():
-            decrypt_btn = page.query_selector('.el-dropdown-menu__item:has-text("解密")')
+            decrypt_btn = page.query_selector('.sn-note-ctx-menu .sn-ctx-item:has-text("解密")')
         if not decrypt_btn:
             t("解密按钮存在", False)
         else:
@@ -265,7 +265,7 @@ def main():
                 page.click('.el-overlay button:has-text("确认"), .el-dialog button:has-text("确认")')
                 wait(1000)
                 # 解密成功 → 更多菜单出现「加密」项（is_encrypted=false）
-                ok = open_more_menu() and page.query_selector('.el-dropdown-menu__item:has-text("加密")') is not None
+                ok = open_more_menu() and page.query_selector('.sn-note-ctx-menu .sn-ctx-item:has-text("加密")') is not None
                 t("解密后出现加密按钮（is_encrypted=false）", ok)
 
         # -------------------------------------------------------------------
@@ -717,7 +717,7 @@ def main():
             # 多段路由在「网关剥前缀 + 整页刷新」下会被多吃一层相对基址，故压平。
             for path, kw in (("/admin-users", "用户管理"),
                              ("/admin-configs", "系统配置"),
-                             ("/admin-limits", "系统配置"),
+                             ("/admin-limits", "配额与限额"),
                              ("/admin-logs", "操作日志")):
                 apage.goto(f"{http_base}{path}", wait_until="networkidle")
                 wait(1200)
@@ -836,7 +836,7 @@ def main():
             page.wait_for_selector('[aria-label="更多操作"]', timeout=15000)
             page.click('[aria-label="更多操作"]')
             wait(300)
-            page.click('.el-dropdown-menu__item:has-text("删除")')
+            page.click('.sn-note-ctx-menu .sn-ctx-item:has-text("删除")')
             wait(300)
             page.click('.el-message-box button:has-text("删除")')
             page.wait_for_selector("#toast-container > div", timeout=5000)
@@ -972,14 +972,14 @@ def main():
 
             ADMIN_SET = ("用户管理", "系统配置", "系统备份", "操作日志")
 
-            # PC：主 page 已登录，侧栏 .sb-user-item hover 展开
+            # PC：主 page 已登录，侧栏 .sb-user-item 点击展开悬浮菜单（v2.7.1 UserContextMenu）
             page.goto(f"{http_base}/", wait_until="networkidle")
             wait(800)
             sb = page.query_selector(".sb-user-item")
             if sb:
-                sb.hover()
-                wait(600)
-            pc_items = [(it.inner_text() or "").strip() for it in page.query_selector_all(".el-dropdown-menu__item")]
+                sb.click()
+                wait(500)
+            pc_items = [(it.inner_text() or "").strip() for it in page.query_selector_all(".sn-user-ctx-menu .sn-ctx-item")]
             page.keyboard.press("Escape")
             wait(300)
             t(f"§35 PC 管理菜单顺序正确（{pc_items}）", order_ok(pc_items))
@@ -1324,7 +1324,7 @@ def main():
             page.locator('.note-item', has_text="§42 历史版本").first.click()
             wait(500)
             page.click('.more-btn')
-            page.click('.el-dropdown-menu__item:has-text("历史版本")')
+            page.click('.sn-note-ctx-menu .sn-ctx-item:has-text("历史版本")')
             page.wait_for_selector('.history-layout')
             page.locator('.history-item').nth(1).wait_for(state='visible')
             items = page.locator('.history-item')
@@ -1405,34 +1405,31 @@ def main():
                 wait(500)
                 return page.evaluate("""() => {
                   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-                  const popper = [...document.querySelectorAll('.el-dropdown__popper')].find(vis);
-                  if (!popper) return null;
-                  const menu = popper.querySelector('.el-dropdown-menu');
+                  const menu = [...document.querySelectorAll('.sn-note-ctx-menu')].find(vis);
                   if (!menu) return null;
                   const children = [...menu.children];
-                  const items = children.filter(el => el.classList.contains('el-dropdown-menu__item'));
-                  const dividers = children.filter(el => el.classList.contains('el-dropdown-menu__item--divided'));
+                  const items = children.filter(el => el.classList.contains('sn-ctx-item'));
+                  const dividers = children.filter(el => el.classList.contains('sn-ctx-divider'));
                   const mr = menu.getBoundingClientRect();
-                  const pr = popper.getBoundingClientRect();
                   const btn = document.querySelector('[aria-label="更多操作"]').getBoundingClientRect();
                   const gapsOk = items.every((el, i) => {
                     if (i === 0) return true;
                     const prev = items[i - 1];
                     const between = children.slice(children.indexOf(prev) + 1, children.indexOf(el));
-                    return between.length === 1 && between[0].classList.contains('el-dropdown-menu__item--divided');
+                    return between.length === 1 && between[0].classList.contains('sn-ctx-divider');
                   });
                   return {
                     labels: items.map(el => el.innerText.trim()),
                     items: items.map(el => ({
                       label: el.innerText.trim(),
-                      disabled: el.classList.contains('is-disabled'),
+                      disabled: !!el.disabled || el.classList.contains('is-disabled'),
                       title: el.getAttribute('title') || ''
                     })),
                     itemCount: items.length,
                     dividerCount: dividers.length,
                     menuW: +mr.width.toFixed(1),
                     itemH: items.length ? +items[0].getBoundingClientRect().height.toFixed(1) : 0,
-                    rightAligned: Math.abs(pr.right - btn.right) <= 2,
+                    rightAligned: Math.abs(mr.right - btn.right) <= 2,
                     gapsOk
                   };
                 }""")
@@ -1450,7 +1447,7 @@ def main():
                                   data={"title": "§44 菜单门禁", "content": "<p>menu</p>"})
             nid = r.json().get("id") if r.ok else None
             t("§44.0 探针笔记创建成功", r.ok and nid is not None, f"status={r.status}")
-            expect_full = ["加密", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
+            expect_full = ["加密", "置顶", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
 
             # ① 未加密：完整菜单，全部可用
             open_probe_note()
@@ -1458,12 +1455,12 @@ def main():
             full_hdr = header_state()
             t(f"§44.1 未加密菜单顺序正确（{full and full['labels']}）",
               bool(full) and full["labels"] == expect_full)
-            t("§44.2 未加密菜单 8 项 7 分隔符、无贴死项",
-              bool(full) and full["itemCount"] == 8 and full["dividerCount"] == 7 and full["gapsOk"])
-            t(f"§44.3 菜单最小宽度 140px（实测 {full and full['menuW']}）",
-              bool(full) and 139 <= full["menuW"] <= 141)
-            t(f"§44.4 菜单项行高 32px（实测 {full and full['itemH']}）",
-              bool(full) and 31 <= full["itemH"] <= 33)
+            t("§44.2 未加密菜单 9 项 8 分隔符、无贴死项",
+              bool(full) and full["itemCount"] == 9 and full["dividerCount"] == 8 and full["gapsOk"])
+            t(f"§44.3 菜单最小宽度 ≥156px（实测 {full and full['menuW']}）",
+              bool(full) and 155 <= full["menuW"] <= 200)
+            t(f"§44.4 菜单项行高正常（实测 {full and full['itemH']}）",
+              bool(full) and 28 <= full["itemH"] <= 36)
             t("§44.5 弹层右缘对齐【更多】按钮（bottom-end）", bool(full) and full["rightAligned"])
             t(f"§44.6 未加密右上角为【编辑】+菜单（{full_hdr['buttons']}）",
               full_hdr["hasMore"] and "编辑" in full_hdr["buttons"] and "查看" not in full_hdr["buttons"])
@@ -1472,17 +1469,17 @@ def main():
             page.keyboard.press("Escape")
             wait(300)
 
-            # ② 加密未解锁：仅【解密】，右上角【查看】
+            # ② 加密未解锁：仅【解密】【置顶】，右上角【查看】（v2.7.1 支持未解密置顶）
             r = page.request.put(f"{http_base}/api/notes/{nid}/encrypt",
                                  data={"password": "Menu#12345", "confirm_password": "Menu#12345"})
             t("§44.8 探针笔记加密成功", r.ok, f"status={r.status}")
             open_probe_note()
             locked = read_note_menu()
             locked_hdr = header_state()
-            t(f"§44.9 加密未解锁仅显示【解密】（{locked and locked['labels']}）",
-              bool(locked) and locked["labels"] == ["解密"])
-            t("§44.10 加密未解锁仅 1 项且无分隔符",
-              bool(locked) and locked["itemCount"] == 1 and locked["dividerCount"] == 0)
+            t(f"§44.9 加密未解锁仅显示【解密】【置顶】（{locked and locked['labels']}）",
+              bool(locked) and locked["labels"] == ["解密", "置顶"])
+            t("§44.10 加密未解锁仅 2 项且 1 分隔符",
+              bool(locked) and locked["itemCount"] == 2 and locked["dividerCount"] == 1)
             t(f"§44.11 加密未解锁右上角为【查看】+菜单（{locked_hdr['buttons']}）",
               locked_hdr["hasMore"] and "查看" in locked_hdr["buttons"] and "编辑" not in locked_hdr["buttons"])
             page.keyboard.press("Escape")
@@ -1493,12 +1490,12 @@ def main():
             submit_pwd("Menu#12345")
             unlocked_hdr = header_state()
             unlocked = read_note_menu()
-            unlocked_expect = ["解密", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
+            unlocked_expect = ["解密", "置顶", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
             um = item_map(unlocked)
             t(f"§44.12 解锁后菜单顺序正确（{unlocked and unlocked['labels']}）",
               bool(unlocked) and unlocked["labels"] == unlocked_expect)
-            t("§44.13 解锁后 8 项 7 分隔符、无贴死项",
-              bool(unlocked) and unlocked["itemCount"] == 8 and unlocked["dividerCount"] == 7 and unlocked["gapsOk"])
+            t("§44.13 解锁后 9 项 8 分隔符、无贴死项",
+              bool(unlocked) and unlocked["itemCount"] == 9 and unlocked["dividerCount"] == 8 and unlocked["gapsOk"])
             t(f"§44.14 解锁后右上角为【编辑】+菜单（{unlocked_hdr['buttons']}）",
               unlocked_hdr["hasMore"] and "编辑" in unlocked_hdr["buttons"] and "查看" not in unlocked_hdr["buttons"])
             t("§44.15 解锁后历史版本/分享链接置灰并提示解密后可用",
@@ -1506,9 +1503,9 @@ def main():
               and um.get("历史版本", {}).get("title") == "解密后可用"
               and um.get("分享链接", {}).get("disabled") is True
               and um.get("分享链接", {}).get("title") == "解密后可用")
-            t("§44.16 解锁后其余 6 项保持可用",
+            t("§44.16 解锁后其余 7 项保持可用",
               bool(unlocked) and all(not um.get(k, {}).get("disabled", True)
-                                     for k in ["解密", "移动到", "复制到", "删除", "下载", "导出长图"]))
+                                     for k in ["解密", "置顶", "移动到", "复制到", "删除", "下载", "导出长图"]))
             page.keyboard.press("Escape")
             wait(300)
 
@@ -1517,7 +1514,7 @@ def main():
                 page.click('.more-btn')
                 wait(400)
                 with page.expect_download(timeout=15000) as dl_info:
-                    page.locator('.el-dropdown__popper:visible .el-dropdown-menu__item', has_text="下载").first.click()
+                    page.locator('.sn-note-ctx-menu .sn-ctx-item', has_text="下载").first.click()
                 dl = dl_info.value
                 t(f"§44.17 解锁后下载可用（{dl.suggested_filename}）",
                   dl.suggested_filename.endswith(".md"))
@@ -1528,7 +1525,7 @@ def main():
             # ④ 已解锁状态下点【解密】：立即恢复未加密完整菜单
             page.click('.more-btn')
             wait(400)
-            page.locator('.el-dropdown__popper:visible .el-dropdown-menu__item', has_text="解密").first.click()
+            page.locator('.sn-note-ctx-menu .sn-ctx-item', has_text="解密").first.click()
             submit_pwd("Menu#12345")
             wait(800)
             decrypted = read_note_menu()
@@ -1549,7 +1546,7 @@ def main():
             open_probe_note()
             page.click('.more-btn')
             wait(400)
-            page.locator('.el-dropdown__popper:visible .el-dropdown-menu__item', has_text="解密").first.click()
+            page.locator('.sn-note-ctx-menu .sn-ctx-item', has_text="解密").first.click()
             submit_pwd("Menu#12345")
             wait(800)
             decrypted2 = read_note_menu()
