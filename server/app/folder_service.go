@@ -54,15 +54,20 @@ func (s *FolderService) List(userID int64, granted ...map[int64]struct{}) ([]mod
 	return model.ListFolders(userID, granted...)
 }
 
-// Create 新建自定义文件夹。server 模式：事务内 CREATE 事件（version=1）。
+// Create 新建 1 级自定义文件夹（兼容既有签名，内部委托 CreateInParent）。
 func (s *FolderService) Create(userID int64, name string) (*model.Folder, error) {
+	return s.CreateInParent(userID, name, nil)
+}
+
+// CreateInParent 新建 1/2/3 级自定义文件夹。server 模式：事务内 CREATE 事件（version=1）。
+func (s *FolderService) CreateInParent(userID int64, name string, parentID *int64) (*model.Folder, error) {
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	id, err := model.CreateFolderTx(tx, userID, name)
+	id, err := model.CreateFolderInParentTx(tx, userID, name, parentID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,8 +110,8 @@ func (s *FolderService) Rename(id, userID int64, name string) error {
 	return tx.Commit()
 }
 
-// Move 排序移动（up/down/top/bottom）。server 模式：变化行逐 folder version++，
-// 整次移动产**单条 FOLDER_ORDER 事件**（§55 单一 seq，整批原子）；次序无变化 = 零事件（幂等）。
+// Move 同级排序移动（up/down/top/bottom）。server 模式：同级内变化行逐 folder version++，
+// 整次移动产**单条 FOLDER_ORDER 事件**（携带 parent_sync_id 作用域）；次序无变化 = 零事件（幂等）。
 func (s *FolderService) Move(id, userID int64, position string) error {
 	tx, err := database.DB.Begin()
 	if err != nil {
@@ -114,12 +119,12 @@ func (s *FolderService) Move(id, userID int64, position string) error {
 	}
 	defer tx.Rollback()
 
-	order, changed, err := model.MoveFolderComputeOrderTx(tx, id, userID, position)
+	parentID, order, changed, err := model.MoveFolderComputeOrderWithParentTx(tx, id, userID, position)
 	if err != nil {
 		return err
 	}
 	if len(changed) > 0 {
-		if err := s.outboxFolderOrder(tx); err != nil {
+		if err := s.outboxFolderOrder(tx, parentID); err != nil {
 			return err
 		}
 	}
@@ -140,7 +145,14 @@ func (s *FolderService) Move(id, userID int64, position string) error {
 		for _, vr := range versions {
 			orderIDs = append(orderIDs, vr.SyncID)
 		}
-		if _, err := changelog.AppendFolderOrderChange(tx, userID, orderIDs, versions, ""); err != nil {
+		ps := ""
+		if parentID != nil && *parentID > 0 {
+			ps, err = model.FolderSyncIDTx(tx, *parentID)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := changelog.AppendFolderOrderChange(tx, userID, orderIDs, versions, "", &ps); err != nil {
 			return err
 		}
 	}

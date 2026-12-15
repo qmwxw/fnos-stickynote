@@ -6,10 +6,11 @@ import "database/sql"
 // 返回错误即回滚业务写，禁止出现业务已提交但 Outbox 缺失的中间态。
 // Web 服务端路径不设置 hooks，行为保持不变。
 type LocalSyncHooks struct {
-	Note         func(tx *sql.Tx, noteID int64, operation string) error
-	Folder       func(tx *sql.Tx, folderID int64, operation string) error
-	FolderDelete func(tx *sql.Tx, syncID, name string, version int64) error
-	FolderOrder  func(tx *sql.Tx) error
+	Note              func(tx *sql.Tx, noteID int64, operation string) error
+	Folder            func(tx *sql.Tx, folderID int64, operation string) error
+	FolderDelete      func(tx *sql.Tx, syncID, name string, version int64) error
+	FolderOrder       func(tx *sql.Tx) error
+	FolderOrderScoped func(tx *sql.Tx, parentID *int64) error
 }
 
 func (s *NoteService) outboxNote(tx *sql.Tx, id int64, operation string) error {
@@ -40,8 +41,14 @@ func (s *FolderService) outboxNote(tx *sql.Tx, id int64, operation string) error
 	return s.LocalHooks.Note(tx, id, operation)
 }
 
-func (s *FolderService) outboxFolderOrder(tx *sql.Tx) error {
-	if s.serverEvents || s.LocalHooks == nil || s.LocalHooks.FolderOrder == nil {
+func (s *FolderService) outboxFolderOrder(tx *sql.Tx, parentID *int64) error {
+	if s.serverEvents || s.LocalHooks == nil {
+		return nil
+	}
+	if s.LocalHooks.FolderOrderScoped != nil {
+		return s.LocalHooks.FolderOrderScoped(tx, parentID)
+	}
+	if s.LocalHooks.FolderOrder == nil {
 		return nil
 	}
 	return s.LocalHooks.FolderOrder(tx)

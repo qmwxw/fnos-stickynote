@@ -25,8 +25,10 @@ const ERROR_RULES = [
   [/wrong password/i, 403, 'WRONG_PASSWORD', '密码错误'],
   // v2.3.0 文件夹访问锁：桌面 ensureFolderUnlocked 返回 model.ErrFolderLocked
   [/folder is locked/i, 423, 'FOLDER_LOCKED', '文件夹已加密，请先解锁'],
-  [/folder not empty/i, 409, 'FOLDER_NOT_EMPTY', '文件夹内还有笔记，无法删除'],
+  [/folder not empty/i, 409, 'FOLDER_NOT_EMPTY', '文件夹内还有笔记或子文件夹，无法删除'],
   [/folder name exists/i, 409, 'FOLDER_NAME_EXISTS', '文件夹名称已存在'],
+  [/folder depth exceeded/i, 400, 'FOLDER_DEPTH_EXCEEDED', '文件夹最多支持 3 级'],
+  [/invalid parent folder/i, 400, 'INVALID_PARENT_FOLDER', '父文件夹不存在'],
   [/default folder is immutable/i, 400, 'FOLDER_IMMUTABLE', '默认文件夹不可修改'],
   [/folder not found/i, 404, '', '文件夹不存在'],
   [/already encrypted/i, 400, 'ALREADY_ENCRYPTED', '内容已加密'],
@@ -137,6 +139,9 @@ const ROUTES = [
   ['POST', /^\/notes\/(\d+)\/copy$/, async (m, c) => ({
     data: await svc().CopyNote(idOf(m), normFolder(bodyOf(c).folder_id)), status: 201
   })],
+  ['PUT', /^\/notes\/(\d+)\/pin$/, async (m, c) => ({
+    data: await svc().PinNote(idOf(m), !!bodyOf(c).is_pinned)
+  })],
   ['POST', /^\/notes\/batch-delete$/, async (m, c) => ({ data: await svc().BatchDelete(bodyOf(c).ids || []) })],
 
   ['PUT', /^\/notes\/(\d+)\/encrypt$/, async (m, c) => {
@@ -160,7 +165,15 @@ const ROUTES = [
   ['DELETE', /^\/trash\/notes$/, async () => ({ data: await svc().EmptyTrash() })],
 
   ['GET', /^\/folders$/, async () => ({ data: { folders: await svc().ListFolders() } })],
-  ['POST', /^\/folders$/, async (m, c) => ({ data: await svc().CreateFolder(bodyOf(c).name), status: 201 })],
+  ['POST', /^\/folders$/, async (m, c) => {
+    const b = bodyOf(c)
+    const pid = b.parent_id ? Number(b.parent_id) : null
+    const s = svc()
+    if (pid && typeof s.CreateFolderInParent === 'function') {
+      return { data: await s.CreateFolderInParent(b.name, pid), status: 201 }
+    }
+    return { data: await s.CreateFolder(b.name), status: 201 }
+  }],
   // v2.3.0 文件夹访问锁
   ['PUT', /^\/folders\/(\d+)\/encrypt$/, async (m, c) => {
     const b = bodyOf(c)

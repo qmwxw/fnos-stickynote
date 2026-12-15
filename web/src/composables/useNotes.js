@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { message } from '@/utils/message'
 import { getNotes, createNote, deleteNote, getNote } from '@/api/note'
+import { compareNotesWithPin, insertNoteRespectingPin } from '@/utils/note'
 import api from '@/api/request'
 
 // 列表分页口径（2026-10-15 用户需求）：主页第二栏默认 20 条 + 滚动触底续载 20 条。
@@ -120,7 +121,7 @@ export function useNotes(currentNote, currentTagInput) {
       const payload = { title: '新笔记', content: '<p></p>', tags: '' }
       if (folderID) payload.folder_id = folderID
       const { data } = await createNote(payload)
-      notes.value.unshift(data)
+      insertNoteRespectingPin(notes.value, data)
       currentNote.value = { ...data }
       currentTagInput.value = []
       return data
@@ -185,7 +186,7 @@ export function useNotes(currentNote, currentTagInput) {
       if (typeof version === 'number') patch.version = version
       if (typeof updatedAt === 'string' && updatedAt) patch.updated_at = updatedAt
       notes.value[idx] = { ...notes.value[idx], ...patch }
-      notes.value.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+      notes.value.sort(compareNotesWithPin)
     }
     recentNotes.value = [...notes.value]
       .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))

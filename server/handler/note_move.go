@@ -127,3 +127,44 @@ func CopyNoteToFolder(c *gin.Context) {
 		fmt.Sprintf("note=%d new_note=%d folder=%v", id, note.ID, folderID))
 	c.JSON(http.StatusCreated, note)
 }
+
+type pinNoteRequest struct {
+	IsPinned bool `json:"is_pinned"`
+}
+
+// PinNote PUT /notes/:id/pin — 置顶或取消置顶笔记（v2.7.1）。
+func PinNote(c *gin.Context) {
+	userID, _ := c.Get("userID")
+	id, ok := parseNoteID(c)
+	if !ok {
+		return
+	}
+	var req pinNoteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
+	isPinned, pinnedAt, ver, err := app.NewServerNoteService(0).SetNotePinned(id, userID.(int64), req.IsPinned)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "笔记不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新置顶状态失败"})
+		return
+	}
+	logger.AuditEvent("note_pin", c.GetString("username"), c.ClientIP(), "success",
+		fmt.Sprintf("note=%d pinned=%v", id, isPinned))
+	resp := gin.H{
+		"message":   "更新成功",
+		"is_pinned": isPinned,
+		"version":   ver,
+	}
+	if pinnedAt != nil {
+		resp["pinned_at"] = pinnedAt
+	}
+	c.JSON(http.StatusOK, resp)
+}

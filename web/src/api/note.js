@@ -98,3 +98,8 @@ export function moveNoteToFolder(id, folderId) {
 export function copyNoteToFolder(id, folderId) {
   return api.post(`/notes/${id}/copy`, { folder_id: folderId })
 }
+
+// v2.7.1 笔记置顶/取消置顶（不改 updated_at，不生成历史版本）
+export function pinNote(id, isPinned) {
+  return api.put(`/notes/${id}/pin`, { is_pinned: !!isPinned })
+}

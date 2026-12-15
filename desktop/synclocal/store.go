@@ -178,17 +178,21 @@ func BuildNotePayload(db syncQueryer, noteID int64) (string, error) {
 			DeletedAt    *time.Time `json:"deleted_at"`
 			Version      int64      `json:"version"`
 			FolderSyncID *string    `json:"folder_sync_id"`
+			IsPinned     bool       `json:"-"`
+			PinnedAt     *time.Time `json:"-"`
 			Refs         []refRow   `json:"-"`
 		}
 		syncID, folderSync sql.NullString
-		deleted            sql.NullTime
+		deleted, pinnedAt  sql.NullTime
+		isPinned           int
 	)
 	err := db.QueryRow(`SELECT n.sync_id, n.title, n.content, n.tags, n.is_encrypted, n.encrypt_password_hash,
-			n.encrypted_content, n.created_at, n.updated_at, n.deleted_at, n.version, f.sync_id
+			n.encrypted_content, n.created_at, n.updated_at, n.deleted_at, n.version, f.sync_id,
+			COALESCE(n.is_pinned, 0), n.pinned_at
 		FROM notes n LEFT JOIN note_folders f ON f.id = n.folder_id AND f.user_id = n.user_id
 		WHERE n.id = ?`, noteID).
 		Scan(&syncID, &p.Title, &p.Content, &p.Tags, &p.IsEncrypted, &p.Hash, &p.Encrypted,
-			&p.CreatedAt, &p.UpdatedAt, &deleted, &p.Version, &folderSync)
+			&p.CreatedAt, &p.UpdatedAt, &deleted, &p.Version, &folderSync, &isPinned, &pinnedAt)
 	if err != nil {
 		return "", fmt.Errorf("build local payload note %d: %w", noteID, err)
 	}
@@ -203,6 +207,11 @@ func BuildNotePayload(db syncQueryer, noteID int64) (string, error) {
 	if folderSync.Valid {
 		f := folderSync.String
 		p.FolderSyncID = &f
+	}
+	p.IsPinned = isPinned != 0
+	if pinnedAt.Valid {
+		t := pinnedAt.Time
+		p.PinnedAt = &t
 	}
 	rows, err := db.Query(`SELECT u.filename, COALESCE(up.size, 0) FROM note_uploads u
 		LEFT JOIN uploads up ON up.filename = u.filename WHERE u.note_id = ?`, noteID)
@@ -225,6 +234,7 @@ func BuildNotePayload(db syncQueryer, noteID int64) (string, error) {
 		Sha256   string `json:"sha256"`
 		Size     int64  `json:"size"`
 	}
+	pinFlag := p.IsPinned
 	out := struct {
 		SyncID              string     `json:"sync_id"`
 		Title               string     `json:"title"`
@@ -239,8 +249,10 @@ func BuildNotePayload(db syncQueryer, noteID int64) (string, error) {
 		Version             int64      `json:"version"`
 		FolderSyncID        *string    `json:"folder_sync_id"`
 		AttachmentRefs      []refOut   `json:"attachment_refs"`
+		IsPinned            *bool      `json:"is_pinned,omitempty"`
+		PinnedAt            *time.Time `json:"pinned_at,omitempty"`
 	}{p.SyncID, p.Title, p.Content, p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-		p.CreatedAt, p.UpdatedAt, p.DeletedAt, p.Version, p.FolderSyncID, []refOut{}}
+		p.CreatedAt, p.UpdatedAt, p.DeletedAt, p.Version, p.FolderSyncID, []refOut{}, &pinFlag, p.PinnedAt}
 	for _, r := range p.Refs {
 		out.AttachmentRefs = append(out.AttachmentRefs, refOut{Filename: r.Filename, Size: r.Size})
 	}
@@ -292,24 +304,31 @@ func IsDirty(db *sql.DB, entitySyncID string) (bool, error) {
 
 // FolderRef 删除前捕获的行引用（DELETE 入队时行已不存在）。
 type FolderRef struct {
-	SyncID      string
-	Name        string
-	Version     int64
-	IsEncrypted bool
-	Hash        string
+	SyncID       string
+	ParentSyncID string
+	Name         string
+	Version      int64
+	IsEncrypted  bool
+	Hash         string
 }
 
 // GetFolderRef 读本地文件夹引用（无 sync_id 视为未初始化，ok=false）。
 func GetFolderRef(db syncQueryer, folderID int64) (FolderRef, bool) {
 	var r FolderRef
-	var syncID sql.NullString
+	var syncID, parentSync sql.NullString
 	var encrypted int
-	err := db.QueryRow(`SELECT sync_id, name, version, is_encrypted, encrypt_password_hash FROM note_folders WHERE id = ?`, folderID).
-		Scan(&syncID, &r.Name, &r.Version, &encrypted, &r.Hash)
+	err := db.QueryRow(`SELECT f.sync_id, pf.sync_id, f.name, f.version, f.is_encrypted, f.encrypt_password_hash
+		FROM note_folders f
+		LEFT JOIN note_folders pf ON pf.id = f.parent_id AND pf.user_id = f.user_id
+		WHERE f.id = ?`, folderID).
+		Scan(&syncID, &parentSync, &r.Name, &r.Version, &encrypted, &r.Hash)
 	if err != nil || !syncID.Valid || syncID.String == "" {
 		return r, false
 	}
 	r.SyncID = syncID.String
+	if parentSync.Valid {
+		r.ParentSyncID = parentSync.String
+	}
 	r.IsEncrypted = encrypted != 0
 	return r, true
 }
@@ -322,8 +341,9 @@ func EnqueueFolderOp(db syncQueryer, folderID int64, operation string) error {
 	}
 	enc := r.IsEncrypted
 	hash := r.Hash
+	ps := r.ParentSyncID
 	payload, err := json.Marshal(syncspec.FolderPayload{
-		SyncID: r.SyncID, Name: r.Name, Version: r.Version,
+		SyncID: r.SyncID, ParentSyncID: &ps, Name: r.Name, Version: r.Version,
 		IsEncrypted: &enc, EncryptPasswordHash: &hash,
 	})
 	if err != nil {
@@ -355,10 +375,28 @@ func EnqueueFolderDeleteOpTx(tx *sql.Tx, r FolderRef) error {
 	return EnqueueFolderDeleteOp(tx, r)
 }
 
-// EnqueueFolderOrderOp 本地重排后入队集合级 op：全序数组 + 逐 folder base（§55）。
-// entity_sync_id 为空串（服务端按单例键判重，ADR-002 R4）。
+// EnqueueFolderOrderOp 本地重排后入队集合级 op（1 级根目录兼容入口）。
 func EnqueueFolderOrderOp(db syncQueryer) error {
-	rows, err := db.Query(`SELECT sync_id, version FROM note_folders WHERE sync_id IS NOT NULL AND sync_id != '' ORDER BY sort_order ASC, id ASC`)
+	return EnqueueFolderOrderOpScoped(db, nil)
+}
+
+// EnqueueFolderOrderOpScoped 本地同级重排后入队集合级 op：携带 parent_sync_id 作用域 +
+// 同级全序数组 + 逐 folder base（§55）。entity_sync_id 置为 parent_sync_id（根目录为空串）。
+func EnqueueFolderOrderOpScoped(db syncQueryer, parentID *int64) error {
+	var pKey int64
+	parentSync := ""
+	if parentID != nil && *parentID > 0 {
+		pKey = *parentID
+		var ps sql.NullString
+		if err := db.QueryRow(`SELECT sync_id FROM note_folders WHERE id = ?`, pKey).Scan(&ps); err != nil {
+			return fmt.Errorf("read parent folder %d sync_id: %w", pKey, err)
+		}
+		if !ps.Valid || ps.String == "" {
+			return fmt.Errorf("parent folder %d missing sync_id", pKey)
+		}
+		parentSync = ps.String
+	}
+	rows, err := db.Query(`SELECT sync_id, version FROM note_folders WHERE sync_id IS NOT NULL AND sync_id != '' AND COALESCE(parent_id, 0) = ? ORDER BY sort_order ASC, id ASC`, pKey)
 	if err != nil {
 		return err
 	}
@@ -377,18 +415,23 @@ func EnqueueFolderOrderOp(db syncQueryer) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(syncspec.FolderOrderPayload{Order: order, Bases: bases})
+	payload, err := json.Marshal(syncspec.FolderOrderPayload{ParentSyncID: &parentSync, Order: order, Bases: bases})
 	if err != nil {
 		return fmt.Errorf("marshal folder order payload: %w", err)
 	}
 	_, err = db.Exec(`INSERT INTO sync_outbox (op_id, entity_type, entity_sync_id, operation, base_version, payload)
-		VALUES (?, 'FOLDER_ORDER', '', 'UPDATE', NULL, ?)`, randID(), string(payload))
+		VALUES (?, 'FOLDER_ORDER', ?, 'UPDATE', NULL, ?)`, randID(), parentSync, string(payload))
 	return err
 }
 
-// EnqueueFolderOrderOpTx 在文件夹排序事务内入队。
+// EnqueueFolderOrderOpTx 在文件夹排序事务内入队（1 级根目录兼容入口）。
 func EnqueueFolderOrderOpTx(tx *sql.Tx) error {
-	return EnqueueFolderOrderOp(tx)
+	return EnqueueFolderOrderOpScoped(tx, nil)
+}
+
+// EnqueueFolderOrderOpScopedTx 在同级文件夹排序事务内入队。
+func EnqueueFolderOrderOpScopedTx(tx *sql.Tx, parentID *int64) error {
+	return EnqueueFolderOrderOpScoped(tx, parentID)
 }
 
 // addConflict 记一条冲突。entityType/operation 是处置面的前提（applyNoteChange/applyFolderChange

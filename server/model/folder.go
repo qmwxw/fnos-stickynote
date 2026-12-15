@@ -18,27 +18,34 @@ import (
 // DefaultFolderName 默认文件夹名（禁止自定义文件夹使用，避免歧义）
 const DefaultFolderName = "我的笔记"
 
-// MaxFoldersPerUser 单用户自定义文件夹上限
-const MaxFoldersPerUser = 50
+// MaxFoldersPerUser 单用户自定义文件夹上限（v2.7.1 支持 2/3 级目录后由 50 提升至 100）
+const MaxFoldersPerUser = 100
+
+// MaxFolderDepth 自定义文件夹最大层级深度（1=根目录，2=二级，3=三级）
+const MaxFolderDepth = 3
 
 // MaxFolderNameLen 文件夹名长度上限（rune 计）
 const MaxFolderNameLen = 32
 
 var (
-	ErrFolderNotFound   = errors.New("folder not found")
-	ErrFolderNotEmpty   = errors.New("folder not empty")
-	ErrFolderNameExists = errors.New("folder name exists")
-	ErrFolderDefault    = errors.New("default folder is immutable")
+	ErrFolderNotFound      = errors.New("folder not found")
+	ErrFolderNotEmpty      = errors.New("folder not empty")
+	ErrFolderNameExists    = errors.New("folder name exists")
+	ErrFolderDefault       = errors.New("default folder is immutable")
+	ErrFolderDepthExceeded = errors.New("folder depth exceeded")
+	ErrFolderInvalidParent = errors.New("invalid parent folder")
 )
 
 // Folder 文件夹（API 视图）。ID 为 nil 表示虚拟默认文件夹"我的笔记"。
 type Folder struct {
-	ID        *int64 `json:"id"` // null = 默认文件夹（folder_id IS NULL）
+	ID        *int64 `json:"id"`        // null = 默认文件夹（folder_id IS NULL）
+	ParentID  *int64 `json:"parent_id"` // null = 1 级根目录
+	Depth     int    `json:"depth"`     // 1/2/3（虚拟默认文件夹为 0）
 	UserID    int64  `json:"-"`
 	Name      string `json:"name"`
 	SortOrder int    `json:"sort_order"`
 	Version   int64  `json:"version"`    // P1 批次2（§18）：乐观锁/CAS 基点；虚拟默认文件夹恒为 0
-	NoteCount int    `json:"note_count"` // 未删除笔记数（锁定且本会话未解锁时为 0）
+	NoteCount int    `json:"note_count"` // 未删除直属笔记数（锁定且本会话未解锁时为 0）
 	IsDefault bool   `json:"is_default"`
 	// v2.3.0 文件夹访问锁：仅暴露锁定态，密码哈希绝不下发。
 	IsEncrypted         bool      `json:"is_encrypted"`
@@ -110,7 +117,7 @@ func ListFolders(userID int64, granted ...map[int64]struct{}) ([]Folder, error) 
 	}
 
 	rows, err := database.DB.Query(
-		"SELECT id, name, sort_order, version, is_encrypted, created_at FROM note_folders WHERE user_id = ? ORDER BY sort_order ASC, id ASC",
+		"SELECT id, parent_id, name, sort_order, version, is_encrypted, created_at FROM note_folders WHERE user_id = ? ORDER BY COALESCE(parent_id, 0) ASC, sort_order ASC, id ASC",
 		userID,
 	)
 	if err != nil {
@@ -130,13 +137,20 @@ func ListFolders(userID int64, granted ...map[int64]struct{}) ([]Folder, error) 
 		CreatedAt: now,
 	}}
 
+	parentByID := map[int64]*int64{}
 	for rows.Next() {
 		var f Folder
 		var id int64
-		if err := rows.Scan(&id, &f.Name, &f.SortOrder, &f.Version, &f.IsEncrypted, &f.CreatedAt); err != nil {
+		var pid sql.NullInt64
+		if err := rows.Scan(&id, &pid, &f.Name, &f.SortOrder, &f.Version, &f.IsEncrypted, &f.CreatedAt); err != nil {
 			return nil, err
 		}
 		f.ID = &id
+		if pid.Valid && pid.Int64 > 0 {
+			v := pid.Int64
+			f.ParentID = &v
+		}
+		parentByID[id] = f.ParentID
 		f.UserID = userID
 		f.NoteCount = counts[id]
 		if f.IsEncrypted {
@@ -146,17 +160,39 @@ func ListFolders(userID int64, granted ...map[int64]struct{}) ([]Folder, error) 
 		}
 		folders = append(folders, f)
 	}
+	for i := range folders {
+		if folders[i].ID == nil {
+			continue
+		}
+		folders[i].Depth = computeFolderDepth(*folders[i].ID, parentByID)
+	}
 	return folders, nil
+}
+
+func computeFolderDepth(id int64, parentByID map[int64]*int64) int {
+	depth := 1
+	cur := parentByID[id]
+	seen := map[int64]bool{id: true}
+	for cur != nil && depth <= MaxFolderDepth+2 {
+		if seen[*cur] {
+			break
+		}
+		seen[*cur] = true
+		depth++
+		cur = parentByID[*cur]
+	}
+	return depth
 }
 
 // GetFolder 取单个自定义文件夹（校验归属）。
 func GetFolder(id, userID int64) (*Folder, error) {
 	var f Folder
 	var fid int64
+	var pid sql.NullInt64
 	err := database.DB.QueryRow(
-		"SELECT id, name, sort_order, version, is_encrypted, encrypt_password_hash, created_at FROM note_folders WHERE id = ? AND user_id = ?",
+		"SELECT id, parent_id, name, sort_order, version, is_encrypted, encrypt_password_hash, created_at FROM note_folders WHERE id = ? AND user_id = ?",
 		id, userID,
-	).Scan(&fid, &f.Name, &f.SortOrder, &f.Version, &f.IsEncrypted, &f.EncryptPasswordHash, &f.CreatedAt)
+	).Scan(&fid, &pid, &f.Name, &f.SortOrder, &f.Version, &f.IsEncrypted, &f.EncryptPasswordHash, &f.CreatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrFolderNotFound
@@ -164,7 +200,28 @@ func GetFolder(id, userID int64) (*Folder, error) {
 		return nil, err
 	}
 	f.ID = &fid
+	if pid.Valid && pid.Int64 > 0 {
+		v := pid.Int64
+		f.ParentID = &v
+	}
 	f.UserID = userID
+	// 计算层级深度（串行短查询，避免持连接嵌套）
+	depth := 1
+	cur := f.ParentID
+	for cur != nil && depth <= MaxFolderDepth+2 {
+		var next sql.NullInt64
+		if qerr := database.DB.QueryRow("SELECT parent_id FROM note_folders WHERE id = ? AND user_id = ?", *cur, userID).Scan(&next); qerr != nil {
+			break
+		}
+		depth++
+		if next.Valid && next.Int64 > 0 {
+			v := next.Int64
+			cur = &v
+		} else {
+			cur = nil
+		}
+	}
+	f.Depth = depth
 	return &f, nil
 }
 
@@ -237,12 +294,11 @@ func reorderIDs(ids []int64, idx int, position string) []int64 {
 	return out
 }
 
-// NormalizeFolderSortOrder 把某用户的自定义文件夹 sort_order 规范化为 1..n
+// NormalizeFolderSortOrder 把某用户的自定义文件夹 sort_order 按同级（parent_id 分组）规范化为 1..n
 // （次序按现有 sort_order、id 升序）。返回被修正的行数，0 表示已规范、无需写库。
-// v21.101：历史 top 缺陷可能留下重复 sort_order（目标行未被重写），此函数用于自愈。
 func NormalizeFolderSortOrder(userID int64) (int, error) {
 	rows, err := database.GetDB().Query(
-		"SELECT id, sort_order FROM note_folders WHERE user_id = ? ORDER BY sort_order ASC, id ASC",
+		"SELECT id, COALESCE(parent_id, 0), sort_order FROM note_folders WHERE user_id = ? ORDER BY COALESCE(parent_id, 0) ASC, sort_order ASC, id ASC",
 		userID,
 	)
 	if err != nil {
@@ -251,13 +307,14 @@ func NormalizeFolderSortOrder(userID int64) (int, error) {
 	defer rows.Close()
 
 	type folderOrder struct {
-		id    int64
-		order int
+		id       int64
+		parentID int64
+		order    int
 	}
 	var list []folderOrder
 	for rows.Next() {
 		var fo folderOrder
-		if err := rows.Scan(&fo.id, &fo.order); err != nil {
+		if err := rows.Scan(&fo.id, &fo.parentID, &fo.order); err != nil {
 			return 0, err
 		}
 		list = append(list, fo)
@@ -265,17 +322,22 @@ func NormalizeFolderSortOrder(userID int64) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	// ⭐ v21.177：显式关闭读取游标（释放连接）后再进入 UPDATE 事务——「持 Rows 再取连接」
-	// 是 216 死锁定案的成因模式（池上限 2），此处同禁（defer 保留为兜底，Close 幂等）。
 	_ = rows.Close()
 
-	fixed := 0
-	for i, fo := range list {
-		if fo.order != i+1 {
-			fixed++
+	type updateItem struct {
+		id       int64
+		newOrder int
+	}
+	var updates []updateItem
+	seqByParent := map[int64]int{}
+	for _, fo := range list {
+		seqByParent[fo.parentID]++
+		want := seqByParent[fo.parentID]
+		if fo.order != want {
+			updates = append(updates, updateItem{id: fo.id, newOrder: want})
 		}
 	}
-	if fixed == 0 {
+	if len(updates) == 0 {
 		return 0, nil
 	}
 
@@ -284,10 +346,10 @@ func NormalizeFolderSortOrder(userID int64) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	for i, fo := range list {
+	for _, u := range updates {
 		if _, err := tx.Exec(
 			"UPDATE note_folders SET sort_order = ? WHERE id = ? AND user_id = ?",
-			i+1, fo.id, userID,
+			u.newOrder, u.id, userID,
 		); err != nil {
 			return 0, err
 		}
@@ -295,7 +357,7 @@ func NormalizeFolderSortOrder(userID int64) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return fixed, nil
+	return len(updates), nil
 }
 
 // NormalizeAllFolderSortOrders 对所有用户执行一次排序自愈（幂等，供启动期调用）。

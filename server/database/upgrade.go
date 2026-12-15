@@ -128,14 +128,19 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		deleted_at DATETIME DEFAULT NULL,
 		folder_id INTEGER DEFAULT NULL,
+		is_pinned INTEGER NOT NULL DEFAULT 0,
+		pinned_at DATETIME DEFAULT NULL,
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	)`,
 		`CREATE INDEX IF NOT EXISTS idx_notes_user_id ON notes(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_notes_updated_at ON notes(updated_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_notes_user_pin ON notes(user_id, deleted_at, is_pinned DESC, pinned_at DESC)`,
 		// v21.86 文件夹：自定义文件夹表；"我的笔记"为虚拟默认（notes.folder_id IS NULL）
+		// v2.7.1：新增 parent_id 支持最多 3 级文件夹，唯一索引改按同级唯一
 		`CREATE TABLE IF NOT EXISTS note_folders (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
+		parent_id INTEGER DEFAULT NULL,
 		name TEXT NOT NULL,
 		sort_order INTEGER NOT NULL DEFAULT 0,
 		is_encrypted INTEGER NOT NULL DEFAULT 0,
@@ -145,7 +150,8 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	)`,
 		`CREATE INDEX IF NOT EXISTS idx_note_folders_user_id ON note_folders(user_id)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_note_folders_user_name ON note_folders(user_id, name)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_note_folders_user_parent_name ON note_folders(user_id, COALESCE(parent_id, 0), name)`,
+		`CREATE INDEX IF NOT EXISTS idx_note_folders_user_parent_sort ON note_folders(user_id, COALESCE(parent_id, 0), sort_order ASC, id ASC)`,
 		`CREATE INDEX IF NOT EXISTS idx_note_folders_user_locked ON note_folders(user_id, is_encrypted)`,
 		// 2.5.0 版本历史：非加密笔记的快照（操作历史 + 自动快照，hash 去重）
 		`CREATE TABLE IF NOT EXISTS note_history (
@@ -427,6 +433,7 @@ func ensureSchema() error {
 		if _, err := DB.Exec(`CREATE TABLE IF NOT EXISTS note_folders (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id INTEGER NOT NULL,
+			parent_id INTEGER DEFAULT NULL,
 			name TEXT NOT NULL,
 			sort_order INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -439,8 +446,44 @@ func ensureSchema() error {
 	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_note_folders_user_id ON note_folders(user_id)"); err != nil {
 		return fmt.Errorf("failed to create note_folders user index: %w", err)
 	}
-	if _, err := DB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_note_folders_user_name ON note_folders(user_id, name)"); err != nil {
-		return fmt.Errorf("failed to create note_folders name unique index: %w", err)
+	// v2.7.1 二级/三级文件夹：补 parent_id 列，并将唯一索引从全局 (user_id, name) 迁移为同级唯一
+	if has, err := columnExists("note_folders", "parent_id"); err != nil {
+		return err
+	} else if !has {
+		if _, err := DB.Exec("ALTER TABLE note_folders ADD COLUMN parent_id INTEGER DEFAULT NULL"); err != nil {
+			return fmt.Errorf("failed to add note_folders.parent_id: %w", err)
+		}
+		logger.Info("Schema patched: note_folders.parent_id added")
+	}
+	if _, err := DB.Exec("DROP INDEX IF EXISTS idx_note_folders_user_name"); err != nil {
+		return fmt.Errorf("failed to drop legacy note_folders name unique index: %w", err)
+	}
+	if _, err := DB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_note_folders_user_parent_name ON note_folders(user_id, COALESCE(parent_id, 0), name)"); err != nil {
+		return fmt.Errorf("failed to create note_folders parent-scoped name unique index: %w", err)
+	}
+	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_note_folders_user_parent_sort ON note_folders(user_id, COALESCE(parent_id, 0), sort_order ASC, id ASC)"); err != nil {
+		return fmt.Errorf("failed to create note_folders parent sort index: %w", err)
+	}
+
+	// v2.7.1 笔记置顶（老库幂等补列；新库 DDL 已含）
+	if has, err := columnExists("notes", "is_pinned"); err != nil {
+		return err
+	} else if !has {
+		if _, err := DB.Exec("ALTER TABLE notes ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("failed to add notes.is_pinned: %w", err)
+		}
+		logger.Info("Schema patched: notes.is_pinned added")
+	}
+	if has, err := columnExists("notes", "pinned_at"); err != nil {
+		return err
+	} else if !has {
+		if _, err := DB.Exec("ALTER TABLE notes ADD COLUMN pinned_at DATETIME DEFAULT NULL"); err != nil {
+			return fmt.Errorf("failed to add notes.pinned_at: %w", err)
+		}
+		logger.Info("Schema patched: notes.pinned_at added")
+	}
+	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_notes_user_pin ON notes(user_id, deleted_at, is_pinned DESC, pinned_at DESC)"); err != nil {
+		return fmt.Errorf("failed to create notes pin index: %w", err)
 	}
 
 	// v2.3.0 文件夹访问锁（老库幂等补列；新库 DDL 已含）

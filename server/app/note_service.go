@@ -22,6 +22,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"stickynote/changelog"
 	"stickynote/database"
@@ -287,6 +288,40 @@ func (s *NoteService) MoveNoteToFolder(id, userID int64, folderID *int64) (int64
 		return 0, err
 	}
 	return newVersion, tx.Commit()
+}
+
+// SetNotePinned 设置或取消笔记置顶（v2.7.1）。
+// 约束：不改 updated_at、不生成 note_history；状态无变化幂等零写；
+// server 模式事务内 version++ + UPDATE 事件，桌面模式入 Outbox 不 bump。
+func (s *NoteService) SetNotePinned(id, userID int64, pinned bool) (bool, *time.Time, int64, error) {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return false, nil, 0, err
+	}
+	defer tx.Rollback()
+
+	changed, pinnedAt, err := model.SetNotePinnedTx(tx, id, userID, pinned)
+	if err != nil {
+		return false, nil, 0, err
+	}
+	if changed {
+		if err := s.outboxNote(tx, id, "UPDATE"); err != nil {
+			return false, nil, 0, err
+		}
+		if s.serverEvents {
+			if err := s.finishWriteTx(tx, userID, id, "UPDATE", true, 0); err != nil {
+				return false, nil, 0, err
+			}
+		}
+	}
+	var ver int64
+	if err := tx.QueryRow(`SELECT version FROM notes WHERE id = ?`, id).Scan(&ver); err != nil {
+		return false, nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, nil, 0, err
+	}
+	return pinned, pinnedAt, ver, nil
 }
 
 // CopyNoteToFolder 复制到目标文件夹（新副本带独立 sync_id）。server 模式：事务内配额+

@@ -43,3 +43,29 @@ export function formatDate(dateStr) {
   if (diff < 604800000) return Math.floor(diff / 86400000) + '天前'
   return d.toLocaleDateString()
 }
+
+// v2.7.1-2：与服务端一致的置顶优先排序比较器（is_pinned DESC → pinned_at DESC → updated_at DESC → id DESC）
+export function compareNotesWithPin(a, b) {
+  const ap = a?.is_pinned ? 1 : 0
+  const bp = b?.is_pinned ? 1 : 0
+  if (ap !== bp) return bp - ap
+  if (ap && bp) {
+    const pt = (new Date(b.pinned_at || 0).getTime() || 0) - (new Date(a.pinned_at || 0).getTime() || 0)
+    if (pt !== 0) return pt
+  }
+  const ut = (new Date(b.updated_at || 0).getTime() || 0) - (new Date(a.updated_at || 0).getTime() || 0)
+  if (ut !== 0) return ut
+  return (Number(b?.id) || 0) - (Number(a?.id) || 0)
+}
+
+// v2.7.1-2：新建/导入笔记插入列表时尊重置顶区——未置顶笔记插入到所有置顶笔记之后首位
+export function insertNoteRespectingPin(list, note) {
+  if (!Array.isArray(list) || !note) return
+  if (note.is_pinned) {
+    list.unshift(note)
+    return
+  }
+  const firstUnpinned = list.findIndex(item => !item?.is_pinned)
+  if (firstUnpinned === -1) list.push(note)
+  else list.splice(firstUnpinned, 0, note)
+}

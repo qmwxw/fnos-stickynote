@@ -25,6 +25,8 @@ type Note struct {
 	Highlight           string     `json:"highlight,omitempty"` // P2-2: FTS5 snippet 高亮片段
 	Version             int64      `json:"version"`             // v21.72：并发编辑乐观锁版本号
 	FolderID            *int64     `json:"folder_id"`           // v21.86：所属文件夹（null = 默认"我的笔记"）
+	IsPinned            bool       `json:"is_pinned"`           // v2.7.1：是否置顶
+	PinnedAt            *time.Time `json:"pinned_at,omitempty"` // v2.7.1：置顶时间（多条置顶按倒序）
 }
 
 type NoteListResponse struct {
@@ -84,12 +86,19 @@ func CreateNote(userID int64, title, content, tags string, maxNotes int) (*Note,
 
 func GetNote(id, userID int64) (*Note, error) {
 	note := &Note{}
+	var isPinned int
+	var pinnedAt sql.NullTime
 	err := database.DB.QueryRow(
-		"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+		"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
 		id, userID,
-	).Scan(&note.ID, &note.UserID, &note.Title, &note.Content, &note.Tags, &note.IsEncrypted, &note.EncryptPasswordHash, &note.EncryptedContent, &note.CreatedAt, &note.UpdatedAt, &note.Version, &note.FolderID)
+	).Scan(&note.ID, &note.UserID, &note.Title, &note.Content, &note.Tags, &note.IsEncrypted, &note.EncryptPasswordHash, &note.EncryptedContent, &note.CreatedAt, &note.UpdatedAt, &note.Version, &note.FolderID, &isPinned, &pinnedAt)
 	if err != nil {
 		return nil, err
+	}
+	note.IsPinned = isPinned != 0
+	if pinnedAt.Valid {
+		t := pinnedAt.Time
+		note.PinnedAt = &t
 	}
 	return note, nil
 }
@@ -169,8 +178,22 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		args = append(args, "%,"+strings.ReplaceAll(t, " ", "")+",%")
 	}
 	if syntax.Folder != "" {
-		conditions += " AND notes.folder_id = (SELECT id FROM note_folders WHERE user_id = notes.user_id AND name = ?)"
-		args = append(args, syntax.Folder)
+		// v2.7.1：支持多级路径（如 folder:工作/归档）及跨父级同名匹配（IN 子查询）
+		if strings.Contains(syntax.Folder, "/") {
+			fid, ok, ferr := resolveFolderPathID(userID, syntax.Folder)
+			if ferr != nil {
+				return nil, ferr
+			}
+			if !ok {
+				conditions += " AND 1 = 0"
+			} else {
+				conditions += " AND notes.folder_id = ?"
+				args = append(args, fid)
+			}
+		} else {
+			conditions += " AND notes.folder_id IN (SELECT id FROM note_folders WHERE user_id = notes.user_id AND name = ?)"
+			args = append(args, syntax.Folder)
+		}
 	}
 	if syntax.Since != "" {
 		conditions += " AND date(notes.updated_at, 'localtime') >= ?"
@@ -204,11 +227,11 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 
 	queryArgs := append([]interface{}{}, args...)
 
-	orderClause := "ORDER BY notes.updated_at DESC"
+	orderClause := "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.updated_at DESC"
 	if sortBy == "title" {
-		orderClause = "ORDER BY notes.title ASC"
+		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.title ASC"
 	} else if sortBy == "created_at" {
-		orderClause = "ORDER BY notes.created_at DESC"
+		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.created_at DESC"
 	}
 
 	queryArgs = append(queryArgs, pageSize, offset)
@@ -220,7 +243,7 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		queryArgs = append([]interface{}{}, args...)
 		queryArgs = append(queryArgs, ftsMatchQ, pageSize, offset)
 		rows, err = database.DB.Query(
-			"SELECT notes.id, notes.user_id, notes.title, notes.content, notes.tags, notes.is_encrypted, notes.encrypt_password_hash, notes.encrypted_content, notes.created_at, notes.updated_at, notes.version, notes.folder_id, "+
+			"SELECT notes.id, notes.user_id, notes.title, notes.content, notes.tags, notes.is_encrypted, notes.encrypt_password_hash, notes.encrypted_content, notes.created_at, notes.updated_at, notes.version, notes.folder_id, COALESCE(notes.is_pinned, 0), notes.pinned_at, "+
 				"snippet(notes_fts, 1, '<mark>', '</mark>', '…', 16) as highlight "+
 				"FROM notes JOIN notes_fts ON notes_fts.rowid = notes.id "+
 				strings.Replace(conditions, "WHERE", "WHERE notes.", 1)+
@@ -229,7 +252,7 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		)
 	} else {
 		rows, err = database.DB.Query(
-			"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id FROM notes "+conditions+" "+orderClause+" LIMIT ? OFFSET ?",
+			"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at FROM notes "+conditions+" "+orderClause+" LIMIT ? OFFSET ?",
 			queryArgs...,
 		)
 	}
@@ -241,16 +264,23 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 	var notes []Note
 	for rows.Next() {
 		var n Note
+		var isPinned int
+		var pinnedAt sql.NullTime
 		if useFTS {
 			var hl sql.NullString
-			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &hl); err != nil {
+			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt, &hl); err != nil {
 				return nil, err
 			}
 			n.Highlight = hl.String
 		} else {
-			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID); err != nil {
+			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt); err != nil {
 				return nil, err
 			}
+		}
+		n.IsPinned = isPinned != 0
+		if pinnedAt.Valid {
+			t := pinnedAt.Time
+			n.PinnedAt = &t
 		}
 		// v21.90 P2（审计 L-06）：列表路径统一调用 MaskEncryptedNote——
 		// 当前加密时 content 已清空，此调用为防御纵深（未来存储策略变化不回归）。
@@ -262,6 +292,37 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 	}
 
 	return &NoteListResponse{Notes: notes, Total: total}, nil
+}
+
+// resolveFolderPathID 按 "一级/二级/三级" 路径解析文件夹 ID（串行单次查询，无嵌套连接）。
+func resolveFolderPathID(userID int64, path string) (int64, bool, error) {
+	rawParts := strings.Split(path, "/")
+	var parts []string
+	for _, p := range rawParts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 || len(parts) > MaxFolderDepth {
+		return 0, false, nil
+	}
+	var parentID int64 = 0
+	for _, name := range parts {
+		var id int64
+		err := database.DB.QueryRow(
+			"SELECT id FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? AND name = ?",
+			userID, parentID, name,
+		).Scan(&id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, false, nil
+			}
+			return 0, false, err
+		}
+		parentID = id
+	}
+	return parentID, true, nil
 }
 
 // CountActiveNotes 统计用户正常笔记数（回收站不计入，v18.4 配额校验用）。

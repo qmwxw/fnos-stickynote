@@ -163,7 +163,38 @@
                   command="about"
                   divided
                 >
-                  <el-icon><InfoFilled /></el-icon>关于
+                  <el-icon>
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.9"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="9.5"
+                      />
+                      <circle
+                        cx="12"
+                        cy="8"
+                        r="1"
+                        fill="currentColor"
+                        stroke="none"
+                      />
+                      <line
+                        x1="12"
+                        y1="11.5"
+                        x2="12"
+                        y2="16.5"
+                      />
+                    </svg>
+                  </el-icon>关于
                 </el-dropdown-item>
                 <el-dropdown-item
                   command="logout"
@@ -180,10 +211,14 @@
 
     <main
       class="main-content"
-      :class="{ 'main-content--white': isMobile && route.name === 'NotesList' }"
+      :class="{
+        'main-content--white': isMobile && route.name === 'NotesList',
+        'main-content--no-scrollbar': route.name === 'NotesList'
+      }"
     >
       <router-view />
     </main>
+    <AboutDialog :is-mobile="isMobile" />
   </div>
 </template>
 
@@ -191,8 +226,9 @@
 import { withBase } from '@/utils/appBase'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete, InfoFilled } from '@element-plus/icons-vue'
+import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete } from '@element-plus/icons-vue'
 import AppSidebar from '@/components/AppSidebar.vue'
+import AboutDialog from '@/components/AboutDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useFolderStore } from '@/stores/folder'
 import { useTheme } from '@/composables/useTheme'
@@ -288,6 +324,18 @@ async function handleUserCmd(cmd) {
 .main-layout.mobile .main-content {
   height: auto;
   min-height: 0;
+}
+
+/* v2.7.1-4：笔记列表（/notes-list）取消滚动条展示，保留鼠标滚轮滑动 */
+.main-content--no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.main-content--no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* v21.213：手机端「全部笔记」列表页底色为纯白（其余页面仍为 --bg-secondary 极浅蓝白）。

@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { message } from '@/utils/message'
+import { insertNoteRespectingPin } from '@/utils/note'
 import api from '@/api/request'
 
 /**
@@ -74,7 +75,7 @@ export function useNoteImport() {
     try {
       const data = await importNoteFile(file, currentFolderId)
       if (!data) return null
-      notes.value.unshift(data)
+      insertNoteRespectingPin(notes.value, data)
       currentNote.value = { ...data }
       currentTagInput.value = []
       return data

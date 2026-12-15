@@ -50,6 +50,10 @@ export function CreateFolder(arg1) {
   return window['go']['main']['LocalService']['CreateFolder'](arg1);
 }
 
+export function CreateFolderInParent(arg1, arg2) {
+  return window['go']['main']['LocalService']['CreateFolderInParent'](arg1, arg2);
+}
+
 export function CreateNote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['LocalService']['CreateNote'](arg1, arg2, arg3, arg4);
 }
@@ -172,6 +176,10 @@ export function OutboxList(arg1, arg2, arg3) {
 
 export function PermanentDeleteNote(arg1) {
   return window['go']['main']['LocalService']['PermanentDeleteNote'](arg1);
+}
+
+export function PinNote(arg1, arg2) {
+  return window['go']['main']['LocalService']['PinNote'](arg1, arg2);
 }
 
 export function PortableExport(arg1) {

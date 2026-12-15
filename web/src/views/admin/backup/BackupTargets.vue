@@ -141,10 +141,14 @@
       v-model="dialogVisible"
       :title="editing ? '编辑目标' : '新建目标'"
       :width="isMobile ? '95%' : '560px'"
+      align-center
+      append-to-body
+      class="backup-target-dialog"
     >
       <el-form
         :model="form"
         label-width="110px"
+        class="backup-target-form"
       >
         <el-form-item label="名称">
           <el-input
@@ -175,26 +179,44 @@
             placeholder="/StickyNote-Backup/"
           />
         </el-form-item>
-        <el-form-item label="调度间隔">
-          <el-select v-model="form.schedule_interval">
-            <el-option
-              v-for="s in intervals"
-              :key="s"
-              :label="s"
-              :value="s"
+        <div class="form-inline-row">
+          <el-form-item
+            label="调度间隔"
+            class="inline-item"
+          >
+            <el-select
+              v-model="form.schedule_interval"
+              style="width: 100px"
+            >
+              <el-option
+                v-for="s in intervals"
+                :key="s"
+                :label="s"
+                :value="s"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item
+            label="保留份数"
+            label-width="76px"
+            class="inline-item"
+          >
+            <el-input-number
+              v-model="form.retention_count"
+              :min="1"
+              :max="60"
+              controls-position="right"
+              style="width: 96px"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="保留份数">
-          <el-input-number
-            v-model="form.retention_count"
-            :min="1"
-            :max="60"
-          />
-        </el-form-item>
-        <el-form-item label="启用">
-          <el-switch v-model="form.enabled" />
-        </el-form-item>
+          </el-form-item>
+          <el-form-item
+            label="启用"
+            label-width="48px"
+            class="inline-item"
+          >
+            <el-switch v-model="form.enabled" />
+          </el-form-item>
+        </div>
         <el-form-item label="高级">
           <el-checkbox v-model="form.allow_loopback">
             允许内网/本机地址
@@ -333,4 +355,35 @@ async function handleRun(row) {
 .panel-header h3 { margin: 0; }
 .hint { margin-bottom: 14px; }
 .muted { color: var(--text-secondary); }
+
+.form-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.form-inline-row .inline-item {
+  flex: 0 0 auto;
+}
+
+:global(.backup-target-dialog) {
+  margin: 0 auto !important;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+:global(.backup-target-dialog .el-dialog__body) {
+  padding: 12px 20px 8px;
+  overflow-y: auto;
+}
+
+:global(.backup-target-dialog .backup-target-form .el-form-item) {
+  margin-bottom: 12px;
+}
+
+:global(.backup-target-dialog .backup-target-form .el-form-item:last-child) {
+  margin-bottom: 0;
+}
 </style>

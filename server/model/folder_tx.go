@@ -24,11 +24,75 @@ func GetFolderTx(tx *sql.Tx, id, userID int64) (name string, sortOrder int, vers
 	return
 }
 
-// CreateFolderTx 事务内创建（上限/重名校验同事务，sync_id 插入即生成）。返回新行 ID。
+// GetFolderParentTx 事务内取文件夹 parent_id（nil = 1 级根目录）。未命中返回 sql.ErrNoRows。
+func GetFolderParentTx(tx *sql.Tx, id, userID int64) (*int64, error) {
+	var pid sql.NullInt64
+	if err := tx.QueryRow("SELECT parent_id FROM note_folders WHERE id = ? AND user_id = ?", id, userID).Scan(&pid); err != nil {
+		return nil, err
+	}
+	if pid.Valid && pid.Int64 > 0 {
+		v := pid.Int64
+		return &v, nil
+	}
+	return nil, nil
+}
+
+// FolderDepthTx 事务内计算文件夹层级深度（1=根、2=二级、3=三级）。未命中返回 ErrFolderInvalidParent。
+func FolderDepthTx(tx *sql.Tx, id, userID int64) (int, error) {
+	depth := 0
+	cur := id
+	seen := map[int64]bool{}
+	for cur > 0 {
+		if seen[cur] || depth > MaxFolderDepth+2 {
+			return 0, ErrFolderDepthExceeded
+		}
+		seen[cur] = true
+		var pid sql.NullInt64
+		if err := tx.QueryRow("SELECT parent_id FROM note_folders WHERE id = ? AND user_id = ?", cur, userID).Scan(&pid); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, ErrFolderInvalidParent
+			}
+			return 0, err
+		}
+		depth++
+		if pid.Valid && pid.Int64 > 0 {
+			cur = pid.Int64
+		} else {
+			break
+		}
+	}
+	return depth, nil
+}
+
+func parentKey(parentID *int64) int64 {
+	if parentID == nil || *parentID <= 0 {
+		return 0
+	}
+	return *parentID
+}
+
+// CreateFolderTx 事务内创建 1 级根目录（兼容既有调用点，内部委托 CreateFolderInParentTx）。
 func CreateFolderTx(tx *sql.Tx, userID int64, name string) (int64, error) {
+	return CreateFolderInParentTx(tx, userID, name, nil)
+}
+
+// CreateFolderInParentTx 事务内创建（支持 1/2/3 级、上限/深度/同级重名校验同事务，sync_id 插入即生成）。
+func CreateFolderInParentTx(tx *sql.Tx, userID int64, name string, parentID *int64) (int64, error) {
 	name, err := ValidateFolderName(name)
 	if err != nil {
 		return 0, err
+	}
+	if parentID != nil && *parentID <= 0 {
+		parentID = nil
+	}
+	if parentID != nil {
+		parentDepth, derr := FolderDepthTx(tx, *parentID, userID)
+		if derr != nil {
+			return 0, derr
+		}
+		if parentDepth >= MaxFolderDepth {
+			return 0, ErrFolderDepthExceeded
+		}
 	}
 	var count int
 	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ?", userID).Scan(&count); err != nil {
@@ -37,21 +101,22 @@ func CreateFolderTx(tx *sql.Tx, userID int64, name string) (int64, error) {
 	if count >= MaxFoldersPerUser {
 		return 0, fmt.Errorf("自定义文件夹最多 %d 个", MaxFoldersPerUser)
 	}
+	pKey := parentKey(parentID)
 	var dup int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND name = ?", userID, name).Scan(&dup); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? AND name = ?", userID, pKey, name).Scan(&dup); err != nil {
 		return 0, err
 	}
 	if dup > 0 {
 		return 0, ErrFolderNameExists
 	}
 	var maxOrder int
-	if err := tx.QueryRow("SELECT COALESCE(MAX(sort_order), 0) FROM note_folders WHERE user_id = ?", userID).Scan(&maxOrder); err != nil {
+	if err := tx.QueryRow("SELECT COALESCE(MAX(sort_order), 0) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ?", userID, pKey).Scan(&maxOrder); err != nil {
 		return 0, err
 	}
 	result, err := tx.Exec(
 		// 插入即生成 sync_id（批次1 口径；§18 身份列），Ensure 幂等兜底。
-		"INSERT INTO note_folders (user_id, name, sort_order, sync_id) VALUES (?, ?, ?, ?)",
-		userID, name, maxOrder+1, changelog.NewSyncID(),
+		"INSERT INTO note_folders (user_id, parent_id, name, sort_order, sync_id) VALUES (?, ?, ?, ?, ?)",
+		userID, parentID, name, maxOrder+1, changelog.NewSyncID(),
 	)
 	if err != nil {
 		return 0, err
@@ -63,21 +128,22 @@ func CreateFolderTx(tx *sql.Tx, userID int64, name string) (int64, error) {
 	return id, nil
 }
 
-// RenameFolderTx 事务内重命名（存在性/重名校验同事务）。
+// RenameFolderTx 事务内重命名（存在性/同级重名校验同事务）。
 func RenameFolderTx(tx *sql.Tx, id, userID int64, name string) error {
 	name, err := ValidateFolderName(name)
 	if err != nil {
 		return err
 	}
-	if _, _, _, err := GetFolderTx(tx, id, userID); err != nil {
+	parentID, err := GetFolderParentTx(tx, id, userID)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrFolderNotFound
 		}
 		return err
 	}
 	var dup int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND name = ? AND id != ?",
-		userID, name, id).Scan(&dup); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? AND name = ? AND id != ?",
+		userID, parentKey(parentID), name, id).Scan(&dup); err != nil {
 		return err
 	}
 	if dup > 0 {
@@ -87,9 +153,15 @@ func RenameFolderTx(tx *sql.Tx, id, userID int64, name string) error {
 	return err
 }
 
-// ListFolderIDsTx 当前次序下的自定义文件夹 ID（sort_order、id 升序）。
+// ListFolderIDsTx 当前次序下的 1 级自定义文件夹 ID（兼容既有调用点）。
 func ListFolderIDsTx(tx *sql.Tx, userID int64) ([]int64, error) {
-	rows, err := tx.Query("SELECT id FROM note_folders WHERE user_id = ? ORDER BY sort_order ASC, id ASC", userID)
+	return ListFolderIDsByParentTx(tx, userID, nil)
+}
+
+// ListFolderIDsByParentTx 指定父级下的同级自定义文件夹 ID（sort_order、id 升序）。
+func ListFolderIDsByParentTx(tx *sql.Tx, userID int64, parentID *int64) ([]int64, error) {
+	rows, err := tx.Query("SELECT id FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? ORDER BY sort_order ASC, id ASC",
+		userID, parentKey(parentID))
 	if err != nil {
 		return nil, err
 	}
@@ -165,6 +237,17 @@ func DeleteFolderTx(tx *sql.Tx, id, userID int64) (info FolderDeleteInfo, repoin
 		return info, nil, err
 	}
 	if active > 0 {
+		return info, nil, ErrFolderNotEmpty
+	}
+	// v2.7.1 非空守卫扩展：存在任意子文件夹时禁止删除
+	var childCount int
+	if err := tx.QueryRow(
+		"SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND parent_id = ?",
+		userID, id,
+	).Scan(&childCount); err != nil {
+		return info, nil, err
+	}
+	if childCount > 0 {
 		return info, nil, ErrFolderNotEmpty
 	}
 
@@ -245,50 +328,44 @@ func RenameFolder(id, userID int64, name string) error {
 	return tx.Commit()
 }
 
-// MoveFolder 自持事务排序移动（实现迁至 List/ApplyFolderOrderTx，P1 批次2）。
+// MoveFolder 自持事务同级排序移动（实现迁至 MoveFolderComputeOrderWithParentTx）。
 // position: up / down / top / bottom；次序未变 = 幂等零写。
 func MoveFolder(id, userID int64, position string) error {
-	switch position {
-	case "up", "down", "top", "bottom":
-	default:
-		return fmt.Errorf("无效的移动方向")
-	}
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	ids, err := ListFolderIDsTx(tx, userID)
-	if err != nil {
-		return err
-	}
-	idx := -1
-	for i, fid := range ids {
-		if fid == id {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
-		return ErrFolderNotFound
-	}
-	if _, err := ApplyFolderOrderTx(tx, userID, reorderIDs(ids, idx, position)); err != nil {
+	if _, _, _, err := MoveFolderComputeOrderWithParentTx(tx, id, userID, position); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// MoveFolderComputeOrderTx 排序移动的事务版：校验方向/存在性 → 计算新序 → 写入 →
-// 返回（全序 ID 数组, 实际变化 ID 集合）。changed 为空 = 幂等零写（服务端据此不产事件）。
+// MoveFolderComputeOrderTx 排序移动的事务版（兼容签名）。
 func MoveFolderComputeOrderTx(tx *sql.Tx, id, userID int64, position string) (order []int64, changed []int64, err error) {
+	_, order, changed, err = MoveFolderComputeOrderWithParentTx(tx, id, userID, position)
+	return order, changed, err
+}
+
+// MoveFolderComputeOrderWithParentTx 同级排序移动事务版：按目标文件夹的 parent_id 限定同级重排，
+// 返回（parentID, 同级全序 ID 数组, 实际变化 ID 集合）。changed 为空 = 幂等零写。
+func MoveFolderComputeOrderWithParentTx(tx *sql.Tx, id, userID int64, position string) (parentID *int64, order []int64, changed []int64, err error) {
 	switch position {
 	case "up", "down", "top", "bottom":
 	default:
-		return nil, nil, fmt.Errorf("无效的移动方向")
+		return nil, nil, nil, fmt.Errorf("无效的移动方向")
 	}
-	ids, err := ListFolderIDsTx(tx, userID)
+	parentID, err = GetFolderParentTx(tx, id, userID)
 	if err != nil {
-		return nil, nil, err
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, nil, ErrFolderNotFound
+		}
+		return nil, nil, nil, err
+	}
+	ids, err := ListFolderIDsByParentTx(tx, userID, parentID)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	idx := -1
 	for i, fid := range ids {
@@ -298,11 +375,11 @@ func MoveFolderComputeOrderTx(tx *sql.Tx, id, userID int64, position string) (or
 		}
 	}
 	if idx == -1 {
-		return nil, nil, ErrFolderNotFound
+		return nil, nil, nil, ErrFolderNotFound
 	}
 	order = reorderIDs(ids, idx, position)
 	changed, err = ApplyFolderOrderTx(tx, userID, order)
-	return order, changed, err
+	return parentID, order, changed, err
 }
 
 // DeleteFolder 自持事务删除（实现迁至 DeleteFolderTx，P1 批次2）。

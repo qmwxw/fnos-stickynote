@@ -17,7 +17,8 @@ import (
 // "我的笔记"为虚拟默认文件夹（不入库），自定义文件夹存 note_folders 表。
 
 type createFolderRequest struct {
-	Name string `json:"name" binding:"required,max=64"`
+	Name     string `json:"name" binding:"required,max=64"`
+	ParentID *int64 `json:"parent_id"` // v2.7.1：null/0 = 1 级根目录；正整数 = 归属父文件夹（最多 3 级）
 }
 
 type updateFolderRequest struct {
@@ -44,12 +45,25 @@ func CreateFolder(c *gin.Context) {
 		return
 	}
 	userID, _ := c.Get("userID")
+	var parentID *int64
+	if req.ParentID != nil && *req.ParentID > 0 {
+		v := *req.ParentID
+		parentID = &v
+		if folderRequiresUnlock(c, v) {
+			respondFolderLocked(c)
+			return
+		}
+	}
 	// P1 批次2（§129 门禁）：委托 app Facade——事务内 CREATE 事件同提交（§18）。
-	folder, err := app.NewServerFolderService().Create(userID.(int64), req.Name)
+	folder, err := app.NewServerFolderService().CreateInParent(userID.(int64), req.Name, parentID)
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrFolderNameExists):
 			c.JSON(http.StatusConflict, gin.H{"error": "文件夹名称已存在"})
+		case errors.Is(err, model.ErrFolderDepthExceeded):
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("文件夹最多支持 %d 级", model.MaxFolderDepth)})
+		case errors.Is(err, model.ErrFolderInvalidParent):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "父文件夹不存在"})
 		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		}
@@ -130,7 +144,7 @@ func DeleteFolder(c *gin.Context) {
 		case errors.Is(err, model.ErrFolderNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": "文件夹不存在"})
 		case errors.Is(err, model.ErrFolderNotEmpty):
-			c.JSON(http.StatusConflict, gin.H{"error": "文件夹内还有笔记，无法删除。", "code": "FOLDER_NOT_EMPTY"})
+			c.JSON(http.StatusConflict, gin.H{"error": "文件夹内还有笔记或子文件夹，无法删除。", "code": "FOLDER_NOT_EMPTY"})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "删除文件夹失败"})
 		}

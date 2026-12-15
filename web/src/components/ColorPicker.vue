@@ -124,7 +124,7 @@ const val = ref(100)
 const alpha = ref(100)
 const hexInput = ref('#000000')
 
-const presets = ['#3B82F6', '#22C55E', '#EF4444', '#F97316', '#A855F7', '#EC4899']
+const presets = ['#A6A6A6', '#C00000', '#FFC000', '#00B050', '#0070C0', '#7030A0']
 const RECENT_KEY = 'recent-colors'
 const recentColors = ref([])
 
@@ -257,12 +257,12 @@ function handleHexBlur() {
 
 function updateAlpha() {}
 
-function applyColor(c) { parseColor(c); confirm() }
+function applyColor(c) { parseColor(c); confirm(c) }
 
 function reset() { hue.value = 0; sat.value = 100; val.value = 100; alpha.value = 100; hexInput.value = '#000000' }
 
-function confirm() {
-  const color = curColor.value
+function confirm(explicitColor) {
+  const color = typeof explicitColor === 'string' && explicitColor ? explicitColor : curColor.value
   addRecent(color)
   emit('update:modelValue', color)
   emit('apply', color)

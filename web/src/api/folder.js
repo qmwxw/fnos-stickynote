@@ -5,8 +5,9 @@ export function getFolders() {
   return api.get('/folders')
 }
 
-export function createFolder(name) {
-  return api.post('/folders', { name })
+export function createFolder(name, parentId = null) {
+  const payload = parentId ? { name, parent_id: parentId } : { name }
+  return api.post('/folders', payload)
 }
 
 // position: up / down / top（重命名与移动可单独或同时调用）

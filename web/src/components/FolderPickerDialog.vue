@@ -29,10 +29,12 @@
         </el-icon>
       </div>
       <div
-        v-for="f in folders"
+        v-for="f in treeFolders"
         :key="f.id"
         class="fp-item"
         :class="{ active: selected === String(f.id) }"
+        :style="{ paddingLeft: (12 + ((f.depth || 1) - 1) * 18) + 'px' }"
+        :title="f.breadcrumb || f.name"
         @click="selected = String(f.id)"
       >
         <el-icon class="fp-item-icon">
@@ -40,6 +42,10 @@
           <Folder v-else />
         </el-icon>
         <span class="fp-name">{{ f.name }}</span>
+        <span
+          v-if="(f.depth || 1) > 1 && f.parentPath"
+          class="fp-parent-path"
+        >{{ f.parentPath }}</span>
         <el-icon
           v-if="selected === String(f.id)"
           class="fp-check"
@@ -48,7 +54,7 @@
         </el-icon>
       </div>
       <div
-        v-if="folders.length === 0"
+        v-if="treeFolders.length === 0"
         class="fp-empty"
       >
         暂无自定义文件夹
@@ -70,7 +76,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { Document, Folder, Check, Lock } from '@element-plus/icons-vue'
 
 const props = defineProps({
@@ -83,6 +89,42 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'confirm'])
+
+// 2.7.1：把传入的平铺文件夹组装成 DFS 层级序，计算 depth 与 parentPath（兼容老调用方只传扁平数组）
+const treeFolders = computed(() => {
+  const list = props.folders || []
+  const byId = new Map()
+  for (const f of list) {
+    if (f && f.id != null) byId.set(f.id, f)
+  }
+  const byParent = new Map()
+  for (const f of list) {
+    const pKey = f.parent_id && byId.has(f.parent_id) ? f.parent_id : 0
+    if (!byParent.has(pKey)) byParent.set(pKey, [])
+    byParent.get(pKey).push(f)
+  }
+  for (const arr of byParent.values()) {
+    arr.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.id - b.id))
+  }
+  const out = []
+  const walk = (pKey, depth, prefix, seen) => {
+    for (const f of (byParent.get(pKey) || [])) {
+      if (seen.has(f.id)) continue
+      const nextSeen = new Set(seen)
+      nextSeen.add(f.id)
+      const parts = [...prefix, f.name]
+      out.push({
+        ...f,
+        depth,
+        breadcrumb: parts.join(' / '),
+        parentPath: prefix.join(' / ')
+      })
+      if (depth < 3) walk(f.id, depth + 1, parts, nextSeen)
+    }
+  }
+  walk(0, 1, [], new Set())
+  return out
+})
 
 const selected = ref('default')
 
@@ -125,6 +167,17 @@ function submit() {
   color: var(--text-primary);
   border: 1px solid var(--border-light);
   transition: all 0.2s;
+}
+
+:global(.folder-picker-dialog .fp-parent-path) {
+  font-size: 11.5px;
+  color: var(--text-muted, #9ca3af);
+  margin-left: auto;
+  margin-right: 4px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 :global(.folder-picker-dialog .fp-item:hover) {

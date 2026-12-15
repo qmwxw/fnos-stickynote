@@ -129,17 +129,20 @@
   display: none !important;
 }
 
-/* v21.64：所有 el-popconfirm 按钮横向分布（取消在前、确认在后），与文案左对齐 */
+/* v2.7.1-4：所有 el-popconfirm 按钮等宽居中，分列弹窗水平中线两侧 */
 .el-popconfirm__action {
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 8px;
-  text-align: left;
+  width: fit-content;
+  margin: 0 auto;
+  text-align: center;
 }
 .el-popconfirm__action .el-button {
-  margin-left: 0;
+  margin-left: 0 !important;
+  width: 100%;
+  white-space: nowrap;
 }
 
 /* 登录页 HTTP 明文提示改主题蓝（v18.3）：提示条语义保留，黄色去掉 */
@@ -341,6 +344,7 @@ html[data-theme="dark"] {
   --gradient-primary: #2563eb;
   --el-fill-color-blank: #1e293b;
   --el-bg-color: #1e293b;
+  --el-bg-color-overlay: #243247;
   --el-text-color-primary: #f3f4f6;
   --el-text-color-regular: #cbd5e1;
   --el-text-color-secondary: #8b98ad;
@@ -349,21 +353,44 @@ html[data-theme="dark"] {
   --el-box-shadow-light: var(--shadow-float);
   --el-border-color: #374151;
   --el-fill-color: #334155;
-  /* EP 主色暗色版（v18.2）：与暗色主题 --primary-color #3b82f6 对齐 */
+  /* v2.7.1-5：暗色通用填充/斑马纹与语义浅底统一纳入藏蓝（Slate）色系并调浅，
+     告别 Element Plus 默认纯深灰（#202121/#262727）与藏蓝主界面色相割裂 */
+  --el-fill-color-light: #26354d;
+  --el-fill-color-lighter: #233147;
+  --el-fill-color-extra-light: #202d42;
+  --el-color-info: #94a3b8;
+  --el-color-info-light-3: #64748b;
+  --el-color-info-light-5: #475569;
+  --el-color-info-light-7: #425678;
+  --el-color-info-light-8: #354764;
+  --el-color-info-light-9: #2a3a54;
+  --el-color-success-light-8: rgba(16, 185, 129, 0.28);
+  --el-color-success-light-9: rgba(16, 185, 129, 0.16);
+  --el-color-warning-light-8: rgba(245, 158, 11, 0.28);
+  --el-color-warning-light-9: rgba(245, 158, 11, 0.16);
+  /* EP 主色暗色版（v18.2）：与暗色主题 --primary-color #3b82f6 对齐；v2.7.1-5 提亮浅底告别近黑 */
   --el-color-primary: #3b82f6;
   --el-color-primary-light-3: #295bac;
   --el-color-primary-light-5: #1e417b;
-  --el-color-primary-light-7: #12274a;
-  --el-color-primary-light-8: #0c1a31;
-  --el-color-primary-light-9: #060d19;
+  --el-color-primary-light-7: rgba(59, 130, 246, 0.40);
+  --el-color-primary-light-8: rgba(59, 130, 246, 0.28);
+  --el-color-primary-light-9: rgba(59, 130, 246, 0.18);
   --el-color-primary-dark-2: #629bf8;
-  --el-color-danger: #ef4444;
-  --el-color-danger-light-3: #a73030;
-  --el-color-danger-light-5: #782222;
-  --el-color-danger-light-7: #481414;
-  --el-color-danger-light-8: #300e0e;
-  --el-color-danger-light-9: #180707;
-  --el-color-danger-dark-2: #f26969;
+  /* v2.7.1-5：暗色危险描边按钮/标签/错误提示保持与亮色一致的浅红色底（取代原近黑 #180707） */
+  --el-color-danger: #dc2626;
+  --el-color-danger-light-3: #e66767;
+  --el-color-danger-light-5: #ee9292;
+  --el-color-danger-light-7: #f4bebe;
+  --el-color-danger-light-8: #f8d4d4;
+  --el-color-danger-light-9: #fce9e9;
+  --el-color-danger-dark-2: #b01e1e;
+  --el-color-error: #dc2626;
+  --el-color-error-light-3: #e66767;
+  --el-color-error-light-5: #ee9292;
+  --el-color-error-light-7: #f4bebe;
+  --el-color-error-light-8: #f8d4d4;
+  --el-color-error-light-9: #fce9e9;
+  --el-color-error-dark-2: #b01e1e;
   /* EP 圆角对齐（v18.3，同亮色；v21.209 五档分级） */
   --el-border-radius-base: 6px;
   --el-border-radius-small: 4px;
@@ -395,8 +422,7 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
   text-decoration: none !important;
 }
 
-/* 笔记预览【更多】下拉菜单（Teleport 到 body，须全局样式）：
-   删除项红色警示，悬停/聚焦淡红底 */
+/* 笔记菜单危险项全局兜底（如有 el-dropdown 残留场景） */
 .el-dropdown__popper .danger-item {
   color: var(--el-color-danger);
 }
@@ -405,10 +431,4 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
 .el-dropdown__popper .danger-item:not(.is-disabled):focus {
   color: var(--el-color-danger);
   background-color: rgba(220, 38, 38, 0.08);
-}
-
-/* 笔记预览【更多】下拉：固定最小宽度，避免仅由最长四字文案撑开而显得局促。
-   弹层 Teleport 到 body，scoped 样式无法命中，须用全局规则 + popper-class（2026-11-05） */
-.el-dropdown__popper.view-actions-popper .el-dropdown-menu {
-  min-width: 140px;
 }

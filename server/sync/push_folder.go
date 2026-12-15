@@ -18,14 +18,44 @@ import (
 
 type folderRow struct {
 	id          int64
+	parentID    *int64
 	syncID      string
 	version     int64
 	isEncrypted bool
 	hash        string
 }
 
+func parentKeyOrZero(pid *int64) int64 {
+	if pid == nil || *pid <= 0 {
+		return 0
+	}
+	return *pid
+}
+
 func listUserFolders(tx *sql.Tx, uid int64) ([]folderRow, error) {
 	rows, err := tx.Query("SELECT id, sync_id, version FROM note_folders WHERE user_id = ? ORDER BY sort_order ASC, id ASC", uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []folderRow
+	for rows.Next() {
+		var f folderRow
+		var sid sql.NullString
+		if err := rows.Scan(&f.id, &sid, &f.version); err != nil {
+			return nil, err
+		}
+		if sid.Valid {
+			f.syncID = sid.String
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func listUserFoldersByParent(tx *sql.Tx, uid int64, parentID *int64) ([]folderRow, error) {
+	rows, err := tx.Query("SELECT id, sync_id, version FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? ORDER BY sort_order ASC, id ASC",
+		uid, parentKeyOrZero(parentID))
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +112,28 @@ func folderCreate(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string, in
 	if verr != nil {
 		return CodeBatchProtocol, 0, 0, "folder name invalid", 0
 	}
+	// v2.7.1 二级/三级文件夹：解析 parent_sync_id 并校验深度 <= 3
+	var parentID *int64
+	if p.ParentSyncID != nil && *p.ParentSyncID != "" {
+		var pid int64
+		if perr := tx.QueryRow("SELECT id FROM note_folders WHERE user_id = ? AND sync_id = ?", uid, *p.ParentSyncID).Scan(&pid); perr != nil {
+			if errors.Is(perr, sql.ErrNoRows) {
+				return CodeBatchProtocol, 0, 0, "unknown parent_sync_id", 0
+			}
+			return "INTERNAL", 0, 0, perr.Error(), 0
+		}
+		depth, derr := model.FolderDepthTx(tx, pid, uid)
+		if derr != nil {
+			return CodeBatchProtocol, 0, 0, "invalid parent folder", 0
+		}
+		if depth >= model.MaxFolderDepth {
+			return CodeBatchProtocol, 0, 0, "FOLDER_DEPTH_EXCEEDED", 0
+		}
+		parentID = &pid
+	}
+	pKey := parentKeyOrZero(parentID)
 	var dup, count int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND name = ?", uid, name).Scan(&dup); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? AND name = ?", uid, pKey, name).Scan(&dup); err != nil {
 		return "INTERNAL", 0, 0, err.Error(), 0
 	}
 	if dup > 0 {
@@ -96,7 +146,7 @@ func folderCreate(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string, in
 		return CodeConflict, 0, 0, "FOLDER_QUOTA_EXCEEDED", 0
 	}
 	var maxOrder int
-	if err := tx.QueryRow("SELECT COALESCE(MAX(sort_order),0) FROM note_folders WHERE user_id = ?", uid).Scan(&maxOrder); err != nil {
+	if err := tx.QueryRow("SELECT COALESCE(MAX(sort_order),0) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ?", uid, pKey).Scan(&maxOrder); err != nil {
 		return "INTERNAL", 0, 0, err.Error(), 0
 	}
 	// v2.3.0 锁定字段：缺省 = 未锁定（CREATE 语义）；显式锁定必须携带哈希。
@@ -114,8 +164,8 @@ func folderCreate(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string, in
 	if !enc {
 		hash = ""
 	}
-	res, err := tx.Exec("INSERT INTO note_folders (user_id, name, sort_order, sync_id, version, is_encrypted, encrypt_password_hash) VALUES (?, ?, ?, ?, 1, ?, ?)",
-		uid, name, maxOrder+1, p.SyncID, boolToInt(enc), hash)
+	res, err := tx.Exec("INSERT INTO note_folders (user_id, parent_id, name, sort_order, sync_id, version, is_encrypted, encrypt_password_hash) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+		uid, parentID, name, maxOrder+1, p.SyncID, boolToInt(enc), hash)
 	if err != nil {
 		return "INTERNAL", 0, 0, err.Error(), 0
 	}
@@ -144,7 +194,7 @@ func folderUpdate(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string, in
 		return code, 0, rv, "", 0
 	}
 	var dup int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND name = ? AND id != ?", uid, name, f.id).Scan(&dup); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM note_folders WHERE user_id = ? AND COALESCE(parent_id, 0) = ? AND name = ? AND id != ?", uid, parentKeyOrZero(f.parentID), name, f.id).Scan(&dup); err != nil {
 		return "INTERNAL", 0, 0, err.Error(), 0
 	}
 	if dup > 0 {
@@ -246,7 +296,24 @@ func applyFolderOrder(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string
 	if err := json.Unmarshal(op.Payload, &p); err != nil {
 		return CodeBatchProtocol, nil, 0, "payload invalid", 0
 	}
-	current, err := listUserFolders(tx, uid)
+	var current []folderRow
+	var err error
+	if p.ParentSyncID != nil {
+		var parentID *int64
+		if *p.ParentSyncID != "" {
+			var pid int64
+			if perr := tx.QueryRow("SELECT id FROM note_folders WHERE user_id = ? AND sync_id = ?", uid, *p.ParentSyncID).Scan(&pid); perr != nil {
+				if errors.Is(perr, sql.ErrNoRows) {
+					return CodeBatchProtocol, nil, 0, "unknown parent_sync_id", 0
+				}
+				return "INTERNAL", nil, 0, perr.Error(), 0
+			}
+			parentID = &pid
+		}
+		current, err = listUserFoldersByParent(tx, uid, parentID)
+	} else {
+		current, err = listUserFolders(tx, uid)
+	}
 	if err != nil {
 		return "INTERNAL", nil, 0, err.Error(), 0
 	}
@@ -289,7 +356,7 @@ func applyFolderOrder(tx *sql.Tx, uid int64, deviceID string, op PushOp) (string
 		}
 		versions = append(versions, syncspec.FolderVersionRef{SyncID: sid, Version: v})
 	}
-	seq, err := changelog.AppendFolderOrderChange(tx, uid, p.Order, versions, deviceID)
+	seq, err := changelog.AppendFolderOrderChange(tx, uid, p.Order, versions, deviceID, p.ParentSyncID)
 	if err != nil {
 		return "INTERNAL", nil, 0, err.Error(), 0
 	}
@@ -305,13 +372,18 @@ func boolToInt(v bool) int {
 
 func resolveFolder(tx *sql.Tx, uid int64, syncID string) (folderRow, string, int64) {
 	var f folderRow
-	err := tx.QueryRow("SELECT id, version, is_encrypted, encrypt_password_hash FROM note_folders WHERE user_id = ? AND sync_id = ?", uid, syncID).
-		Scan(&f.id, &f.version, &f.isEncrypted, &f.hash)
+	var pid sql.NullInt64
+	err := tx.QueryRow("SELECT id, parent_id, version, is_encrypted, encrypt_password_hash FROM note_folders WHERE user_id = ? AND sync_id = ?", uid, syncID).
+		Scan(&f.id, &pid, &f.version, &f.isEncrypted, &f.hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, CodeEntityGone, 0
 	}
 	if err != nil {
 		return f, "INTERNAL", 0
+	}
+	if pid.Valid && pid.Int64 > 0 {
+		v := pid.Int64
+		f.parentID = &v
 	}
 	f.syncID = syncID
 	return f, "", 0

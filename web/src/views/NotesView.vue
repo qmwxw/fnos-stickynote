@@ -56,38 +56,111 @@
         @update:search="searchQuery = $event"
         @search="debouncedSearch"
       />
-      <!-- 2026-10-15 用户需求：列表默认 20 条 + 触底续载（useNotes 内部三闸门防重） -->
+      <div
+        v-if="activeFolderBreadcrumb"
+        class="note-list-breadcrumb"
+        :title="activeFolderBreadcrumb"
+      >
+        {{ activeFolderBreadcrumb }}
+      </div>
+      <!-- 2026-10-15 用户需求：列表默认 20 条 + 触底续载（useNotes 内部三闸门防重）；v2.7.1-4 取消列表滚动条展示 -->
       <div
         ref="noteListRef"
-        v-scroll-hint
         class="note-list"
         @scroll.passive="onListScroll"
       >
-        <div
-          v-for="note in notes"
+        <template
+          v-for="(note, idx) in notes"
           :key="note.id"
-          class="note-item"
-          :class="{ active: currentNote?.id === note.id }"
-          @click="selectNote(note)"
         >
-          <div class="note-item-header">
-            <div class="note-item-title">
-              {{ note.title || '无标题' }}
-            </div>
-            <div class="note-item-dot" />
-          </div>
           <div
-            v-if="note.highlight"
-            class="note-item-preview"
-            v-html="noteHighlight(note)"
-          />
-          <div
-            v-else
-            class="note-item-preview"
+            class="note-item"
+            :class="{
+              active: currentNote?.id === note.id,
+              'is-pinned': note.is_pinned,
+              'is-encrypted': note.is_encrypted,
+              'is-last-pinned': isLastPinnedIndex(idx),
+              'context-active': noteCtx.visible && noteCtx.source === 'context' && noteCtx.note?.id === note.id
+            }"
+            @click="selectNote(note)"
+            @contextmenu.prevent="openNoteContextMenu($event, note)"
           >
-            {{ notePreviewText(note) }}
+            <div class="note-item-header">
+              <div class="note-item-title">
+                {{ note.title || '无标题' }}
+              </div>
+            </div>
+            <div
+              v-if="note.highlight"
+              class="note-item-preview"
+              v-html="noteHighlight(note)"
+            />
+            <div
+              v-else
+              class="note-item-preview"
+            >
+              {{ notePreviewText(note) }}
+            </div>
+            <!-- v2.7.1-2：右侧灰色状态图标区；同时加密与置顶时顺序为：小锁图标、置顶图标 -->
+            <div
+              v-if="note.is_encrypted || note.is_pinned"
+              class="note-item-badges"
+            >
+              <span
+                v-if="note.is_encrypted"
+                class="note-item-lock"
+                title="已加密"
+                aria-label="已加密"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect
+                    x="4"
+                    y="11"
+                    width="16"
+                    height="10"
+                    rx="2"
+                    ry="2"
+                  />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+              </span>
+              <span
+                v-if="note.is_pinned"
+                class="note-item-pin"
+                title="已置顶"
+                aria-label="已置顶"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 17v5" />
+                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+                </svg>
+              </span>
+            </div>
           </div>
-        </div>
+          <div
+            v-if="isLastPinnedIndex(idx)"
+            class="note-pin-divider"
+            aria-hidden="true"
+          />
+        </template>
         <!-- 滚动续载尾部两态：仅已有数据时渲染（空态/错误态沿用下方既有分支） -->
         <div
           v-if="notes.length > 0 && loadingMore"
@@ -191,96 +264,12 @@
                 >
                   编辑
                 </el-button>
-                <el-dropdown
-                  trigger="click"
-                  placement="bottom-end"
-                  popper-class="view-actions-popper"
-                  @command="handleViewAction"
-                >
-                  <el-button
-                    class="more-btn"
-                    :icon="MoreFilled"
-                    aria-label="更多操作"
-                  />
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <!-- 2026-11-05 用户指令：加密且未输入查看密码时仅保留【解密】；
-                           输入查看密码（encryptUnlocked）或未加密后展示完整操作。
-                           完整顺序固定为 加密/解密 → 移动到 → 复制到 → 历史版本 → 删除
-                           → 下载 → 导出长图 → 分享链接，除首项外每项 divided 统一分隔节奏
-                           （覆盖 2.2.2 导出族置顶旧序）。
-                           历史版本/分享链接在加密笔记上后端不支持（无历史快照/禁止分享），
-                           解锁后仍可见但置灰，提示解密后可用。 -->
-                      <el-dropdown-item
-                        v-if="!currentNote.is_encrypted"
-                        command="encrypt"
-                      >
-                        <el-icon><Lock /></el-icon>加密
-                      </el-dropdown-item>
-                      <el-dropdown-item
-                        v-else
-                        command="decrypt"
-                      >
-                        <el-icon><Unlock /></el-icon>解密
-                      </el-dropdown-item>
-                      <template v-if="!currentNote.is_encrypted || encryptUnlocked">
-                        <!-- v21.87：移动到/复制到文件夹（弹文件夹选择框） -->
-                        <el-dropdown-item
-                          command="move"
-                          divided
-                        >
-                          <el-icon><FolderOpened /></el-icon>移动到
-                        </el-dropdown-item>
-                        <el-dropdown-item
-                          command="copy"
-                          divided
-                        >
-                          <el-icon><CopyDocument /></el-icon>复制到
-                        </el-dropdown-item>
-                        <!-- 2.5.0 版本历史（加密笔记无历史快照，解锁后置灰；桌面端未接线隐藏，Wave 2 W2-F3） -->
-                        <el-dropdown-item
-                          v-if="!IS_DESKTOP"
-                          command="history"
-                          divided
-                          :disabled="currentNote.is_encrypted"
-                          :title="currentNote.is_encrypted ? '解密后可用' : ''"
-                        >
-                          <el-icon><Clock /></el-icon>历史版本
-                        </el-dropdown-item>
-                        <el-dropdown-item
-                          command="delete"
-                          class="danger-item"
-                          divided
-                        >
-                          <el-icon><Delete /></el-icon>删除
-                        </el-dropdown-item>
-                        <el-dropdown-item
-                          command="download"
-                          divided
-                        >
-                          <el-icon><Download /></el-icon>下载
-                        </el-dropdown-item>
-                        <!-- v2.2.2 导出为长图（预览页正文 → 离屏海报 → PNG） -->
-                        <el-dropdown-item
-                          command="export-image"
-                          divided
-                        >
-                          <el-icon><Picture /></el-icon>导出长图
-                        </el-dropdown-item>
-                        <!-- 2.6.0 分享链接（桌面端走网页版，入口隐藏；加密笔记后端禁止分享，解锁后置灰） -->
-                        <el-dropdown-item
-                          v-if="!IS_DESKTOP"
-                          command="share"
-                          divided
-                          :disabled="currentNote.is_encrypted"
-                          :title="currentNote.is_encrypted ? '解密后可用' : ''"
-                        >
-                          <el-icon><Share /></el-icon>分享链接
-                        </el-dropdown-item>
-                      </template>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                <el-button
+                  class="more-btn"
+                  :icon="MoreFilled"
+                  aria-label="更多操作"
+                  @click.stop="toggleViewMoreMenu($event)"
+                />
               </div>
             </div>
           </div>
@@ -497,6 +486,19 @@
     v-model="shareDialogVisible"
     :note="currentNote"
   />
+  <!-- v2.7.1-2 PC 端笔记列表右键 & 预览页三个点统一操作菜单 -->
+  <NoteContextMenu
+    :visible="noteCtx.visible"
+    mode="context"
+    :x="noteCtx.x"
+    :y="noteCtx.y"
+    :align="noteCtx.align"
+    :trigger-el="noteCtx.triggerEl"
+    :note="noteCtx.note"
+    :unlocked="noteCtxUnlocked"
+    @close="closeNoteContextMenu"
+    @command="handleNoteContextCommand"
+  />
 </template>
 
 <script setup>
@@ -504,10 +506,9 @@
 // 2026-11-03 巨型 Vue 拆分 刀4：全部视图编排逻辑抽至 composables/useNotesView.js
 // （setup 体机械搬移，零行为变化）；本文件保留模板 + 模板直接引用的图标/子组件/fn。
 // 样式外置于 styles/notes-view.css（历史既定），历史修复点见 useNotesView.js 内注释。
-import { Plus, Delete, Document, EditPen, Lock, Unlock, View, Download, Upload, ArrowLeft, ArrowRight, MoreFilled, FolderOpened, CopyDocument, Loading, Picture, Clock, Share } from '@element-plus/icons-vue'
+import { Plus, Document, EditPen, View, Upload, ArrowLeft, ArrowRight, MoreFilled, Loading } from '@element-plus/icons-vue'
 import { formatDate } from '@/utils/note'
 import { defineAsyncComponent } from 'vue'
-import { IS_DESKTOP } from '@/api/local/transport'
 const TiptapEditor = defineAsyncComponent(() => import('@/components/TiptapEditor.vue'))
 import NoteSidebar from '@/components/NoteSidebar.vue'
 import NoteImagePreview from '@/components/NoteImagePreview.vue'
@@ -516,6 +517,7 @@ import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
 import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
+import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import { useNotesView } from '@/composables/useNotesView'
 
 // 2.6.4：滚动提示指令——滚动时给容器加 is-scrolling（滚动条淡显），停止 3 秒后移除（隐藏）。
@@ -554,7 +556,9 @@ const {
   noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
   viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
   createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
-  handleViewAction, showPasswordDialog,
+  showPasswordDialog,
+  noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
+  isLastPinnedIndex, activeFolderBreadcrumb,
   folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
   historyDialogVisible, onHistoryRestored,
   shareDialogVisible,

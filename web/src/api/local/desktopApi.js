@@ -127,6 +127,7 @@ export function summarizeConflictPayload (raw) {
       const plain = String(o.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
       bits.push(plain ? `正文 ${plain.slice(0, 120)}` : '正文为空')
     }
+    if (o.is_pinned) bits.push('已置顶')
     if (o.deleted_at) bits.push('处于回收站')
     bits.push(`版本 ${o.version ?? '?'}`)
     return bits.join(' · ')

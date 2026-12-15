@@ -212,19 +212,21 @@
       />
     </button>
 
-    <!-- 文字颜色（保持既有取色器样式不变） -->
+    <!-- 文字颜色（保持既有取色器样式不变；v2.7.1-5 互斥 + 点击外部关闭） -->
     <el-popover
       placement="bottom"
       :width="280"
       trigger="click"
+      popper-class="tb-color-popper"
       :visible="colorPopoverVisible"
       @hide="colorPopoverVisible = false"
     >
       <template #reference>
         <button
+          ref="colorBtnRef"
           class="color-btn"
           title="文字颜色"
-          @click="colorPopoverVisible = !colorPopoverVisible"
+          @click="toggleColorPopover"
         >
           <span
             class="color-btn-letter"
@@ -242,19 +244,21 @@
       />
     </el-popover>
 
-    <!-- 背景颜色（参照为知笔记：与文字颜色同款取色器，高亮底色） -->
+    <!-- 背景颜色（参照为知笔记：与文字颜色同款取色器，高亮底色；v2.7.1-5 互斥 + 点击外部关闭） -->
     <el-popover
       placement="bottom"
       :width="280"
       trigger="click"
+      popper-class="tb-color-popper"
       :visible="bgPopoverVisible"
       @hide="bgPopoverVisible = false"
     >
       <template #reference>
         <button
+          ref="bgBtnRef"
           class="color-btn"
           title="背景颜色"
-          @click="bgPopoverVisible = !bgPopoverVisible"
+          @click="toggleBgPopover"
         >
           <span
             class="tb-ic color-btn-ic"
@@ -525,7 +529,8 @@ const props = defineProps({
 
 const {
   painterActive, togglePainter, clearFormat, insertLink,
-  colorPopoverVisible, bgPopoverVisible, textColor, bgColor,
+  colorPopoverVisible, bgPopoverVisible, colorBtnRef, bgBtnRef,
+  toggleColorPopover, toggleBgPopover, textColor, bgColor,
   isParagraph, blockLabel, applyBlock,
   inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
   alignIcon, applyAlign, indent, outdent, tableOp,

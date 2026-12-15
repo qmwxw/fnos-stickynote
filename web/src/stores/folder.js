@@ -28,9 +28,145 @@ export const useFolderStore = defineStore('folder', () => {
   // 2.6.7：当前选中笔记的归属文件夹提示（'default' | number | null）。
   // 由 useNotesView 在选中/取消笔记时写入，AppSidebar 据此在对应文件夹行显示蓝点。
   const noteFolderHint = ref(null)
+  // 2.7.1：多级文件夹展开态持久化（已锁定且未解锁的父文件夹在渲染期强制禁止展开）
+  function loadExpandedIds() {
+    try {
+      const raw = localStorage.getItem('expanded_folder_ids')
+      const arr = raw ? JSON.parse(raw) : []
+      return Array.isArray(arr) ? arr.map(Number).filter(n => n > 0) : []
+    } catch {
+      return []
+    }
+  }
+  const expandedFolderIds = ref(loadExpandedIds())
+  function persistExpanded() {
+    try {
+      localStorage.setItem('expanded_folder_ids', JSON.stringify(expandedFolderIds.value))
+    } catch { /* ignore */ }
+  }
 
   const defaultFolder = computed(() => folders.value.find(f => f.is_default) || null)
   const customFolders = computed(() => folders.value.filter(f => !f.is_default))
+
+  const folderMap = computed(() => {
+    const m = new Map()
+    for (const f of customFolders.value) {
+      if (f.id != null) m.set(f.id, f)
+    }
+    return m
+  })
+
+  function folderBreadcrumb(id) {
+    if (id === 'default' || id === null || id === undefined) return '我的笔记'
+    const parts = []
+    let cur = folderMap.value.get(Number(id))
+    const seen = new Set()
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      parts.unshift(cur.name)
+      cur = cur.parent_id ? folderMap.value.get(cur.parent_id) : null
+    }
+    return parts.join(' / ') || ''
+  }
+
+  // 2.7.1：组装 1/2/3 级树形文件夹，每级内部按 sort_order/id 升序并附带 depth/breadcrumb/siblingIndex
+  const folderTree = computed(() => {
+    const childrenByParent = new Map()
+    for (const f of customFolders.value) {
+      const pKey = f.parent_id && folderMap.value.has(f.parent_id) ? f.parent_id : 0
+      if (!childrenByParent.has(pKey)) childrenByParent.set(pKey, [])
+      childrenByParent.get(pKey).push(f)
+    }
+    for (const list of childrenByParent.values()) {
+      list.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.id - b.id))
+    }
+    const build = (parentKey, depth, prefixParts, seen) => {
+      const list = childrenByParent.get(parentKey) || []
+      return list.map((f, idx) => {
+        if (seen.has(f.id)) return null
+        const nextSeen = new Set(seen)
+        nextSeen.add(f.id)
+        const parts = [...prefixParts, f.name]
+        const children = depth < 3 ? build(f.id, depth + 1, parts, nextSeen) : []
+        return {
+          ...f,
+          depth,
+          breadcrumb: parts.join(' / '),
+          siblingIndex: idx,
+          siblingCount: list.length,
+          children
+        }
+      }).filter(Boolean)
+    }
+    return build(0, 1, [], new Set())
+  })
+
+  // 深度优先扁平化树列表（供 FolderPickerDialog / 移动端下拉与管理弹窗按层级缩进渲染）
+  const flattenedTreeFolders = computed(() => {
+    const out = []
+    const walk = (nodes) => {
+      for (const n of nodes) {
+        out.push(n)
+        if (n.children && n.children.length) walk(n.children)
+      }
+    }
+    walk(folderTree.value)
+    return out
+  })
+
+  function isFolderExpanded(id) {
+    const f = folderMap.value.get(Number(id))
+    if (!f) return false
+    // 未解锁的锁定父文件夹强制不允许展开子文件夹
+    if (isFolderLocked(f)) return false
+    return expandedFolderIds.value.includes(f.id)
+  }
+
+  function expandFolder(id) {
+    const numId = Number(id)
+    if (!numId || expandedFolderIds.value.includes(numId)) return
+    expandedFolderIds.value = [...expandedFolderIds.value, numId]
+    persistExpanded()
+  }
+
+  function collapseFolder(id) {
+    const numId = Number(id)
+    if (!expandedFolderIds.value.includes(numId)) return
+    expandedFolderIds.value = expandedFolderIds.value.filter(v => v !== numId)
+    persistExpanded()
+  }
+
+  function toggleFolderExpand(id) {
+    const f = folderMap.value.get(Number(id))
+    if (!f || isFolderLocked(f)) return false
+    if (expandedFolderIds.value.includes(f.id)) {
+      collapseFolder(f.id)
+      return false
+    }
+    expandFolder(f.id)
+    return true
+  }
+
+  // 折叠态蓝点穿透：选中子夹笔记时，若其祖先文件夹处于折叠态，在最外层可见折叠祖先上亮起蓝点
+  const effectiveHintFolderId = computed(() => {
+    const hint = noteFolderHint.value
+    if (hint === null || hint === undefined) return null
+    if (hint === 'default') return 'default'
+    const chain = []
+    let cur = folderMap.value.get(Number(hint))
+    const seen = new Set()
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      chain.unshift(cur)
+      cur = cur.parent_id ? folderMap.value.get(cur.parent_id) : null
+    }
+    if (!chain.length) return null
+    for (let i = 0; i < chain.length - 1; i++) {
+      const anc = chain[i]
+      if (!isFolderExpanded(anc.id)) return anc.id
+    }
+    return chain[chain.length - 1].id
+  })
 
   // 当前选中文件夹对象（'all' 时为 null）
   const activeFolder = computed(() => {
@@ -101,10 +237,11 @@ export const useFolderStore = defineStore('folder', () => {
     return folders.value
   }
 
-  async function createNewFolder(name) {
+  async function createNewFolder(name, parentId = null) {
     try {
-      const { data } = await createFolder(name)
+      const { data } = await createFolder(name, parentId)
       folders.value.push(data)
+      if (parentId) expandFolder(parentId)
       return data
     } catch (e) {
       message.error(e.response?.data?.error || '创建文件夹失败')
@@ -166,6 +303,7 @@ export const useFolderStore = defineStore('folder', () => {
   async function encryptFolderById(id, password, confirmPassword) {
     const { data } = await encryptFolder(id, password, confirmPassword)
     forgetUnlocked(id)
+    collapseFolder(id)
     const wasActive = activeFolderId.value === id
     await loadFolders()
     if (wasActive) {
@@ -192,6 +330,10 @@ export const useFolderStore = defineStore('folder', () => {
     markUnlocked(id)
     // 解锁后计数与锁定态可能变化，刷新一次文件夹列表
     await loadFolders()
+    // v2.7.1：解锁父夹后默认自动展开其下属子文件夹
+    if (customFolders.value.some(x => x.parent_id === id)) {
+      expandFolder(id)
+    }
     bumpNotesRefresh()
     return data
   }
@@ -214,7 +356,9 @@ export const useFolderStore = defineStore('folder', () => {
 
   return {
     folders, activeFolderId, activeFolder, listParam, loaded, homeTick,
-    defaultFolder, customFolders,
+    defaultFolder, customFolders, folderMap, folderTree, flattenedTreeFolders,
+    expandedFolderIds, isFolderExpanded, expandFolder, collapseFolder, toggleFolderExpand,
+    folderBreadcrumb, effectiveHintFolderId,
     unlockedFolderIds, notesRefreshTick, lockSignal, noteFolderHint,
     isFolderLocked, restoreUnlocks, clearFolderUnlocks,
     loadFolders, createNewFolder, renameFolderById, moveFolderTo, removeFolder,

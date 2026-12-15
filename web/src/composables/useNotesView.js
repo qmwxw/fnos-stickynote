@@ -22,7 +22,7 @@ import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
 // v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
 import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
-import { moveNoteToFolder, copyNoteToFolder } from '@/api/note'
+import { moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
 import { installSyncRefreshPolling } from '@/api/local/desktopApi'
 import { IS_DESKTOP } from '@/api/local/transport'
 
@@ -337,10 +337,11 @@ async function removeNote() {
   }
 }
 
-// 预览标题行【更多】下拉命令分发：加密/解密/移动到/复制到/删除/下载/导出长图
+// 预览标题行【更多】下拉命令分发：加密/解密 → 置顶/取消置顶 → 移动到 → 复制到 → 历史版本 → 删除 → 下载 → 导出长图 → 分享链接
 function handleViewAction(cmd) {
   if (cmd === 'encrypt') showEncryptDialog()
   else if (cmd === 'decrypt') showPasswordDialog('decrypt')
+  else if (cmd === 'pin') togglePinNote(currentNote.value)
   else if (cmd === 'move' || cmd === 'copy') openFolderPicker(cmd)
   else if (cmd === 'history') historyDialogVisible.value = true
   else if (cmd === 'share') shareDialogVisible.value = true
@@ -355,6 +356,97 @@ function handleViewAction(cmd) {
     else exportNoteAsImage()
   }
 }
+
+// ---- v2.7.1 笔记置顶/取消置顶 ----
+async function togglePinNote(target = currentNote.value) {
+  if (!target) return
+  const nextPinned = !target.is_pinned
+  try {
+    const { data } = await pinNote(target.id, nextPinned)
+    const isPinned = !!data?.is_pinned
+    const pinnedAt = data?.pinned_at ?? null
+    const newVersion = data?.version
+    if (currentNote.value && currentNote.value.id === target.id) {
+      currentNote.value = {
+        ...currentNote.value,
+        is_pinned: isPinned,
+        pinned_at: pinnedAt,
+        ...(Number.isFinite(newVersion) ? { version: newVersion } : {})
+      }
+    }
+    message.success(isPinned ? '已置顶' : '已取消置顶')
+    await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+  } catch (e) {
+    message.error(e?.response?.data?.error || '更新置顶状态失败')
+  }
+}
+
+// ---- v2.7.1-2 PC 端笔记列表右键 & 预览页三个点统一菜单 ----
+const noteCtx = ref({ visible: false, x: 0, y: 0, align: 'left', source: 'context', triggerEl: null, note: null })
+const noteCtxUnlocked = computed(() => !!(
+  noteCtx.value.note &&
+  currentNote.value &&
+  noteCtx.value.note.id === currentNote.value.id &&
+  encryptUnlocked.value
+))
+
+function openNoteContextMenu(ev, note) {
+  noteCtx.value = {
+    visible: true,
+    x: ev.clientX,
+    y: ev.clientY,
+    align: 'left',
+    source: 'context',
+    triggerEl: null,
+    note
+  }
+}
+
+function toggleViewMoreMenu(ev) {
+  if (!currentNote.value) return
+  if (noteCtx.value.visible && noteCtx.value.source === 'more') {
+    closeNoteContextMenu()
+    return
+  }
+  const btn = ev.currentTarget
+  const rect = btn.getBoundingClientRect()
+  noteCtx.value = {
+    visible: true,
+    x: rect.right,
+    y: rect.bottom + 6,
+    align: 'right',
+    source: 'more',
+    triggerEl: btn,
+    note: currentNote.value
+  }
+}
+
+function closeNoteContextMenu() {
+  noteCtx.value = { visible: false, x: 0, y: 0, align: 'left', source: 'context', triggerEl: null, note: null }
+}
+
+async function handleNoteContextCommand(cmd, note) {
+  if (!note) return
+  if (cmd === 'pin') {
+    await togglePinNote(note)
+    return
+  }
+  if (!currentNote.value || currentNote.value.id !== note.id) {
+    await selectNote(note)
+    if (!currentNote.value || currentNote.value.id !== note.id) return
+  }
+  handleViewAction(cmd)
+}
+
+function isLastPinnedIndex(idx) {
+  return !!(notes.value[idx]?.is_pinned && idx < notes.value.length - 1 && !notes.value[idx + 1]?.is_pinned)
+}
+
+const activeFolderBreadcrumb = computed(() => {
+  if (typeof folderStore.activeFolderId !== 'number') return ''
+  const path = folderStore.folderBreadcrumb(folderStore.activeFolderId)
+  return path && path.includes(' / ') ? path : ''
+})
 
 // ---- v2.2.2 导出为长图 ----
 // 纯前端渲染（离屏海报 → SnapDOM → PNG），不落盘、不占配额、不进备份
@@ -710,7 +802,9 @@ watch(() => currentNote.value?.id, () => {
     shareDialogVisible,
     viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
     createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
-    removeNote, handleViewAction, exportNoteAsImage,
+    removeNote, handleViewAction, togglePinNote, exportNoteAsImage,
+    noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
+    isLastPinnedIndex, activeFolderBreadcrumb,
     folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
     confirmRemoveNote, handlePwdSubmit, loadAllNotes, notesRootRef
   }

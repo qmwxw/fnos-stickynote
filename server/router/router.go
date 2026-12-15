@@ -167,6 +167,8 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		// v21.87 笔记移动/复制到文件夹（body 仅 folder_id，属小接口组）
 		auth.PUT("/notes/:id/folder", handler.MoveNoteToFolder)
 		auth.POST("/notes/:id/copy", handler.CopyNoteToFolder)
+		// v2.7.1 笔记置顶/取消置顶（不改 updated_at，不写历史快照）
+		auth.PUT("/notes/:id/pin", handler.PinNote)
 		// 配额（v19.1）：返回当前用户的笔记数/存储占用/上限
 		auth.GET("/quota", handler.GetQuota)
 		// 笔记加密（v20.0）：加锁/解锁/验证密码

@@ -29,6 +29,8 @@ export function CopyNote(arg1:number,arg2:any):Promise<model.Note>;
 
 export function CreateFolder(arg1:string):Promise<model.Folder>;
 
+export function CreateFolderInParent(arg1:string,arg2:any):Promise<model.Folder>;
+
 export function CreateNote(arg1:string,arg2:string,arg3:string,arg4:any):Promise<model.Note>;
 
 export function DecryptFolder(arg1:number,arg2:string):Promise<number>;
@@ -90,6 +92,8 @@ export function OpenReleasePage(arg1:string):Promise<void>;
 export function OutboxList(arg1:string,arg2:number,arg3:number):Promise<main.OutboxPage>;
 
 export function PermanentDeleteNote(arg1:number):Promise<Record<string, any>>;
+
+export function PinNote(arg1:number,arg2:boolean):Promise<Record<string, any>>;
 
 export function PortableExport(arg1:string):Promise<Record<string, any>>;
 

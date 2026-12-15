@@ -51,7 +51,7 @@ var seedDDL = []string{
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS note_folders (
 		id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
-		name TEXT NOT NULL, sort_order INTEGER DEFAULT 0,
+		parent_id INTEGER, name TEXT NOT NULL, sort_order INTEGER DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP, sync_id TEXT, version INTEGER DEFAULT 0,
 		is_encrypted INTEGER DEFAULT 0, encrypt_password_hash TEXT DEFAULT '')`,
 	`CREATE TABLE IF NOT EXISTS notes (
@@ -61,7 +61,8 @@ var seedDDL = []string{
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, deleted_at DATETIME,
 		folder_id INTEGER, is_encrypted INTEGER DEFAULT 0,
 		encrypt_password_hash TEXT DEFAULT '', encrypted_content TEXT DEFAULT '',
-		version INTEGER DEFAULT 0, sync_id TEXT, trash_upload_bytes INTEGER DEFAULT 0)`,
+		version INTEGER DEFAULT 0, sync_id TEXT, trash_upload_bytes INTEGER DEFAULT 0,
+		is_pinned INTEGER DEFAULT 0, pinned_at DATETIME)`,
 	`CREATE TABLE IF NOT EXISTS uploads (
 		id INTEGER PRIMARY KEY AUTOINCREMENT, filename TEXT NOT NULL UNIQUE,
 		user_id INTEGER, size INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,

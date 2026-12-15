@@ -4,6 +4,15 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.1
+
+- Multi-level folders (up to depth 3): supports nested 1st/2nd/3rd-level folders with per-level ordering, duplicate name checks, increased per-user quota (100), independent parent/child folder access locks (unlocking an encrypted parent auto-expands children), wider resizable sidebar, breadcrumb path hints, collapsed-ancestor active-note indicator dot, and indented mobile folder picker.
+- Note pinning: pin/unpin notes in All Notes and their owning folder without altering `updated_at` or version history (supported on locked encrypted notes too); fixed sort displacement when creating/saving notes alongside pinned entries; displays muted lock & pin status icons (lock before pin) and a neutral 2px pin divider (light & dark themes).
+- Unified context menus & popconfirms: unified PC folder/note hover & context menus (mutually exclusive across menus), mobile long-press bottom action sheet, and bottom-left user menu (bumped to 14px with an inline geometric info icon); unified all `el-popconfirm` dialogs to arrowless floating cards with content-fit width and equal-width centered buttons split across the dialog midline.
+- List, card & About dialog polish: hid scrollbars while preserving wheel/touch scrolling on both the main note list and `/notes-list` grid view; enforced uniform 2-line preview height across all `/notes-list` cards; fixed context-active blue border clipping under list dividers and doubled spacing between Edit and More buttons (`24px -> 12px`); upgraded the About dialog (`AboutDialog.vue`) with a 15px version line matching body color and a footer GitHub repository icon button.
+- Dark mode & editor color picker: fixed dark-mode danger plain buttons, danger tags, and error alerts turning near-black (`#180707` -> light red `#fce9e9`); lifted dark-mode info/table/overlay neutral greys to cohesive Slate blue tones (`#2a3a54`, etc.); made editor text-color and background-color popovers mutually exclusive with outside-click / Escape dismissal, and updated the 6 default color presets to `#A6A6A6`, `#C00000`, `#FFC000`, `#00B050`, `#0070C0`, `#7030A0`.
+- Established as the current baseline release; no breaking schema changes, no new runtime dependencies.
+
 ## 2.7.0
 
 - Admin Operation Logs management: added a "Clear Logs" danger button with popconfirm next to "Reset" in the Admin Logs page (`DELETE /api/logs`), clearing historical records while retaining one audit entry ("清除日志") and recording a structured `admin_logs_clear` audit event.

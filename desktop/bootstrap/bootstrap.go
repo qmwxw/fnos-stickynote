@@ -592,10 +592,10 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 	case syncspec.EntityTypeNote:
 		table = "notes"
 		cols = `user_id,title,content,content_text,tags,is_encrypted,encrypt_password_hash,
-			encrypted_content,created_at,updated_at,deleted_at,version,folder_id,sync_id,trash_upload_bytes`
+			encrypted_content,created_at,updated_at,deleted_at,version,folder_id,sync_id,trash_upload_bytes,is_pinned,pinned_at`
 	case syncspec.EntityTypeFolder:
 		table = "note_folders"
-		cols = `user_id,name,sort_order,created_at,sync_id,version,is_encrypted,encrypt_password_hash,encrypted_at`
+		cols = `user_id,parent_id,name,sort_order,created_at,sync_id,version,is_encrypted,encrypt_password_hash,encrypted_at`
 	default:
 		return nil
 	}
@@ -635,7 +635,9 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 		var folder sql.NullInt64
 		var sync sql.NullString
 		var tub sql.NullInt64
-		if err := row.Scan(&user, &title, &content, &ct, &tags, &enc, &eph, &ec, &ca, &ua, &del, &ver, &folder, &sync, &tub); err != nil {
+		var isPin sql.NullInt64
+		var pinAt sql.NullTime
+		if err := row.Scan(&user, &title, &content, &ct, &tags, &enc, &eph, &ec, &ca, &ua, &del, &ver, &folder, &sync, &tub, &isPin, &pinAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil // 实体行已被本地清理：op 保留（push 后服务端幂等面处理）
 			}
@@ -656,9 +658,10 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 		// 非 NULL 取值。时间列若为 NULL 用零值 Time 会被驱动拒绝，故传 nil。
 		args = []any{nullInt(user), nullStr(title), nullStr(content), nullStr(ct), nullStr(tags),
 			nullInt(enc), nullStr(eph), nullStr(ec), nullTime(ca), nullTime(ua), nullTime(del),
-			nullInt(ver), nullInt(mappedFolder), nullStr(sync), nullInt(tub)}
+			nullInt(ver), nullInt(mappedFolder), nullStr(sync), nullInt(tub), nullInt(isPin), nullTime(pinAt)}
 	case syncspec.EntityTypeFolder:
 		var user sql.NullInt64
+		var parent sql.NullInt64
 		var name sql.NullString
 		var sort sql.NullInt64
 		var ca sql.NullString
@@ -667,13 +670,24 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 		var isEnc sql.NullInt64
 		var encHash sql.NullString
 		var encAt sql.NullString
-		if err := row.Scan(&user, &name, &sort, &ca, &sync, &ver, &isEnc, &encHash, &encAt); err != nil {
+		if err := row.Scan(&user, &parent, &name, &sort, &ca, &sync, &ver, &isEnc, &encHash, &encAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
 			return err
 		}
-		args = []any{nullInt(user), nullStr(name), nullInt(sort), nullStr(ca), nullStr(sync), nullInt(ver),
+		// v2.7.1：按 parent_sync_id 重映射新代库 parent_id
+		var mappedParent sql.NullInt64
+		if parent.Valid && parent.Int64 > 0 {
+			var psync string
+			if err := oldDB.QueryRow(`SELECT COALESCE(sync_id, '') FROM note_folders WHERE id = ?`, parent.Int64).Scan(&psync); err == nil && psync != "" {
+				var newPID int64
+				if err := newDB.QueryRow(`SELECT id FROM note_folders WHERE sync_id = ? LIMIT 1`, psync).Scan(&newPID); err == nil {
+					mappedParent = sql.NullInt64{Int64: newPID, Valid: true}
+				}
+			}
+		}
+		args = []any{nullInt(user), nullInt(mappedParent), nullStr(name), nullInt(sort), nullStr(ca), nullStr(sync), nullInt(ver),
 			nullInt(isEnc), nullStr(encHash), nullStr(encAt)}
 	}
 	res, err := newDB.Exec(ins, args...)

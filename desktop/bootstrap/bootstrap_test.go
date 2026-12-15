@@ -266,14 +266,15 @@ func memOutboxDB(t *testing.T) *sql.DB {
 	if _, err := db.Exec(`
 		CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT);
 		INSERT INTO users (id, username, password_hash, role) VALUES (1,'local','!','user');
-		CREATE TABLE note_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, sort_order INTEGER DEFAULT 0,
+		CREATE TABLE note_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, parent_id INTEGER, name TEXT, sort_order INTEGER DEFAULT 0,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP, sync_id TEXT, version INTEGER DEFAULT 1,
 			is_encrypted INTEGER DEFAULT 0, encrypt_password_hash TEXT DEFAULT '');
 		CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT DEFAULT '',
 			content TEXT DEFAULT '', content_text TEXT DEFAULT '', tags TEXT DEFAULT '', is_encrypted INTEGER DEFAULT 0,
 			encrypt_password_hash TEXT DEFAULT '', encrypted_content TEXT DEFAULT '',
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-			deleted_at DATETIME, version INTEGER NOT NULL DEFAULT 1, folder_id INTEGER, trash_upload_bytes INTEGER DEFAULT 0, sync_id TEXT);
+			deleted_at DATETIME, version INTEGER NOT NULL DEFAULT 1, folder_id INTEGER, trash_upload_bytes INTEGER DEFAULT 0,
+			is_pinned INTEGER DEFAULT 0, pinned_at DATETIME, sync_id TEXT);
 		CREATE TABLE uploads (filename TEXT PRIMARY KEY, user_id INTEGER, size INTEGER DEFAULT 0, status TEXT DEFAULT 'attached');
 		CREATE TABLE note_uploads (note_id INTEGER, filename TEXT);`); err != nil {
 		t.Fatal(err)

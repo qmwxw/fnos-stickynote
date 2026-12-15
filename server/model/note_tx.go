@@ -126,7 +126,7 @@ func DeleteNoteTx(tx *sql.Tx, id, userID int64) error {
 		return err
 	}
 	res, err := tx.Exec(
-		"UPDATE notes SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+		"UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, is_pinned = 0, pinned_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
 		id, userID,
 	)
 	if err != nil {
@@ -179,6 +179,50 @@ func MoveNoteToFolderTx(tx *sql.Tx, id, userID int64, folderID *int64) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// SetNotePinnedTx 事务内设置/取消笔记置顶状态（v2.7.1）。
+// 关键约束：不修改 updated_at、不产生版本历史；幂等（状态未变化返回 changed=false）。
+func SetNotePinnedTx(tx *sql.Tx, id, userID int64, pinned bool) (changed bool, pinnedAt *time.Time, err error) {
+	var cur int
+	var curAt sql.NullTime
+	if err := tx.QueryRow(
+		"SELECT COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+		id, userID,
+	).Scan(&cur, &curAt); err != nil {
+		return false, nil, err
+	}
+	if _, err := ensureNoteSyncIDTx(tx, id); err != nil {
+		return false, nil, err
+	}
+	if (cur != 0) == pinned {
+		if curAt.Valid {
+			t := curAt.Time
+			return false, &t, nil
+		}
+		return false, nil, nil
+	}
+	if pinned {
+		if _, err := tx.Exec(
+			"UPDATE notes SET is_pinned = 1, pinned_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+			id, userID,
+		); err != nil {
+			return false, nil, err
+		}
+		var newAt sql.NullTime
+		if err := tx.QueryRow("SELECT pinned_at FROM notes WHERE id = ?", id).Scan(&newAt); err == nil && newAt.Valid {
+			t := newAt.Time
+			return true, &t, nil
+		}
+		return true, nil, nil
+	}
+	if _, err := tx.Exec(
+		"UPDATE notes SET is_pinned = 0, pinned_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+		id, userID,
+	); err != nil {
+		return false, nil, err
+	}
+	return true, nil, nil
 }
 
 // CopyNoteToFolderTx 复制笔记到目标文件夹（新副本带独立 sync_id + version=1）。

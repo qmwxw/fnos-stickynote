@@ -4,7 +4,12 @@
 // 历史修复点注释全部原样保留——改动前先读懂，别删。
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getNotes, createNote, deleteNote, exportNote, exportAllNotes, batchDeleteNotes, batchExportNotes } from '@/api/note'
+import { ElMessageBox, ElLoading } from 'element-plus'
+import {
+  getNotes, getNote, createNote, deleteNote, exportNote, exportAllNotes,
+  batchDeleteNotes, batchExportNotes, pinNote, moveNoteToFolder, copyNoteToFolder,
+  encryptNote, decryptNote
+} from '@/api/note'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import api from '@/api/request'
@@ -12,6 +17,7 @@ import { message } from '@/utils/message'
 import DOMPurify from 'dompurify'
 import { buildSkippedParts, joinSkipped, buildDesktopExportMessage, buildWebExportAllMessage } from '@/utils/exportSummary'
 import { importNoteFile } from '@/composables/useNoteImport'
+import { exportNotePoster } from '@/utils/notePoster'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { exportNoteMD, exportNotesZip } from '@/api/local/desktopApi'
 
@@ -30,14 +36,16 @@ const folderStore = useFolderStore()
 const folderSecurity = useFolderSecurityStore()
 const nlFolderLabel = computed(() => {
   if (folderStore.activeFolderId === 'all') return '全部笔记'
+  if (typeof folderStore.activeFolderId === 'number') {
+    return folderStore.folderBreadcrumb(folderStore.activeFolderId) || folderStore.activeFolder?.name || '我的笔记'
+  }
   return folderStore.activeFolder?.name || '我的笔记'
 })
 
 function handleFolderChange(cmd) {
   // v21.96 需求：拦截「新建文件夹」命令，弹出名称输入对话框
   if (cmd === '__new_folder__') {
-    newFolderName.value = ''
-    newFolderDialogVisible.value = true
+    openNewFolderDialog(null)
     return
   }
   // v21.108 P2-10：拦截「管理文件夹」命令
@@ -81,8 +89,9 @@ async function renameFolder(f) {
 }
 
 async function removeFolderConfirm(f) {
+  const pathLabel = folderStore.folderBreadcrumb(f.id) || f.name
   const ok = await message.confirm(
-    `确定删除文件夹「${f.name}」吗？文件夹内还有笔记时无法删除。`,
+    `确定删除文件夹「${pathLabel}」吗？文件夹内还有笔记或子文件夹时无法删除。`,
     { title: '删除文件夹', confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', danger: true }
   )
   if (!ok) return
@@ -91,17 +100,28 @@ async function removeFolderConfirm(f) {
     message.success('文件夹已删除')
     await loadNotes()
   } else if (res.notEmpty) {
-    message.error('文件夹内还有笔记，请先移出或删除其中的笔记后再删除文件夹')
+    message.error('文件夹内还有笔记或子文件夹，请先移出或删除后再删除文件夹')
   } else if (res.locked) {
-    message.error('文件夹已加密，请先解密后再删除')
+    message.error('文件夹已加密，请先解锁后再删除')
   }
 }
 
-// v21.96 需求：移动端新建文件夹
+// v21.96 + v2.7.1 需求：移动端新建 1/2/3 级文件夹
 const newFolderDialogVisible = ref(false)
 const newFolderName = ref('')
+const newFolderParent = ref(null)
 const newFolderLoading = ref(false)
 const isMobile = ref(window.innerWidth <= 768)
+
+function openNewFolderDialog(parent = null) {
+  if (parent && folderStore.isFolderLocked(parent)) {
+    folderSecurity.openUnlock(parent, () => openNewFolderDialog(parent))
+    return
+  }
+  newFolderParent.value = parent || null
+  newFolderName.value = ''
+  newFolderDialogVisible.value = true
+}
 
 async function submitNewFolder() {
   const name = newFolderName.value.trim()
@@ -111,10 +131,14 @@ async function submitNewFolder() {
   }
   newFolderLoading.value = true
   try {
-    const created = await folderStore.createNewFolder(name)
+    const parentId = newFolderParent.value?.id ?? null
+    const created = parentId
+      ? await folderStore.createNewFolder(name, parentId)
+      : await folderStore.createNewFolder(name)
     if (!created) return // store 内已提示错误
     message.success('文件夹创建成功')
     newFolderDialogVisible.value = false
+    newFolderParent.value = null
     // 创建成功后自动切换到新文件夹并刷新列表
     folderStore.selectFolder(created.id)
     currentPage.value = 1
@@ -483,7 +507,221 @@ async function batchExport() {
     batchExporting.value = false
   }
 }
+
+// ---- v2.7.1 移动端长按 Action Sheet + PC 右键菜单 + 置顶/移动/复制/加密/历史/分享 ----
+const cardMenu = ref({ visible: false, mode: 'sheet', x: 0, y: 0, note: null })
+let longPressTimer = null
+let longPressStart = { x: 0, y: 0 }
+let suppressNextClick = false
+
+function clearLongPressTimer() {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+  }
+}
+
+function onCardTouchStart(ev, note) {
+  if (batchMode.value) return
+  const t = ev.touches?.[0]
+  if (!t) return
+  longPressStart = { x: t.clientX, y: t.clientY }
+  clearLongPressTimer()
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null
+    suppressNextClick = true
+    cardMenu.value = { visible: true, mode: 'sheet', x: 0, y: 0, note }
+  }, 500)
+}
+
+function onCardTouchMove(ev) {
+  if (!longPressTimer) return
+  const t = ev.touches?.[0]
+  if (!t) return
+  if (Math.hypot(t.clientX - longPressStart.x, t.clientY - longPressStart.y) > 8) {
+    clearLongPressTimer()
+  }
+}
+
+function onCardTouchEnd() {
+  clearLongPressTimer()
+}
+
+function onCardContextMenu(ev, note) {
+  if (batchMode.value) return
+  cardMenu.value = { visible: true, mode: 'context', x: ev.clientX, y: ev.clientY, note }
+}
+
+function onCardClick(note) {
+  if (suppressNextClick) {
+    suppressNextClick = false
+    return
+  }
+  if (batchMode.value) toggleSelect(note.id)
+  else openNote(note)
+}
+
+function closeCardMenu() {
+  cardMenu.value = { visible: false, mode: 'sheet', x: 0, y: 0, note: null }
+}
+
+function isLastPinnedCard(idx) {
+  return !!(notes.value[idx]?.is_pinned && idx < notes.value.length - 1 && !notes.value[idx + 1]?.is_pinned)
+}
+
+const listPickerVisible = ref(false)
+const listPickerTitle = ref('')
+const listPickerLoading = ref(false)
+const listPickerNote = ref(null)
+let listPickerMode = 'move'
+
+const listHistoryVisible = ref(false)
+const listHistoryNote = ref(null)
+const listShareVisible = ref(false)
+const listShareNote = ref(null)
+
+const listPwdVisible = ref(false)
+const listPwdMode = ref('encrypt') // encrypt | decrypt
+const listPwdTitle = ref('')
+const listPwdInput = ref('')
+const listPwdConfirm = ref('')
+const listPwdLoading = ref(false)
+const listPwdNote = ref(null)
+
+async function handleCardMenuCommand(cmd, note) {
+  if (!note) return
+  if (cmd === 'pin') {
+    try {
+      const { data } = await pinNote(note.id, !note.is_pinned)
+      message.success(data?.is_pinned ? '已置顶' : '已取消置顶')
+      await loadNotes()
+    } catch (e) {
+      message.error(e?.response?.data?.error || '更新置顶状态失败')
+    }
+    return
+  }
+  if (cmd === 'move' || cmd === 'copy') {
+    listPickerMode = cmd
+    listPickerTitle.value = cmd === 'move' ? '移动到' : '复制到'
+    listPickerNote.value = note
+    listPickerVisible.value = true
+    return
+  }
+  if (cmd === 'delete') {
+    const ok = await message.confirm(`确定删除笔记「${note.title || '无标题'}」吗？`, {
+      title: '删除笔记', confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', danger: true
+    })
+    if (ok) await deleteNoteItem(note)
+    return
+  }
+  if (cmd === 'download') {
+    await exportSingle(note)
+    return
+  }
+  if (cmd === 'history') {
+    listHistoryNote.value = note
+    listHistoryVisible.value = true
+    return
+  }
+  if (cmd === 'share') {
+    listShareNote.value = note
+    listShareVisible.value = true
+    return
+  }
+  if (cmd === 'encrypt' || cmd === 'decrypt') {
+    listPwdNote.value = note
+    listPwdMode.value = cmd
+    listPwdTitle.value = cmd === 'encrypt' ? '加密笔记' : '解密笔记'
+    listPwdInput.value = ''
+    listPwdConfirm.value = ''
+    listPwdVisible.value = true
+    return
+  }
+  if (cmd === 'export-image') {
+    const ld = ElLoading.service({ lock: true, text: '正在生成长图…', background: 'rgba(0,0,0,0.35)' })
+    try {
+      const { data: full } = await getNote(note.id)
+      if (!full?.content) {
+        message.warning('笔记内容为空，无需导出')
+        return
+      }
+      const r = await exportNotePoster(full)
+      message.success(`长图已导出：${r.filename}`)
+    } catch {
+      message.error('导出长图失败，请重试')
+    } finally {
+      ld.close()
+    }
+  }
+}
+
+async function handleListFolderPick(folderId) {
+  const note = listPickerNote.value
+  if (!note) return
+  if (folderId !== null && folderId !== undefined) {
+    const target = folderStore.folders.find(x => x.id === folderId)
+    if (target && folderStore.isFolderLocked(target)) {
+      folderSecurity.openUnlock(target, () => {
+        listPickerVisible.value = false
+        handleListFolderPick(folderId)
+      })
+      return
+    }
+  }
+  listPickerLoading.value = true
+  try {
+    if (listPickerMode === 'move') {
+      await moveNoteToFolder(note.id, folderId)
+      message.success('移动成功')
+    } else {
+      await copyNoteToFolder(note.id, folderId)
+      message.success('复制成功')
+    }
+    listPickerVisible.value = false
+    await loadNotes()
+    folderStore.loadFolders()
+  } catch (e) {
+    message.error(e?.response?.data?.error || '操作失败')
+  } finally {
+    listPickerLoading.value = false
+  }
+}
+
+async function handleListPwdSubmit() {
+  const note = listPwdNote.value
+  if (!note) return
+  const pwd = listPwdInput.value
+  if (!pwd) {
+    message.warning('请输入密码')
+    return
+  }
+  if (listPwdMode.value === 'encrypt' && pwd !== listPwdConfirm.value) {
+    message.warning('两次输入的密码不一致')
+    return
+  }
+  listPwdLoading.value = true
+  try {
+    if (listPwdMode.value === 'encrypt') {
+      await encryptNote(note.id, pwd, listPwdConfirm.value)
+      message.success('加密成功')
+    } else {
+      await decryptNote(note.id, pwd)
+      message.success('解密成功')
+    }
+    listPwdVisible.value = false
+    await loadNotes()
+  } catch (e) {
+    message.error(e?.response?.data?.error || '操作失败')
+  } finally {
+    listPwdLoading.value = false
+  }
+}
+
   return {
-    activeTag, allMode, batchDelete, batchExport, batchExporting, batchMode, createNewNote, creating, currentPage, debouncedSearch, deleteNoteItem, exportAll, exportSingle, exportingAll, fileInput, folderSecurity, folderStore, handleFolderChange, handleImportFile, isMobile, listError, loadNotes, loading, manageFoldersVisible, newFolderDialogVisible, newFolderLoading, newFolderName, nlFolderLabel, notes, onPageChange, onToggleAll, openNote, pageSize, removeFolderConfirm, renameFolder, sanitizeHighlight, searchQuery, selectAll, selectedIds, showShortQueryHint, sortBy, submitNewFolder, toggleBatchMode, toggleSelect, total
+    activeTag, allMode, batchDelete, batchExport, batchExporting, batchMode, createNewNote, creating, currentPage, debouncedSearch, deleteNoteItem, exportAll, exportSingle, exportingAll, fileInput, folderSecurity, folderStore, handleFolderChange, handleImportFile, isMobile, listError, loadNotes, loading, manageFoldersVisible, newFolderDialogVisible, newFolderLoading, newFolderName, newFolderParent, openNewFolderDialog, nlFolderLabel, notes, onPageChange, onToggleAll, openNote, pageSize, removeFolderConfirm, renameFolder, sanitizeHighlight, searchQuery, selectAll, selectedIds, showShortQueryHint, sortBy, submitNewFolder, toggleBatchMode, toggleSelect, total,
+    cardMenu, onCardTouchStart, onCardTouchMove, onCardTouchEnd, onCardContextMenu, onCardClick, closeCardMenu, handleCardMenuCommand, isLastPinnedCard,
+    listPickerVisible, listPickerTitle, listPickerLoading, listPickerNote, handleListFolderPick,
+    listHistoryVisible, listHistoryNote, listShareVisible, listShareNote,
+    listPwdVisible, listPwdMode, listPwdTitle, listPwdInput, listPwdConfirm, listPwdLoading, handleListPwdSubmit
   }
 }

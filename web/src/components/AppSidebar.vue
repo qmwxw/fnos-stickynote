@@ -100,103 +100,39 @@
         class="sb-folder-list"
       >
         <div
-          class="sb-folder-item"
+          class="sb-folder-item sb-folder-default"
           :class="{ active: isNotesRoute && activeFolderId === 'default' }"
           @click="selectFolder('default')"
         >
+          <span
+            class="sb-tree-spacer-default"
+            aria-hidden="true"
+          />
           <el-icon class="sb-folder-icon">
             <Document />
           </el-icon>
-          <span class="sb-folder-name">我的笔记</span>
+          <span
+            class="sb-folder-name"
+            title="我的笔记"
+          >我的笔记</span>
           <span
             v-if="isDefaultFolderHinted()"
             class="sb-folder-dot"
             aria-hidden="true"
           />
         </div>
-        <div
-          v-for="(f, i) in customFolders"
-          :key="f.id"
-          class="sb-folder-item"
-          :class="{ active: isNotesRoute && activeFolderId === f.id }"
-        >
-          <el-icon class="sb-folder-icon">
-            <Lock v-if="folderStore.isFolderLocked(f)" />
-            <Folder v-else />
-          </el-icon>
-          <span
-            class="sb-folder-name"
-            @click="selectFolder(f.id)"
-          >{{ f.name }}</span>
-          <el-dropdown
-            trigger="click"
-            class="sb-folder-more"
-            @command="(cmd) => handleFolderCmd(cmd, f)"
-          >
-            <button
-              class="sb-more-btn"
-              title="文件夹选项"
-              @click.stop
-            >
-              <el-icon><MoreFilled /></el-icon>
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="rename">
-                  <el-icon><EditPen /></el-icon>重命名
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-if="!f.is_encrypted"
-                  command="encrypt"
-                >
-                  <el-icon><Lock /></el-icon>加密
-                </el-dropdown-item>
-                <el-dropdown-item
-                  v-else
-                  command="decrypt"
-                >
-                  <el-icon><Unlock /></el-icon>解密
-                </el-dropdown-item>
-                <el-dropdown-item
-                  command="delete"
-                  class="danger-item"
-                >
-                  <el-icon><Delete /></el-icon>删除
-                </el-dropdown-item>
-                <el-dropdown-item
-                  command="up"
-                  divided
-                  :disabled="i === 0"
-                >
-                  <el-icon><Top /></el-icon>向上移动
-                </el-dropdown-item>
-                <el-dropdown-item
-                  command="down"
-                  :disabled="i === customFolders.length - 1"
-                >
-                  <el-icon><Bottom /></el-icon>向下移动
-                </el-dropdown-item>
-                <el-dropdown-item
-                  command="top"
-                  :disabled="i === 0"
-                >
-                  <el-icon><Upload /></el-icon>移动至顶部
-                </el-dropdown-item>
-                <el-dropdown-item
-                  command="bottom"
-                  :disabled="i === customFolders.length - 1"
-                >
-                  <el-icon><Download /></el-icon>移动至底部
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <span
-            v-if="isFolderHinted(f.id)"
-            class="sb-folder-dot"
-            aria-hidden="true"
-          />
-        </div>
+        <FolderTreeItem
+          v-for="node in folderTree"
+          :key="node.id"
+          :node="node"
+          :active-folder-id="activeFolderId"
+          :is-notes-route="isNotesRoute"
+          :is-hinted="isFolderHinted"
+          :context-target-id="folderCtx.visible ? folderCtx.folder?.id : null"
+          @select="selectFolder"
+          @more="openFolderMoreMenu"
+          @contextmenu="openFolderContextMenu"
+        />
       </div>
 
       <!-- 回收站 -->
@@ -233,78 +169,30 @@
         >{{ isDark ? '亮色模式' : '暗色模式' }}</span>
       </div>
 
-      <!-- 用户菜单（收起态仍可弹出） -->
-      <el-dropdown
-        trigger="click"
-        class="sb-user-dropdown"
-        popper-class="sb-user-popper"
-        :placement="collapsed ? 'right-start' : 'top-start'"
-        @command="handleUserCmd"
+      <!-- 用户菜单（收起态仍可弹出；v2.7.1-2 重构为与文件夹右键一致的悬浮菜单风格） -->
+      <div
+        class="sb-item sb-user-item"
+        role="button"
+        tabindex="0"
+        :title="collapsed ? user?.username : ''"
+        @click.stop="toggleUserMenu($event)"
+        @keydown.enter.prevent="toggleUserMenu($event)"
+        @keydown.space.prevent="toggleUserMenu($event)"
       >
-        <div
-          class="sb-item sb-user-item"
-          :title="collapsed ? user?.username : ''"
-        >
-          <div class="sb-avatar">
-            {{ user?.username?.charAt(0)?.toUpperCase() || 'U' }}
-          </div>
-          <span
-            v-if="!collapsed"
-            class="sb-item-text sb-username"
-          >{{ user?.username }}</span>
-          <el-icon
-            v-if="!collapsed"
-            class="sb-user-caret"
-          >
-            <ArrowUp />
-          </el-icon>
+        <div class="sb-avatar">
+          {{ user?.username?.charAt(0)?.toUpperCase() || 'U' }}
         </div>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="profile">
-              <el-icon><User /></el-icon>个人中心
-            </el-dropdown-item>
-            <template v-if="user?.role === 'admin' && !IS_DESKTOP">
-              <el-dropdown-item
-                command="admin-users"
-                divided
-              >
-                <el-icon><UserFilled /></el-icon>用户管理
-              </el-dropdown-item>
-              <el-dropdown-item
-                command="admin-configs"
-                divided
-              >
-                <el-icon><Setting /></el-icon>系统配置
-              </el-dropdown-item>
-              <el-dropdown-item
-                command="admin-backup"
-                divided
-              >
-                <el-icon><FolderOpened /></el-icon>系统备份
-              </el-dropdown-item>
-              <el-dropdown-item
-                command="admin-logs"
-                divided
-              >
-                <el-icon><Document /></el-icon>操作日志
-              </el-dropdown-item>
-            </template>
-            <el-dropdown-item
-              command="about"
-              divided
-            >
-              <el-icon><InfoFilled /></el-icon>关于
-            </el-dropdown-item>
-            <el-dropdown-item
-              command="logout"
-              divided
-            >
-              <el-icon><SwitchButton /></el-icon>退出登录
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
+        <span
+          v-if="!collapsed"
+          class="sb-item-text sb-username"
+        >{{ user?.username }}</span>
+        <el-icon
+          v-if="!collapsed"
+          class="sb-user-caret"
+        >
+          <ArrowUp />
+        </el-icon>
+      </div>
     </div>
 
     <!-- 新建/重命名文件夹弹窗（2026-11-03 拆分轮抽为 FolderEditDialog，逻辑见该组件） -->
@@ -312,13 +200,34 @@
       ref="folderDialog"
       @created="foldersExpanded = true"
     />
+    <!-- v2.7.1-2 PC 端文件夹统一操作菜单（右键与三个点共用，彻底消除双菜单并统一风格） -->
+    <FolderContextMenu
+      :visible="folderCtx.visible"
+      :x="folderCtx.x"
+      :y="folderCtx.y"
+      :align="folderCtx.align"
+      :trigger-el="folderCtx.triggerEl"
+      :folder="folderCtx.folder"
+      @close="closeFolderContextMenu"
+      @command="handleFolderCmd"
+    />
+    <!-- v2.7.1-2 左下角个人中心悬浮菜单（与文件夹右键风格一致，仅关于/退出登录间设分割线） -->
+    <UserContextMenu
+      :visible="userMenu.visible"
+      :placement="collapsed ? 'right-start' : 'top-start'"
+      :trigger-el="userMenu.triggerEl"
+      :user="user"
+      :is-desktop="IS_DESKTOP"
+      @close="closeUserMenu"
+      @command="handleUserCmd"
+    />
   </aside>
-  <!-- 展开态右缘分割线：拖动自定义宽度（收起态隐藏） -->
+  <!-- 展开态右缘分割线：拖动自定义宽度（收起态隐藏）；v2.7.1 放宽上限至 420px 便于展示完整多级目录名 -->
   <DragResizer
     v-if="!collapsed"
     v-model="width"
     :min="160"
-    :max="300"
+    :max="420"
     @resize-end="persistWidth"
   />
 </template>
@@ -335,6 +244,9 @@ import { useTheme } from '@/composables/useTheme'
 import { message } from '@/utils/message'
 import DragResizer from '@/components/DragResizer.vue'
 import FolderEditDialog from '@/components/FolderEditDialog.vue'
+import FolderTreeItem from '@/components/FolderTreeItem.vue'
+import FolderContextMenu from '@/components/FolderContextMenu.vue'
+import UserContextMenu from '@/components/UserContextMenu.vue'
 import { useConfigStore } from '@/stores/config'
 import { showAbout } from '@/composables/useAbout'
 import { IS_DESKTOP } from '@/api/local/transport'
@@ -349,19 +261,18 @@ const config = useConfigStore() // F-6：侧栏 LOGO 文字读取全局 siteTitl
 const appIconUrl = withBase('/icon-192.png') // 2.6.4：侧栏 LOGO 用应用图标
 
 const user = computed(() => auth.user)
-const customFolders = computed(() => folderStore.customFolders)
+const folderTree = computed(() => folderStore.folderTree)
 const activeFolderId = computed(() => folderStore.activeFolderId)
 const isNotesRoute = computed(() => route.path === '/')
 
-// 2.6.7：仅在「全部笔记」视图、且当前有选中笔记时，在其所属文件夹行右侧显示蓝点。
-// noteFolderHint 取值 'default' | number | null（由 useNotesView 写入）。
-const noteFolderHint = computed(() => folderStore.noteFolderHint)
+// 2.6.7 + 2.7.1：仅在「全部笔记」视图、且当前有选中笔记时，在其归属文件夹行右侧显示蓝点；
+// 若归属子文件夹处于折叠态，由 folderStore.effectiveHintFolderId 穿透到可见折叠祖先上显示。
 const showFolderDot = computed(() => isNotesRoute.value && activeFolderId.value === 'all')
 function isDefaultFolderHinted() {
-  return showFolderDot.value && noteFolderHint.value === 'default'
+  return showFolderDot.value && folderStore.effectiveHintFolderId === 'default'
 }
 function isFolderHinted(folderId) {
-  return showFolderDot.value && noteFolderHint.value === folderId
+  return showFolderDot.value && folderStore.effectiveHintFolderId === folderId
 }
 
 // ---- 收起/展开 + 宽度（localStorage 持久化）----
@@ -410,13 +321,69 @@ function selectFolder(key) {
 
 // ---- 文件夹操作（弹窗逻辑 2026-11-03 拆分轮抽至 FolderEditDialog.vue）----
 const folderDialog = ref(null)
+const folderCtx = ref({ visible: false, x: 0, y: 0, align: 'left', source: 'context', triggerEl: null, folder: null })
+const userMenu = ref({ visible: false, triggerEl: null })
+
+function openFolderContextMenu(ev, node) {
+  folderCtx.value = {
+    visible: true,
+    x: ev.clientX,
+    y: ev.clientY,
+    align: 'left',
+    source: 'context',
+    triggerEl: null,
+    folder: node
+  }
+}
+
+function openFolderMoreMenu(ev, node) {
+  const btn = ev.currentTarget
+  if (folderCtx.value.visible && folderCtx.value.source === 'more' && folderCtx.value.folder?.id === node.id) {
+    closeFolderContextMenu()
+    return
+  }
+  const rect = btn.getBoundingClientRect()
+  folderCtx.value = {
+    visible: true,
+    x: rect.left,
+    y: rect.bottom + 4,
+    align: 'left',
+    source: 'more',
+    triggerEl: btn,
+    folder: node
+  }
+}
+
+function closeFolderContextMenu() {
+  folderCtx.value = { visible: false, x: 0, y: 0, align: 'left', source: 'context', triggerEl: null, folder: null }
+}
+
+function toggleUserMenu(ev) {
+  if (userMenu.value.visible) {
+    closeUserMenu()
+    return
+  }
+  userMenu.value = { visible: true, triggerEl: ev.currentTarget }
+}
+
+function closeUserMenu() {
+  userMenu.value = { visible: false, triggerEl: null }
+}
 
 function openCreateDialog() {
-  folderDialog.value?.openCreate()
+  folderDialog.value?.openCreate(null)
 }
 
 async function handleFolderCmd(cmd, f) {
-  if (cmd === 'rename') {
+  if (cmd === 'create-sub') {
+    if (folderStore.isFolderLocked(f)) {
+      folderSecurity.openUnlock(f, () => {
+        folderDialog.value?.openCreate(f)
+      })
+      return
+    }
+    folderDialog.value?.openCreate(f)
+  } else if (cmd === 'rename') {
     folderDialog.value?.openRename(f)
   } else if (cmd === 'encrypt') {
     folderSecurity.openEncrypt(f)
@@ -430,7 +397,8 @@ async function handleFolderCmd(cmd, f) {
 }
 
 async function confirmDeleteFolder(f) {
-  const ok = await message.confirm(`确定删除文件夹【${f.name}】吗？`, {
+  const pathLabel = folderStore.folderBreadcrumb(f.id) || f.name
+  const ok = await message.confirm(`确定删除文件夹【${pathLabel}】吗？`, {
     title: '删除文件夹',
     confirmButtonText: '删除',
     cancelButtonText: '取消',
@@ -442,8 +410,8 @@ async function confirmDeleteFolder(f) {
   if (res.ok) {
     message.success('删除成功')
   } else if (res.notEmpty) {
-    // 用户需求：文件夹内还有笔记时，弹窗提示且只显示确定按钮
-    ElMessageBox.alert('文件夹内还有笔记，无法删除。', '提示', {
+    // 用户需求：文件夹内还有笔记或子文件夹时，弹窗提示且只显示确定按钮
+    ElMessageBox.alert('文件夹内还有笔记或子文件夹，无法删除。', '提示', {
       confirmButtonText: '确定',
       type: 'warning'
     })
@@ -652,24 +620,29 @@ onMounted(() => {
   transform: rotate(180deg);
 }
 
-/* 文件架子列表 */
+/* 文件架子列表（2.7.1 缩进与节点样式下沉至 FolderTreeItem.vue） */
 .sb-folder-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 8px 6px 24px;
+  padding: 2px 4px 6px 8px;
 }
 
 .sb-folder-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 6px 0 8px;
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
   min-width: 0;
+}
+
+.sb-tree-spacer-default {
+  width: 16px;
+  flex-shrink: 0;
 }
 
 .sb-folder-item:hover {
@@ -689,45 +662,21 @@ onMounted(() => {
 
 .sb-folder-name {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
-/* 2.6.7：全部笔记视图选中笔记所属文件夹的蓝点（与笔记列表 .note-item-dot 同款：6px 主题蓝圆点） */
+/* 2.6.7：全部笔记视图选中笔记所属文件夹的蓝点（6px 主题蓝圆点） */
 .sb-folder-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--primary-color);
   flex-shrink: 0;
-  margin-left: 4px;
-}
-
-.sb-more-btn {
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.sb-folder-item:hover .sb-more-btn {
-  opacity: 1;
-}
-
-.sb-more-btn:hover {
-  background: var(--border-color);
-  color: var(--text-primary);
+  margin-right: 4px;
 }
 
 /* 底部 */
@@ -741,18 +690,6 @@ onMounted(() => {
 
 .sb-user-item {
   gap: 10px;
-  /* v21.88 修正：hover 底纹须全宽跟随侧边栏宽度（与上方暗色模式行一致）。
-     v21.87 曾误解为"内容固定宽度"加 fit-content，导致灰色底纹只有一小块。 */
-}
-
-/* v21.89 真凶：el-dropdown 默认 display:inline-flex 且宽度收缩包裹内容，
-   外层包裹器把 sb-user-item 压成内容宽，导致底纹（hover 在 sb-item 上）
-   永远只有内容宽。让包裹器与行均占满侧边栏宽度。 */
-.sb-user-dropdown {
-  width: 100%;
-}
-
-.sb-user-item {
   width: 100%;
 }
 
@@ -787,12 +724,5 @@ onMounted(() => {
   font-size: 12px;
   color: var(--text-muted);
   flex-shrink: 0;
-}
-
-/* 下拉菜单内 router 项样式（Teleport 到 body，全局样式兜底见 global.css） */
-:global(.el-dropdown-menu__item) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 </style>

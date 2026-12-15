@@ -213,6 +213,15 @@ html[data-theme="dark"] .clear-tag:hover {
   flex: 1;
   overflow-y: auto;
   padding: 0 4px 12px;
+  /* v2.7.1-4：笔记列表取消滚动条展示，保留鼠标滚轮/触控板滚动与触底续载 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.note-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* v21.164 视觉改版（图2 基线）：中栏灰卡片 → 白底列表 + 细分隔线；
@@ -251,10 +260,71 @@ html[data-theme="dark"] .clear-tag:hover {
   background: var(--primary-light);
 }
 
+.note-item.context-active {
+  position: relative;
+  z-index: 2;
+  box-shadow: inset 0 0 0 1.5px var(--primary-color);
+  background: var(--bg-hover);
+}
+
+.note-item.is-pinned,
+.note-item.is-encrypted {
+  padding-right: 34px;
+}
+
+.note-item.is-pinned.is-encrypted {
+  padding-right: 54px;
+}
+
+.note-item-badges {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #94a3b8);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.note-item-lock,
+.note-item-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* v2.7.1-4：置顶笔记与普通笔记之间单条浅黑色分割线（粗细 2px 不变，颜色略深于普通分隔线），与选中态底纹等宽 */
+.note-pin-divider {
+  height: 2px;
+  margin: 4px 0;
+  border-radius: 1px;
+  background: rgba(15, 23, 42, 0.16);
+}
+
+html[data-theme="dark"] .note-pin-divider {
+  background: rgba(241, 245, 249, 0.18);
+}
+
+.note-list-breadcrumb {
+  padding: 2px 14px 6px;
+  font-size: 12px;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .note-item:hover::after,
 .note-item.active::after,
+.note-item.context-active::after,
+.note-item.is-last-pinned::after,
+.note-item:has(+ .note-pin-divider)::after,
 .note-item:has(+ .note-item:hover)::after,
-.note-item:has(+ .note-item.active)::after {
+.note-item:has(+ .note-item.active)::after,
+.note-item:has(+ .note-item.context-active)::after {
   display: none;
 }
 
@@ -721,15 +791,14 @@ html[data-theme="dark"] .clear-tag:hover {
   background-clip: padding-box;
 }
 
-/* 2.6.3 大纲同款机制推广（2.6.4）：笔记列表 / 查看态正文 / 编辑态内容默认隐藏滚动条，
-   滚动时淡色显示、停止 3 秒后隐藏（is-scrolling 类由 NotesView 的 v-scroll-hint 指令切换）。 */
-.note-list,
+/* 2.6.3 大纲同款机制推广（2.6.4）：查看态正文 / 编辑态内容默认隐藏滚动条，
+   滚动时淡色显示、停止 3 秒后隐藏（is-scrolling 类由 NotesView 的 v-scroll-hint 指令切换）；
+   v2.7.1-4：.note-list 已改为彻底隐藏滚动条，不再参与淡显切换。 */
 .view-content,
 .editor-content {
   scrollbar-color: transparent transparent;
 }
 
-.note-list::-webkit-scrollbar-thumb,
 .view-content::-webkit-scrollbar-thumb,
 .editor-content::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
@@ -737,13 +806,11 @@ html[data-theme="dark"] .clear-tag:hover {
   background-clip: padding-box;
 }
 
-.note-list.is-scrolling,
 .view-content.is-scrolling,
 .editor-content.is-scrolling {
   scrollbar-color: var(--scroll-thumb-fade) transparent;
 }
 
-.note-list.is-scrolling::-webkit-scrollbar-thumb,
 .view-content.is-scrolling::-webkit-scrollbar-thumb,
 .editor-content.is-scrolling::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
@@ -1031,8 +1098,10 @@ html[data-theme="dark"] .clear-tag:hover {
   padding-top: 4px;
 }
 
-/* 预览页页脚按钮：与新建按钮统一的圆角与实心主色风格（v21.207 去渐变） */
+/* 预览页页脚按钮：与新建按钮统一的圆角与实心主色风格（v21.207 去渐变）；
+   v2.7.1-5：清零 EP 相邻按钮默认 margin-left:12px，避免与 flex gap 叠加翻倍（24px → 12px） */
 .view-actions .el-button {
+  margin-left: 0;
   border-radius: var(--radius-md);
 }
 

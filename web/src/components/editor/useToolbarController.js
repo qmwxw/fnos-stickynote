@@ -2,7 +2,7 @@
 // 抽取原则：零行为变化（script 体机械搬移），模板与 scoped 样式原样不动；
 // 图标 IC / 字体常量（模板 v-for 引用）/ ColorPicker 留在 EditorToolbar.vue。
 // 历史修复点注释（v21.85/89/200/220 等）全部原样保留——改动前先读懂，别删。
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { message } from '@/utils/message'
 import api from '@/api/request'
 import { IC } from './icons'
@@ -130,6 +130,7 @@ onBeforeUnmount(() => {
     editorDom = null
   }
   if (painterTimer) { clearTimeout(painterTimer); painterTimer = null }
+  detachColorOutsideListeners()
 })
 
 // 读取 tick 建立渲染依赖：editor 实例非响应式，isActive/can 结果仅靠本函数登记后随 tick 失效重算。
@@ -137,9 +138,63 @@ function trackToolbar() {
   return props.tick
 }
 
-// v21.89 颜色弹框受控开关：点【应用】后自动关闭（用户反馈：之前不关闭）
+// v21.89 颜色弹框受控开关：点【应用】后自动关闭（用户反馈：之前不关闭）；
+// v2.7.1-5：两颜色弹框严格互斥（同一时间仅显示一个），且点击弹框与触发按钮外任意区域或按 Esc 自动收起。
 const colorPopoverVisible = ref(false)
 const bgPopoverVisible = ref(false)
+const colorBtnRef = ref(null)
+const bgBtnRef = ref(null)
+
+function closeColorPopovers() {
+  colorPopoverVisible.value = false
+  bgPopoverVisible.value = false
+}
+
+function toggleColorPopover() {
+  const next = !colorPopoverVisible.value
+  bgPopoverVisible.value = false
+  colorPopoverVisible.value = next
+}
+
+function toggleBgPopover() {
+  const next = !bgPopoverVisible.value
+  colorPopoverVisible.value = false
+  bgPopoverVisible.value = next
+}
+
+function onColorOutsideMousedown(e) {
+  if (!colorPopoverVisible.value && !bgPopoverVisible.value) return
+  const target = e.target
+  if (colorBtnRef.value?.contains(target) || bgBtnRef.value?.contains(target)) return
+  if (target instanceof Element && target.closest('.tb-color-popper')) return
+  closeColorPopovers()
+}
+
+function onColorOutsideKeydown(e) {
+  if (e.key === 'Escape' && (colorPopoverVisible.value || bgPopoverVisible.value)) {
+    closeColorPopovers()
+  }
+}
+
+let colorListenersAttached = false
+function attachColorOutsideListeners() {
+  if (colorListenersAttached || typeof document === 'undefined') return
+  colorListenersAttached = true
+  document.addEventListener('mousedown', onColorOutsideMousedown, true)
+  document.addEventListener('keydown', onColorOutsideKeydown, true)
+}
+
+function detachColorOutsideListeners() {
+  if (!colorListenersAttached || typeof document === 'undefined') return
+  colorListenersAttached = false
+  document.removeEventListener('mousedown', onColorOutsideMousedown, true)
+  document.removeEventListener('keydown', onColorOutsideKeydown, true)
+}
+
+watch([colorPopoverVisible, bgPopoverVisible], ([cOpen, bOpen]) => {
+  if (cOpen || bOpen) attachColorOutsideListeners()
+  else detachColorOutsideListeners()
+})
 
 const textColor = computed(() => {
   trackToolbar()
@@ -394,7 +449,8 @@ async function uploadImage(file) {
 
   return {
     painterActive, togglePainter, clearFormat, insertLink,
-    colorPopoverVisible, bgPopoverVisible, textColor, bgColor,
+    colorPopoverVisible, bgPopoverVisible, colorBtnRef, bgBtnRef,
+    toggleColorPopover, toggleBgPopover, closeColorPopovers, textColor, bgColor,
     isParagraph, blockLabel, applyBlock,
     inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
     alignIcon, applyAlign, indent, outdent, tableOp,

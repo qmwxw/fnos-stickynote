@@ -223,6 +223,31 @@ func (l *LocalService) MoveNote(id int64, folderID *int64) (int64, error) {
 	return version, nil
 }
 
+// PinNote v2.7.1 笔记置顶/取消置顶（与 PUT /api/notes/:id/pin 同构）。
+func (l *LocalService) PinNote(id int64, pinned bool) (map[string]any, error) {
+	locked, err := model.FolderLockedForNote(id, l.userID, l.folderGrantSet())
+	if err != nil {
+		return nil, err
+	}
+	if locked {
+		return nil, model.ErrFolderLocked
+	}
+	isPinned, pinnedAt, ver, err := l.notes.SetNotePinned(id, l.userID, pinned)
+	if err != nil {
+		return nil, err
+	}
+	wakeScheduler()
+	resp := map[string]any{
+		"message":   "更新成功",
+		"is_pinned": isPinned,
+		"version":   ver,
+	}
+	if pinnedAt != nil {
+		resp["pinned_at"] = pinnedAt
+	}
+	return resp, nil
+}
+
 // ---- 加密（与 handler/note_encrypt.go 同语义，SOURCE-FACT §3 纪律逐条内嵌） ----
 
 func (l *LocalService) EncryptNote(id int64, password, confirmPassword string) error {
@@ -273,7 +298,16 @@ func (l *LocalService) enqueueFolder(folderID int64, operation string) {
 }
 
 func (l *LocalService) CreateFolder(name string) (*model.Folder, error) {
-	f, err := l.folders.Create(l.userID, name)
+	return l.CreateFolderInParent(name, nil)
+}
+
+func (l *LocalService) CreateFolderInParent(name string, parentID *int64) (*model.Folder, error) {
+	if parentID != nil && *parentID > 0 {
+		if err := l.ensureFolderUnlocked(parentID); err != nil {
+			return nil, err
+		}
+	}
+	f, err := l.folders.CreateInParent(l.userID, name, parentID)
 	if err == nil && f != nil && f.ID != nil {
 		wakeScheduler()
 	}

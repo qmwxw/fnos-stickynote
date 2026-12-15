@@ -462,16 +462,19 @@ func (w *Worker) applyChange(ch syncspec.ChangeDTO, oldCursor int64) (applyStat,
 }
 
 type payloadIn struct {
-	SyncID       string  `json:"sync_id"`
-	Title        string  `json:"title"`
-	Content      string  `json:"content"`
-	Tags         string  `json:"tags"`
-	IsEncrypted  bool    `json:"is_encrypted"`
-	Hash         string  `json:"encrypt_password_hash"`
-	Encrypted    string  `json:"encrypted_content"`
-	DeletedAt    *string `json:"deleted_at"`
-	Version      int64   `json:"version"`
-	FolderSyncID *string `json:"folder_sync_id"`
+	SyncID       string     `json:"sync_id"`
+	Title        string     `json:"title"`
+	Content      string     `json:"content"`
+	Tags         string     `json:"tags"`
+	IsEncrypted  bool       `json:"is_encrypted"`
+	Hash         string     `json:"encrypt_password_hash"`
+	Encrypted    string     `json:"encrypted_content"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	DeletedAt    *string    `json:"deleted_at"`
+	Version      int64      `json:"version"`
+	FolderSyncID *string    `json:"folder_sync_id"`
+	IsPinned     *bool      `json:"is_pinned,omitempty"`
+	PinnedAt     *time.Time `json:"pinned_at,omitempty"`
 	Refs         []struct {
 		Filename string `json:"filename"`
 		Sha256   string `json:"sha256"`
@@ -544,32 +547,76 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 	switch ch.Operation {
 	case "CREATE", "UPDATE":
 		if missing {
+			pinVal := 0
+			var pinAt any = nil
+			if p.IsPinned != nil && *p.IsPinned {
+				pinVal = 1
+				if p.PinnedAt != nil {
+					pinAt = *p.PinnedAt
+				} else {
+					pinAt = time.Now().UTC()
+				}
+			}
 			res, ierr := tx.Exec(`INSERT INTO notes (user_id, title, content, content_text, tags,
-					is_encrypted, encrypt_password_hash, encrypted_content, folder_id, sync_id, version)
-				VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					is_encrypted, encrypt_password_hash, encrypted_content, folder_id, sync_id, version, is_pinned, pinned_at)
+				VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-				folderID, p.SyncID, ch.ServerVersion)
+				folderID, p.SyncID, ch.ServerVersion, pinVal, pinAt)
 			if ierr != nil {
 				return ierr
 			}
 			existID, _ = res.LastInsertId()
-		} else if p.DeletedAt != nil {
-			// §56 回收站行重指向类 UPDATE：payload 携带 deleted_at，应用端必须保持墓碑态
-			// （无条件 deleted_at=NULL 会把回收站笔记复活——批次2 修复）。
-			if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
-					encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=?,
-					updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-				p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-				folderID, ch.ServerVersion, *p.DeletedAt, existID); ierr != nil {
-				return ierr
-			}
 		} else {
-			if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
-					encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=NULL,
-					updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-				p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-				folderID, ch.ServerVersion, existID); ierr != nil {
-				return ierr
+			// 旧载荷缺 is_pinned 时保留本地现状，避免覆盖置顶态。
+			var curPin int
+			var curPinAt sql.NullTime
+			if qerr := tx.QueryRow(`SELECT COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ?`, existID).Scan(&curPin, &curPinAt); qerr != nil {
+				return qerr
+			}
+			pinVal := curPin
+			var pinAt any
+			if curPinAt.Valid {
+				pinAt = curPinAt.Time
+			}
+			if p.IsPinned != nil {
+				if *p.IsPinned {
+					pinVal = 1
+					if p.PinnedAt != nil {
+						pinAt = *p.PinnedAt
+					} else if pinAt == nil {
+						pinAt = time.Now().UTC()
+					}
+				} else {
+					pinVal = 0
+					pinAt = nil
+				}
+			}
+			if p.DeletedAt != nil {
+				// §56 回收站行重指向类 UPDATE：payload 携带 deleted_at，应用端必须保持墓碑态
+				// （无条件 deleted_at=NULL 会把回收站笔记复活——批次2 修复）。
+				if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
+						encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=?,
+						is_pinned=0, pinned_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+					p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
+					folderID, ch.ServerVersion, *p.DeletedAt, existID); ierr != nil {
+					return ierr
+				}
+			} else if p.UpdatedAt != nil && !p.UpdatedAt.IsZero() {
+				if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
+						encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=NULL,
+						is_pinned=?, pinned_at=?, updated_at=? WHERE id=?`,
+					p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
+					folderID, ch.ServerVersion, pinVal, pinAt, *p.UpdatedAt, existID); ierr != nil {
+					return ierr
+				}
+			} else {
+				if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
+						encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=NULL,
+						is_pinned=?, pinned_at=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+					p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
+					folderID, ch.ServerVersion, pinVal, pinAt, existID); ierr != nil {
+					return ierr
+				}
 			}
 		}
 		if terr := model.SyncNoteTagsTx(tx, existID, p.Tags); terr != nil {
@@ -601,7 +648,7 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 		}
 	case "DELETE":
 		if !missing {
-			if _, derr := tx.Exec(`UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, version = ? WHERE id = ?`,
+			if _, derr := tx.Exec(`UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, is_pinned = 0, pinned_at = NULL, version = ? WHERE id = ?`,
 				ch.ServerVersion, existID); derr != nil {
 				return derr
 			}
@@ -676,6 +723,19 @@ func (w *Worker) applyFolderChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 	}
 	switch ch.Operation {
 	case "CREATE", "UPDATE":
+		// v2.7.1 二级/三级文件夹：解析 parent_sync_id（缺失父夹即报错中止本条，待父先落地后重试）
+		var parentID *int64
+		hasParentField := p.ParentSyncID != nil
+		if hasParentField && *p.ParentSyncID != "" {
+			var pid int64
+			if perr := tx.QueryRow(`SELECT id FROM note_folders WHERE sync_id = ?`, *p.ParentSyncID).Scan(&pid); perr != nil {
+				if errors.Is(perr, sql.ErrNoRows) {
+					return fmt.Errorf("folder %s parent_sync_id %s 未落地，延后重试", p.SyncID, *p.ParentSyncID)
+				}
+				return perr
+			}
+			parentID = &pid
+		}
 		encrypted := false
 		hash := ""
 		if p.IsEncrypted != nil {
@@ -685,21 +745,26 @@ func (w *Worker) applyFolderChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			hash = *p.EncryptPasswordHash
 		}
 		if missing {
-			res, ierr := tx.Exec(`INSERT INTO note_folders (user_id, name, sort_order, sync_id, version, is_encrypted, encrypt_password_hash)
-				VALUES (1, ?, ?, ?, ?, ?, ?)`,
-				p.Name, p.SortOrder, p.SyncID, ch.ServerVersion, boolToInt(encrypted), hash)
+			res, ierr := tx.Exec(`INSERT INTO note_folders (user_id, parent_id, name, sort_order, sync_id, version, is_encrypted, encrypt_password_hash)
+				VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+				parentID, p.Name, p.SortOrder, p.SyncID, ch.ServerVersion, boolToInt(encrypted), hash)
 			if ierr != nil {
 				return ierr
 			}
 			existID, _ = res.LastInsertId()
 		} else {
-			// 旧服务端/旧载荷缺字段 → 保留本地现状，绝不能覆盖为未加密。
-			if p.IsEncrypted == nil || p.EncryptPasswordHash == nil {
+			// 旧服务端/旧载荷缺字段 → 保留本地现状，绝不能覆盖为未加密或误清 parent_id。
+			if !hasParentField || p.IsEncrypted == nil || p.EncryptPasswordHash == nil {
+				var curPid sql.NullInt64
 				var curEnc int
 				var curHash string
-				if qerr := tx.QueryRow(`SELECT is_encrypted, encrypt_password_hash FROM note_folders WHERE id = ?`, existID).
-					Scan(&curEnc, &curHash); qerr != nil {
+				if qerr := tx.QueryRow(`SELECT parent_id, is_encrypted, encrypt_password_hash FROM note_folders WHERE id = ?`, existID).
+					Scan(&curPid, &curEnc, &curHash); qerr != nil {
 					return qerr
+				}
+				if !hasParentField && curPid.Valid && curPid.Int64 > 0 {
+					v := curPid.Int64
+					parentID = &v
 				}
 				if p.IsEncrypted == nil {
 					encrypted = curEnc != 0
@@ -711,8 +776,8 @@ func (w *Worker) applyFolderChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			if !encrypted {
 				hash = ""
 			}
-			if _, uerr := tx.Exec(`UPDATE note_folders SET name = ?, sort_order = ?, version = ?, is_encrypted = ?, encrypt_password_hash = ? WHERE id = ?`,
-				p.Name, p.SortOrder, ch.ServerVersion, boolToInt(encrypted), hash, existID); uerr != nil {
+			if _, uerr := tx.Exec(`UPDATE note_folders SET parent_id = ?, name = ?, sort_order = ?, version = ?, is_encrypted = ?, encrypt_password_hash = ? WHERE id = ?`,
+				parentID, p.Name, p.SortOrder, ch.ServerVersion, boolToInt(encrypted), hash, existID); uerr != nil {
 				return uerr
 			}
 		}

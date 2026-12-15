@@ -61,7 +61,7 @@ func TestCarryOverOutboxLeavesNoOccupiedConnection(t *testing.T) {
 		id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, content TEXT, content_text TEXT,
 		tags TEXT, is_encrypted INTEGER, encrypt_password_hash TEXT, encrypted_content TEXT,
 		created_at TIMESTAMP, updated_at TIMESTAMP, deleted_at TIMESTAMP, version INTEGER,
-		folder_id INTEGER, sync_id TEXT, trash_upload_bytes INTEGER)`)
+		folder_id INTEGER, sync_id TEXT, trash_upload_bytes INTEGER, is_pinned INTEGER DEFAULT 0, pinned_at TIMESTAMP)`)
 	mustExec(t, newDB, `CREATE TABLE IF NOT EXISTS sync_outbox (
 		op_id TEXT PRIMARY KEY, entity_type TEXT, entity_sync_id TEXT, operation TEXT,
 		base_version INTEGER, payload TEXT, status TEXT, retry_count INTEGER DEFAULT 0)`)
@@ -69,7 +69,7 @@ func TestCarryOverOutboxLeavesNoOccupiedConnection(t *testing.T) {
 		id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, content TEXT, content_text TEXT,
 		tags TEXT, is_encrypted INTEGER, encrypt_password_hash TEXT, encrypted_content TEXT,
 		created_at TIMESTAMP, updated_at TIMESTAMP, deleted_at TIMESTAMP, version INTEGER,
-		folder_id INTEGER, sync_id TEXT, trash_upload_bytes INTEGER)`)
+		folder_id INTEGER, sync_id TEXT, trash_upload_bytes INTEGER, is_pinned INTEGER DEFAULT 0, pinned_at TIMESTAMP)`)
 
 	// 20 条 UPDATE op（走 carryEntityRow 的"新代查版本"分支）+ 5 条 CREATE
 	for i := 0; i < 20; i++ {

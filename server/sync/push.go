@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -331,12 +332,23 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 		}
 		folderID = &fid
 	}
+	// v2.7.1 笔记置顶：缺省未置顶；显式置顶时保留客户端 pinned_at（或落当前时间）
+	isPinned := 0
+	var pinnedAt any = nil
+	if p.IsPinned != nil && *p.IsPinned {
+		isPinned = 1
+		if p.PinnedAt != nil {
+			pinnedAt = *p.PinnedAt
+		} else {
+			pinnedAt = time.Now().UTC()
+		}
+	}
 	// v21.75 纪律：version 列 DEFAULT 1，与 Web 创建路径一致。
 	res, err := tx.Exec(`INSERT INTO notes (user_id, title, content, content_text, tags, is_encrypted,
-			encrypt_password_hash, encrypted_content, folder_id, sync_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			encrypt_password_hash, encrypted_content, folder_id, sync_id, is_pinned, pinned_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		uid, title, content, contentText, p.Tags, p.IsEncrypted,
-		p.EncryptPasswordHash, p.EncryptedContent, folderID, p.SyncID)
+		p.EncryptPasswordHash, p.EncryptedContent, folderID, p.SyncID, isPinned, pinnedAt)
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
@@ -379,14 +391,40 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 		}
 		folderID = &fid
 	}
+	// v2.7.1 笔记置顶增量字段：旧客户端不携带（nil）时保留服务端现状，避免覆盖置顶态。
+	var curPin int
+	var curPinAt sql.NullTime
+	if err := tx.QueryRow(`SELECT COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ?`, noteID).Scan(&curPin, &curPinAt); err != nil {
+		return 0, 0, "INTERNAL", err.Error()
+	}
+	newPin := curPin
+	var newPinAt any
+	if curPinAt.Valid {
+		newPinAt = curPinAt.Time
+	}
+	if p.IsPinned != nil {
+		if *p.IsPinned {
+			newPin = 1
+			if p.PinnedAt != nil {
+				newPinAt = *p.PinnedAt
+			} else if newPinAt == nil {
+				newPinAt = time.Now().UTC()
+			}
+		} else {
+			newPin = 0
+			newPinAt = nil
+		}
+	}
 	// Wave 2 (W2-B3)：补齐 is_encrypted / encrypt_password_hash / encrypted_content 三列更新，
 	// 并同步经 notetext 消毒后的 title/content。
 	res, err := tx.Exec(`UPDATE notes SET title = ?, content = ?, content_text = ?, tags = ?, folder_id = ?,
 			is_encrypted = ?, encrypt_password_hash = ?, encrypted_content = ?,
+			is_pinned = ?, pinned_at = ?,
 			version = version + 1, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`,
 		title, content, contentText, p.Tags, folderID,
 		p.IsEncrypted, p.EncryptPasswordHash, p.EncryptedContent,
+		newPin, newPinAt,
 		noteID, uid, *op.BaseVersion)
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()
@@ -450,7 +488,7 @@ func opSoftDelete(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, strin
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
-	res, err := tx.Exec(`UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, version = version + 1
+	res, err := tx.Exec(`UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, is_pinned = 0, pinned_at = NULL, version = version + 1
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`, noteID, uid, *op.BaseVersion)
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()

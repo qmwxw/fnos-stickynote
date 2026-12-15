@@ -87,16 +87,21 @@
                 </el-icon>
               </el-dropdown-item>
               <el-dropdown-item
-                v-for="f in folderStore.customFolders"
+                v-for="f in (folderStore.flattenedTreeFolders || folderStore.customFolders)"
                 :key="f.id"
                 :command="f.id"
               >
-                <!-- v21.97：图标对齐 PC 端侧栏（自定义文件夹=Folder；v2.3.0 锁定=Lock） -->
-                <el-icon class="nl-f-new-icon">
-                  <Lock v-if="folderStore.isFolderLocked(f)" />
-                  <Folder v-else />
-                </el-icon>
-                <span class="nl-f-item">{{ f.name }}</span>
+                <span
+                  class="nl-f-indent"
+                  :style="{ paddingLeft: (((f.depth || 1) - 1) * 14) + 'px' }"
+                >
+                  <!-- v21.97：图标对齐 PC 端侧栏（自定义文件夹=Folder；v2.3.0 锁定=Lock） -->
+                  <el-icon class="nl-f-new-icon">
+                    <Lock v-if="folderStore.isFolderLocked(f)" />
+                    <Folder v-else />
+                  </el-icon>
+                  <span class="nl-f-item">{{ f.name }}</span>
+                </span>
                 <el-icon
                   v-if="folderStore.activeFolderId === f.id"
                   class="nl-f-check"
@@ -107,13 +112,19 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <!-- v21.96 需求：移动端新建文件夹弹窗（与 PC 端 AppSidebar 同款交互，maxlength 32） -->
+        <!-- v21.96 + v2.7.1 需求：移动端新建 1/2/3 级文件夹弹窗 -->
         <el-dialog
           v-model="newFolderDialogVisible"
-          title="新建文件夹"
+          :title="newFolderParent ? '新建子文件夹' : '新建文件夹'"
           :width="isMobile ? '85%' : '400px'"
           append-to-body
         >
+          <div
+            v-if="newFolderParent"
+            style="margin-bottom:8px;font-size:12.5px;color:var(--el-text-color-secondary)"
+          >
+            所属目录：{{ folderStore.folderBreadcrumb(newFolderParent.id) || newFolderParent.name }}
+          </div>
           <el-input
             v-model="newFolderName"
             placeholder="请输入文件夹名称"
@@ -135,7 +146,7 @@
             </el-button>
           </template>
         </el-dialog>
-        <!-- v21.108 P2-10：移动端文件夹管理弹窗（重命名/删除/上下移动，复用 folderStore 全套方法） -->
+        <!-- v21.108 P2-10 + v2.7.1：移动端多级文件夹管理弹窗 -->
         <el-dialog
           v-model="manageFoldersVisible"
           title="管理文件夹"
@@ -143,20 +154,22 @@
           append-to-body
         >
           <div
-            v-if="!folderStore.folders.length"
+            v-if="!(folderStore.flattenedTreeFolders || folderStore.customFolders).length"
             style="color:var(--el-text-color-secondary);text-align:center;padding:12px 0"
           >
             暂无自定义文件夹
           </div>
           <div
-            v-for="(f, i) in folderStore.folders"
+            v-for="f in (folderStore.flattenedTreeFolders || folderStore.customFolders)"
             :key="f.id"
             class="mf-row"
-            style="display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--el-border-color-lighter)"
+            style="display:flex;align-items:center;gap:4px;padding:8px 0;border-bottom:1px solid var(--el-border-color-lighter)"
           >
             <span
               class="mf-name"
+              :style="{ paddingLeft: (((f.depth || 1) - 1) * 14) + 'px' }"
               style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+              :title="f.breadcrumb || f.name"
             >
               <el-icon
                 v-if="folderStore.isFolderLocked(f)"
@@ -166,7 +179,14 @@
               </el-icon>{{ f.name }}
             </span>
             <el-button
-              v-if="!f.is_default"
+              v-if="(f.depth || 1) < 3"
+              size="small"
+              text
+              @click="openNewFolderDialog(f)"
+            >
+              +子夹
+            </el-button>
+            <el-button
               size="small"
               text
               @click="f.is_encrypted ? folderSecurity.openDecrypt(f) : folderSecurity.openEncrypt(f)"
@@ -176,7 +196,7 @@
             <el-button
               size="small"
               text
-              :disabled="i === 0"
+              :disabled="f.siblingIndex === 0"
               @click="folderStore.moveFolderTo(f.id, 'up')"
             >
               上移
@@ -184,7 +204,7 @@
             <el-button
               size="small"
               text
-              :disabled="i === folderStore.folders.length - 1"
+              :disabled="f.siblingIndex === f.siblingCount - 1"
               @click="folderStore.moveFolderTo(f.id, 'down')"
             >
               下移
@@ -407,94 +427,161 @@
       v-else
       class="notes-grid"
     >
-      <div 
-        v-for="note in notes" 
-        :key="note.id" 
-        class="note-card"
-        :class="{ 'batch-selected': batchMode && selectedIds.has(note.id) }"
-        @click="batchMode ? toggleSelect(note.id) : openNote(note)"
+      <template
+        v-for="(note, idx) in notes"
+        :key="note.id"
       >
-        <div class="note-card-header">
-          <h3 class="note-title">
-            {{ note.title || '无标题' }}<span
+        <div
+          class="note-card"
+          :class="{
+            'batch-selected': batchMode && selectedIds.has(note.id),
+            'is-pinned': note.is_pinned,
+            'is-encrypted': note.is_encrypted,
+            'context-active': cardMenu.visible && cardMenu.note?.id === note.id
+          }"
+          @click="onCardClick(note)"
+          @contextmenu.prevent="onCardContextMenu($event, note)"
+          @touchstart.passive="onCardTouchStart($event, note)"
+          @touchmove.passive="onCardTouchMove"
+          @touchend="onCardTouchEnd"
+          @touchcancel="onCardTouchEnd"
+        >
+          <div
+            v-if="note.is_encrypted || note.is_pinned"
+            class="note-card-badges"
+          >
+            <span
               v-if="note.is_encrypted"
-              class="lock-mark"
-            > 🔒</span>
-          </h3>
-          <div class="note-actions">
-            <el-button
-              text
-              :icon="Edit"
-              @click.stop="openNote(note)"
-            />
-            <el-button
-              text
-              :icon="Download"
-              @click.stop="exportSingle(note)"
-            />
-            <el-popconfirm
-              title="确定删除这个笔记吗？"
-              confirm-button-text="删除"
-              cancel-button-text="取消"
-              cancel-button-type="default"
-              confirm-button-type="danger"
-              @confirm.stop="deleteNoteItem(note)"
+              class="note-card-lock"
+              title="已加密"
+              aria-label="已加密"
             >
-              <template #reference>
-                <el-button
-                  text
-                  :icon="Delete"
-                  @click.stop
+              <svg
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect
+                  x="4"
+                  y="11"
+                  width="16"
+                  height="10"
+                  rx="2"
+                  ry="2"
                 />
-              </template>
-            </el-popconfirm>
-          </div>
-        </div>
-        
-        <div
-          v-if="note.highlight"
-          class="note-preview highlight"
-          v-html="sanitizeHighlight(note.highlight)"
-        />
-        <div
-          v-else-if="note.is_encrypted"
-          class="note-preview locked"
-        >
-          🔒 已加密，需密码查看
-        </div>
-        <div
-          v-else
-          class="note-preview"
-        >
-          {{ stripHtml(note.content, 100) }}
-        </div>
-        
-        <!-- v21.115（用户需求）：笔记条目内修改时间栏前台隐藏（含已隐藏的标签区，
-             footer 整体不再渲染；后端 updated_at/tags 链路全保留） -->
-        <div
-          v-if="false"
-          class="note-footer"
-        >
-          <div class="note-meta">
-            <span class="note-time">
-              <el-icon><Clock /></el-icon>
-              {{ formatDate(note.updated_at) }}
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+            </span>
+            <span
+              v-if="note.is_pinned"
+              class="note-card-pin"
+              title="已置顶"
+              aria-label="已置顶"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 17v5" />
+                <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+              </svg>
             </span>
           </div>
+          <div class="note-card-header">
+            <h3 class="note-title">
+              {{ note.title || '无标题' }}
+            </h3>
+            <div class="note-actions">
+              <el-button
+                text
+                :icon="Edit"
+                @click.stop="openNote(note)"
+              />
+              <el-button
+                text
+                :icon="Download"
+                @click.stop="exportSingle(note)"
+              />
+              <el-popconfirm
+                title="确定删除这个笔记吗？"
+                confirm-button-text="删除"
+                cancel-button-text="取消"
+                cancel-button-type="default"
+                confirm-button-type="danger"
+                @confirm.stop="deleteNoteItem(note)"
+              >
+                <template #reference>
+                  <el-button
+                    text
+                    :icon="Delete"
+                    @click.stop
+                  />
+                </template>
+              </el-popconfirm>
+            </div>
+          </div>
+        
           <div
-            v-if="false && note.tags"
-            class="note-tags"
+            v-if="note.highlight"
+            class="note-preview highlight"
+            v-html="sanitizeHighlight(note.highlight)"
+          />
+          <div
+            v-else-if="note.is_encrypted"
+            class="note-preview locked"
           >
-            <el-tag
-              v-for="t in splitTags(note.tags).slice(0, 3)"
-              :key="t"
-              size="small"
+            🔒 已加密，需密码查看
+          </div>
+          <div
+            v-else
+            class="note-preview"
+          >
+            {{ stripHtml(note.content, 100) }}
+          </div>
+        
+          <!-- v21.115（用户需求）：笔记条目内修改时间栏前台隐藏（含已隐藏的标签区，
+             footer 整体不再渲染；后端 updated_at/tags 链路全保留） -->
+          <div
+            v-if="false"
+            class="note-footer"
+          >
+            <div class="note-meta">
+              <span class="note-time">
+                <el-icon><Clock /></el-icon>
+                {{ formatDate(note.updated_at) }}
+              </span>
+            </div>
+            <div
+              v-if="false && note.tags"
+              class="note-tags"
             >
-              {{ t }}
-            </el-tag>
+              <el-tag
+                v-for="t in splitTags(note.tags).slice(0, 3)"
+                :key="t"
+                size="small"
+              >
+                {{ t }}
+              </el-tag>
+            </div>
           </div>
         </div>
-      </div>
+        <div
+          v-if="isLastPinnedCard(idx)"
+          class="note-grid-pin-divider"
+          aria-hidden="true"
+        />
+      </template>
     </div>
 
     <!-- 1.0.218 视觉改版（用户参考图）：数字窗三段式 + 「全部」，替换 el-pagination
@@ -513,6 +600,43 @@
         @toggle-all="onToggleAll"
       />
     </div>
+    <NoteContextMenu
+      :visible="cardMenu.visible"
+      :mode="cardMenu.mode"
+      :x="cardMenu.x"
+      :y="cardMenu.y"
+      :note="cardMenu.note"
+      :unlocked="false"
+      @close="closeCardMenu"
+      @command="handleCardMenuCommand"
+    />
+    <FolderPickerDialog
+      v-model="listPickerVisible"
+      :title="listPickerTitle"
+      :folders="folderStore.customFolders"
+      :current-folder-id="listPickerNote?.folder_id ?? null"
+      :loading="listPickerLoading"
+      @confirm="handleListFolderPick"
+    />
+    <NoteHistoryDialog
+      v-model="listHistoryVisible"
+      :note="listHistoryNote"
+      @restored="loadNotes"
+    />
+    <ShareDialog
+      v-model="listShareVisible"
+      :note="listShareNote"
+    />
+    <NotePasswordDialog
+      v-model:visible="listPwdVisible"
+      v-model:password="listPwdInput"
+      v-model:confirm="listPwdConfirm"
+      :mode="listPwdMode"
+      :title="listPwdTitle"
+      placeholder="请输入密码"
+      :loading="listPwdLoading"
+      @submit="handleListPwdSubmit"
+    />
   </div>
 </template>
 
@@ -525,6 +649,11 @@
 import { Plus, Document, Search, Edit, Delete, Clock, Tickets, Download, Upload, Folder, Files, ArrowDown, Check, Setting, Lock } from '@element-plus/icons-vue'
 import SyncInitBanner from '@/components/SyncInitBanner.vue'
 import NotePager from '@/components/NotePager.vue'
+import NoteContextMenu from '@/components/NoteContextMenu.vue'
+import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
+import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
+import ShareDialog from '@/components/ShareDialog.vue'
+import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
 import { stripHtml, splitTags, formatDate } from '@/utils/note'
 import { useNotesListView } from '@/composables/useNotesListView'
 import '@/styles/notes-list-view.css'
@@ -557,6 +686,8 @@ const {
   newFolderDialogVisible,
   newFolderLoading,
   newFolderName,
+  newFolderParent,
+  openNewFolderDialog,
   nlFolderLabel,
   notes,
   onPageChange,
@@ -573,7 +704,31 @@ const {
   sortBy,
   submitNewFolder,
   toggleBatchMode,
-  toggleSelect,
-  total
+  total,
+  cardMenu,
+  onCardTouchStart,
+  onCardTouchMove,
+  onCardTouchEnd,
+  onCardContextMenu,
+  onCardClick,
+  closeCardMenu,
+  handleCardMenuCommand,
+  isLastPinnedCard,
+  listPickerVisible,
+  listPickerTitle,
+  listPickerLoading,
+  listPickerNote,
+  handleListFolderPick,
+  listHistoryVisible,
+  listHistoryNote,
+  listShareVisible,
+  listShareNote,
+  listPwdVisible,
+  listPwdMode,
+  listPwdTitle,
+  listPwdInput,
+  listPwdConfirm,
+  listPwdLoading,
+  handleListPwdSubmit
 } = useNotesListView()
 </script>

@@ -250,6 +250,8 @@
    v21.207：hover 不再上浮/加阴影，改为浅蓝底 + 浅蓝边（颜色过渡）；圆角 12px */
 .note-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-primary);
   border-radius: var(--radius-lg);
   padding: 20px;
@@ -264,10 +266,12 @@
 }
 .notes-list-container .note-card-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
+  height: 32px;
   margin-bottom: 12px;
   gap: 12px;
+  flex-shrink: 0;
 }
 .notes-list-container .note-title {
   font-size: 16px;
@@ -293,10 +297,15 @@
   font-size: 14px;
   color: var(--text-secondary);
   line-height: 1.6;
-  /* v21.115：note-footer 已整体隐藏（时间栏需求），预览底部 margin 失去意义，归零避免卡片底部留白 */
+  /* v21.115：note-footer 已整体隐藏（时间栏需求），预览底部 margin 失去意义，归零避免卡片底部留白；
+     v2.7.1-4：固定 2 行正文高度（2 * 1.6em = 3.2em），无正文/短正文卡片也统一拉齐至相同高度 */
   margin-bottom: 0;
+  height: 3.2em;
+  min-height: 3.2em;
+  max-height: 3.2em;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-all;
@@ -416,20 +425,85 @@
   .note-actions {
     display: none;
   }
-.notes-list-container /* v21.115（用户需求）：标题与内容间距压缩 12→6px（覆盖 PC 值） */
+.notes-list-container /* v21.115（用户需求）：标题与内容间距压缩 12→6px（覆盖 PC 值）；v2.7.1-4 保持单行等高 */
   .note-card-header {
+    height: 22px;
     margin-bottom: 6px;
   }
 .notes-list-container .note-preview {
     font-size: 13px;
+    height: 3.2em;
+    min-height: 3.2em;
+    max-height: 3.2em;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 .notes-list-container .pagination-container {
     margin-top: 12px; /* F-8：移动端分页间距统一 12px（覆盖 16px） */
     padding: 12px 0;
   }
-.notes-list-container .el-pagination {
+  .notes-list-container .el-pagination {
     flex-wrap: wrap;
     justify-content: center;
   }
+}
+
+/* v2.7.1：移动端/网格列表置顶灰色钉图标、分割线、长按防误触与层级缩进 */
+.notes-list-container .note-card {
+  position: relative;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.notes-list-container .note-card.is-pinned,
+.notes-list-container .note-card.is-encrypted {
+  padding-right: 34px;
+}
+
+.notes-list-container .note-card.is-pinned.is-encrypted {
+  padding-right: 54px;
+}
+
+.notes-list-container .note-card.context-active {
+  z-index: 2;
+  box-shadow: 0 0 0 1.5px var(--primary-color);
+}
+
+.notes-list-container .note-card-badges {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #94a3b8);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.notes-list-container .note-card-lock,
+.notes-list-container .note-card-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notes-list-container .note-grid-pin-divider {
+  grid-column: 1 / -1;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(15, 23, 42, 0.16);
+  margin: 2px 0;
+}
+
+html[data-theme="dark"] .notes-list-container .note-grid-pin-divider {
+  background: rgba(241, 245, 249, 0.18);
+}
+
+.nl-f-indent {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
 }

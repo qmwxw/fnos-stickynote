@@ -85,12 +85,16 @@ var HashProvider func(filename string) (string, error)
 func BuildNotePayload(tx *sql.Tx, noteID int64) (syncspec.NotePayload, error) {
 	var p syncspec.NotePayload
 	var syncID, folderSync sql.NullString
+	var isPinned int
+	var pinnedAt sql.NullTime
 	err := tx.QueryRow(`SELECT n.sync_id, n.title, n.content, n.tags, n.is_encrypted, n.encrypt_password_hash,
-			n.encrypted_content, n.created_at, n.updated_at, n.deleted_at, n.version, f.sync_id
+			n.encrypted_content, n.created_at, n.updated_at, n.deleted_at, n.version, f.sync_id,
+			COALESCE(n.is_pinned, 0), n.pinned_at
 		FROM notes n LEFT JOIN note_folders f ON f.id = n.folder_id AND f.user_id = n.user_id
 		WHERE n.id = ?`, noteID).
 		Scan(&syncID, &p.Title, &p.Content, &p.Tags, &p.IsEncrypted, &p.EncryptPasswordHash,
-			&p.EncryptedContent, &p.CreatedAt, &p.UpdatedAt, &p.DeletedAt, &p.Version, &folderSync)
+			&p.EncryptedContent, &p.CreatedAt, &p.UpdatedAt, &p.DeletedAt, &p.Version, &folderSync,
+			&isPinned, &pinnedAt)
 	if err != nil {
 		return p, fmt.Errorf("build payload note %d: %w", noteID, err)
 	}
@@ -100,6 +104,12 @@ func BuildNotePayload(tx *sql.Tx, noteID int64) (syncspec.NotePayload, error) {
 	if folderSync.Valid {
 		v := folderSync.String
 		p.FolderSyncID = &v
+	}
+	pin := isPinned != 0
+	p.IsPinned = &pin
+	if pinnedAt.Valid {
+		t := pinnedAt.Time
+		p.PinnedAt = &t
 	}
 	rows, err := tx.Query(`SELECT u.filename, COALESCE(up.size, 0), COALESCE(up.sha256, '')
 		FROM note_uploads u LEFT JOIN uploads up ON up.filename = u.filename WHERE u.note_id = ?`, noteID)
@@ -172,17 +182,25 @@ func EnsureFolderSyncID(tx *sql.Tx, folderID int64) (string, error) {
 // BuildFolderPayload 从权威行构造文件夹事件载荷（服务端为准）。
 func BuildFolderPayload(tx *sql.Tx, folderID int64) (syncspec.FolderPayload, error) {
 	var p syncspec.FolderPayload
-	var syncID sql.NullString
+	var syncID, parentSync sql.NullString
 	var isEncrypted int
 	var hash string
-	err := tx.QueryRow(`SELECT sync_id, name, sort_order, version, created_at, is_encrypted, encrypt_password_hash FROM note_folders WHERE id = ?`, folderID).
-		Scan(&syncID, &p.Name, &p.SortOrder, &p.Version, &p.CreatedAt, &isEncrypted, &hash)
+	err := tx.QueryRow(`SELECT f.sync_id, f.name, f.sort_order, f.version, f.created_at, f.is_encrypted, f.encrypt_password_hash, pf.sync_id
+		FROM note_folders f
+		LEFT JOIN note_folders pf ON pf.id = f.parent_id AND pf.user_id = f.user_id
+		WHERE f.id = ?`, folderID).
+		Scan(&syncID, &p.Name, &p.SortOrder, &p.Version, &p.CreatedAt, &isEncrypted, &hash, &parentSync)
 	if err != nil {
 		return p, fmt.Errorf("build payload folder %d: %w", folderID, err)
 	}
 	if syncID.Valid {
 		p.SyncID = syncID.String
 	}
+	ps := ""
+	if parentSync.Valid {
+		ps = parentSync.String
+	}
+	p.ParentSyncID = &ps
 	enc := isEncrypted != 0
 	p.IsEncrypted = &enc
 	p.EncryptPasswordHash = &hash
@@ -216,18 +234,27 @@ func AppendFolderChange(tx *sql.Tx, userID int64, folderID int64, operation, dev
 }
 
 // AppendFolderOrderChange 事务内产 FOLDER_ORDER 集合级事件（§55：整批提交单一 seq；
-// entity_sync_id=NULL 单例键）。order=生效后的全序数组，versions=逐 folder 权威版本。
-func AppendFolderOrderChange(tx *sql.Tx, userID int64, order []string, versions []syncspec.FolderVersionRef, deviceID string) (int64, error) {
+// parentSyncID 可选：空/"" 表示 1 级根作用域，非空表示该父文件夹下的子级作用域）。
+func AppendFolderOrderChange(tx *sql.Tx, userID int64, order []string, versions []syncspec.FolderVersionRef, deviceID string, parentSyncID ...*string) (int64, error) {
 	seq, err := NextChangeSeq(tx)
 	if err != nil {
 		return 0, err
 	}
-	p := syncspec.FolderOrderPayload{Order: order, Versions: versions}
+	var ps *string
+	var entitySyncID *string
+	if len(parentSyncID) > 0 && parentSyncID[0] != nil {
+		v := *parentSyncID[0]
+		ps = &v
+		if v != "" {
+			entitySyncID = &v
+		}
+	}
+	p := syncspec.FolderOrderPayload{ParentSyncID: ps, Order: order, Versions: versions}
 	b, err := json.Marshal(p)
 	if err != nil {
 		b = []byte("{}")
 	}
-	if err := AppendChange(tx, seq, userID, syncspec.EntityTypeFolderOrder, nil, "UPDATE", 0, string(b), deviceID); err != nil {
+	if err := AppendChange(tx, seq, userID, syncspec.EntityTypeFolderOrder, entitySyncID, "UPDATE", 0, string(b), deviceID); err != nil {
 		return 0, err
 	}
 	return seq, nil

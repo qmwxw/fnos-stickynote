@@ -166,6 +166,8 @@ export namespace model {
 	
 	export class Folder {
 	    id?: number;
+	    parent_id?: number;
+	    depth: number;
 	    name: string;
 	    sort_order: number;
 	    version: number;
@@ -182,6 +184,8 @@ export namespace model {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
+	        this.parent_id = source["parent_id"];
+	        this.depth = source["depth"];
 	        this.name = source["name"];
 	        this.sort_order = source["sort_order"];
 	        this.version = source["version"];
@@ -225,6 +229,9 @@ export namespace model {
 	    highlight?: string;
 	    version: number;
 	    folder_id?: number;
+	    is_pinned: boolean;
+	    // Go type: time
+	    pinned_at?: any;
 	
 	    static createFrom(source: any = {}) {
 	        return new Note(source);
@@ -244,6 +251,8 @@ export namespace model {
 	        this.highlight = source["highlight"];
 	        this.version = source["version"];
 	        this.folder_id = source["folder_id"];
+	        this.is_pinned = source["is_pinned"];
+	        this.pinned_at = this.convertValues(source["pinned_at"], null);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

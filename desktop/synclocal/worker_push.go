@@ -116,11 +116,22 @@ func (w *Worker) buildBatch() (batch, error) {
 			if json.Unmarshal([]byte(payload), &p) == nil && p.FolderSyncID != nil {
 				return !folderReady(*p.FolderSyncID)
 			}
+		case "FOLDER":
+			var p struct {
+				ParentSyncID *string `json:"parent_sync_id"`
+			}
+			if json.Unmarshal([]byte(payload), &p) == nil && p.ParentSyncID != nil && *p.ParentSyncID != "" {
+				return !folderReady(*p.ParentSyncID)
+			}
 		case "FOLDER_ORDER":
 			var p struct {
-				Bases map[string]int64 `json:"bases"`
+				ParentSyncID *string          `json:"parent_sync_id"`
+				Bases        map[string]int64 `json:"bases"`
 			}
 			if json.Unmarshal([]byte(payload), &p) == nil {
+				if p.ParentSyncID != nil && *p.ParentSyncID != "" && !folderReady(*p.ParentSyncID) {
+					return true
+				}
 				for sid := range p.Bases {
 					if !folderReady(sid) {
 						return true

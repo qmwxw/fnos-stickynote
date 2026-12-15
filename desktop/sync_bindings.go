@@ -1216,6 +1216,12 @@ func newLocalSyncHooks() *app.LocalSyncHooks {
 			}
 			return synclocal.EnqueueFolderOrderOpTx(tx)
 		},
+		FolderOrderScoped: func(tx *sql.Tx, parentID *int64) error {
+			if !localSyncShouldTrack() {
+				return nil
+			}
+			return synclocal.EnqueueFolderOrderOpScopedTx(tx, parentID)
+		},
 	}
 }
 

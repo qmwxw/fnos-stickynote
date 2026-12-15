@@ -118,6 +118,9 @@ type NotePayload struct {
 	Version             int64           `json:"version"`
 	FolderSyncID        *string         `json:"folder_sync_id"`
 	AttachmentRefs      []AttachmentRef `json:"attachment_refs"`
+	// v2.7.1 笔记置顶（增量字段，omitempty 向后兼容：缺省保留现状，不覆盖为未置顶）。
+	IsPinned *bool      `json:"is_pinned,omitempty"`
+	PinnedAt *time.Time `json:"pinned_at,omitempty"`
 }
 
 // ---- canonical folder payload（批次2 / §18）----
@@ -128,6 +131,8 @@ type FolderPayload struct {
 	SortOrder int       `json:"sort_order"`
 	Version   int64     `json:"version"`
 	CreatedAt time.Time `json:"created_at"`
+	// v2.7.1 二级/三级文件夹：父文件夹 sync_id（nil=旧客户端缺省保留；""=1级根目录；非空=父夹 sync_id）。
+	ParentSyncID *string `json:"parent_sync_id,omitempty"`
 	// v2.3.0 文件夹访问锁（增量字段，omitempty 兼容旧客户端）。
 	// 指针用于区分「旧客户端未携带」与「显式 false/空」：缺省必须保留服务端现状，
 	// 否则旧端一次 FOLDER 更新就会把锁定态覆盖为未加密。
@@ -142,11 +147,13 @@ type FolderVersionRef struct {
 }
 
 // FolderOrderPayload 集合级重排（§9/§55）：
-//   - Order：全序数组 = 服务端当前全部自定义文件夹 sync_id 的完整排列（缺失/多余即协议错）；
+//   - ParentSyncID：v2.7.1 同级作用域（nil=旧端全量；""=1级根目录；非空=指定父夹下子目录）；
+//   - Order：该作用域内全部自定义文件夹 sync_id 的完整排列（缺失/多余即协议错）；
 //   - Bases：逐 folder base_version CAS 基点（任一不符 → 整 op 409 且零提交，§142）；
 //   - Versions：仅 pull 侧携带（本 op 生效后权威版本）；push 侧服务端自行计算，客户端不回传。
 type FolderOrderPayload struct {
-	Order    []string           `json:"order"`
-	Bases    map[string]int64   `json:"bases,omitempty"`
-	Versions []FolderVersionRef `json:"versions,omitempty"`
+	ParentSyncID *string            `json:"parent_sync_id,omitempty"`
+	Order        []string           `json:"order"`
+	Bases        map[string]int64   `json:"bases,omitempty"`
+	Versions     []FolderVersionRef `json:"versions,omitempty"`
 }

@@ -60,6 +60,26 @@ describe('useNotes 列表 CRUD', () => {
     expect(ctx.currentNote.value.id).toBe(10)
   })
 
+  it('v2.7.1-2：有置顶笔记时，createNewNote 与 applySavedToLists 不得越过置顶笔记', async () => {
+    const ctx = makeCtx()
+    createNote.mockResolvedValue({
+      data: { id: 10, title: '新笔记', content: '<p></p>', tags: '', is_pinned: false, updated_at: '2026-01-10T00:00:00Z' }
+    })
+    const { createNewNote, applySavedToLists, notes } = useNotes(ctx.currentNote, ctx.currentTagInput)
+    notes.value = [
+      { id: 1, title: '置顶1', is_pinned: true, pinned_at: '2026-01-05T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+      { id: 2, title: '置顶2', is_pinned: true, pinned_at: '2026-01-04T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
+      { id: 3, title: '普通旧', is_pinned: false, updated_at: '2026-01-02T00:00:00Z' }
+    ]
+
+    await createNewNote()
+    expect(notes.value.map(n => n.id)).toEqual([1, 2, 10, 3])
+
+    // 自动保存普通笔记（updated_at 最新）后，置顶笔记仍稳居顶部
+    applySavedToLists(3, '普通改', '<p>改</p>', '', 2, '2026-01-12T00:00:00Z')
+    expect(notes.value.map(n => n.id)).toEqual([1, 2, 3, 10])
+  })
+
   it('applySavedToLists → 更新对应笔记标题/内容并重排序', () => {
     const ctx = makeCtx()
     const { notes, applySavedToLists } = useNotes(ctx.currentNote, ctx.currentTagInput)

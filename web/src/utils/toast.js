@@ -4,8 +4,20 @@ const TOAST_DURATION = 3000
 const MAX_TOASTS = 5
 
 let container = null
-const iconMap = { success: '✓', error: '✕', warning: '!', info: 'i' }
-const colorMap = { success: '#10b981', error: '#ef4444', warning: '#f59e0b', info: '#3b82f6' }
+// v2.7.1-2：改用几何居中矢量 SVG，取代易受系统字体基线偏移/形变影响的 Unicode 符号
+const iconSvgMap = {
+  success: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+  error: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  warning: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="6" x2="12" y2="13"/><circle cx="12" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></svg>',
+  info: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="6.8" r="1.3" fill="currentColor" stroke="none"/><line x1="12" y1="11" x2="12" y2="18"/></svg>'
+}
+const closeSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+const colorMap = {
+  success: 'var(--success-color, #10b981)',
+  error: 'var(--danger-color, #dc2626)',
+  warning: 'var(--warning-color, #f59e0b)',
+  info: 'var(--primary-color, #2563eb)'
+}
 
 function ensureContainer() {
   if (container) return
@@ -48,7 +60,7 @@ function show(title, description = '', type = 'info', duration = TOAST_DURATION)
   // 双行保持首行对齐，图标(22px)/关闭符(14px) 相对标题行盒(14px*1.4=19.6px)光学居中补偿
   const multi = !!(description && description !== title)
   const iconMt = multi ? '-1.2px' : '0px'
-  const closeMt = multi ? '2.8px' : '0px'
+  const closeMt = multi ? '0px' : '0px'
 
   const toast = document.createElement('div')
   toast.style.cssText = `
@@ -60,8 +72,8 @@ function show(title, description = '', type = 'info', duration = TOAST_DURATION)
     padding: 14px 16px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
     opacity: 0;
     transform: translateY(-20px);
     transition: all 0.25s ease;
@@ -75,9 +87,9 @@ function show(title, description = '', type = 'info', duration = TOAST_DURATION)
     display: flex; align-items: center; justify-content: center;
     width: 22px; height: 22px; border-radius: 50%;
     background: ${color}; color: #fff;
-    font-size: 12px; font-weight: 700; flex-shrink: 0; margin-top: ${iconMt};
+    line-height: 0; flex-shrink: 0; margin-top: ${iconMt};
   `
-  icon.textContent = iconMap[type] || iconMap.info
+  icon.innerHTML = iconSvgMap[type] || iconSvgMap.info
   toast.appendChild(icon)
 
   // 内容区
@@ -100,11 +112,15 @@ function show(title, description = '', type = 'info', duration = TOAST_DURATION)
 
   // 关闭按钮
   const close = document.createElement('button')
-  close.textContent = '✕'
+  close.type = 'button'
+  close.setAttribute('aria-label', '关闭提示')
+  close.innerHTML = closeSvg
   close.style.cssText = `
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px;
     background: none; border: none; color: var(--text-muted); cursor: pointer;
-    font-size: 14px; padding: 0 2px; line-height: 1; margin-top: ${closeMt}; flex-shrink: 0;
-    transition: color .15s;
+    padding: 0; line-height: 0; margin-top: ${closeMt}; flex-shrink: 0;
+    border-radius: 4px; transition: color .15s;
   `
   close.onmouseenter = () => { close.style.color = 'var(--text-primary)' }
   close.onmouseleave = () => { close.style.color = 'var(--text-muted)' }

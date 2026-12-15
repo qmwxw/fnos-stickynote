@@ -10,10 +10,13 @@ import ColorPicker from '@/components/ColorPicker.vue'
 // 这里改为直接验证组件渲染与交互：SVG 色相条存在 + 预设色板渲染
 
 describe('ColorPicker 组件渲染', () => {
-  it('渲染预设色板 6 个 + HEX 输入', () => {
-    const wrapper = mount(ColorPicker, { props: { modelValue: '#3B82F6' } })
+  it('渲染预设色板 6 个（v2.7.1-5 办公经典色）+ HEX 输入', () => {
+    const wrapper = mount(ColorPicker, { props: { modelValue: '#A6A6A6' } })
     const swatches = wrapper.findAll('.preset-swatch')
     expect(swatches.length).toBe(6)
+    expect(swatches.map(s => s.attributes('title'))).toEqual([
+      '#A6A6A6', '#C00000', '#FFC000', '#00B050', '#0070C0', '#7030A0'
+    ])
     expect(wrapper.find('.hex-field').exists()).toBe(true)
     wrapper.unmount()
   })
@@ -24,16 +27,17 @@ describe('ColorPicker 组件渲染', () => {
     wrapper.unmount()
   })
 
-  it('点击预设色块触发 apply（emit update:modelValue + apply）', async () => {
+  it('点击预设色块精确触发 apply（emit update:modelValue + apply）', async () => {
     const wrapper = mount(ColorPicker, { props: { modelValue: '#000000' } })
     const swatches = wrapper.findAll('.preset-swatch')
     await swatches[0].trigger('click')
+    await swatches[1].trigger('click')
     const updates = wrapper.emitted('update:modelValue')
     const applies = wrapper.emitted('apply')
     expect(updates).toBeTruthy()
     expect(applies).toBeTruthy()
-    // 第一个预设 #3B82F6 经 parseColor（HSV 往返）规范化后略有精度损失
-    expect(applies[0][0]).toMatch(/^#3b82f[56]$/)
+    expect(applies[0][0]).toBe('#A6A6A6')
+    expect(applies[1][0]).toBe('#C00000')
     wrapper.unmount()
   })
 })

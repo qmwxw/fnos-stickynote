@@ -10,7 +10,7 @@ import (
 const (
 	searchMaxKeywordRunes = 200
 	searchMaxTagRunes     = 50
-	searchMaxFolderRunes  = 32
+	searchMaxFolderRunes  = 128 // v2.7.1 支持最多 3 级路径 folder:一级/二级/三级
 )
 
 // searchSyntax 是搜索框的解析结果：冒号前缀 token 作为过滤条件，其余为全文关键词。

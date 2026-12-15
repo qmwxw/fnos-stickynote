@@ -71,7 +71,7 @@ func newServer(t *testing.T) *httptest.Server {
 
 const clientDDL = `
 CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, role TEXT, token_version INTEGER DEFAULT 0);
-CREATE TABLE note_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, name TEXT, sort_order INTEGER DEFAULT 0,
+CREATE TABLE note_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, parent_id INTEGER DEFAULT NULL, name TEXT, sort_order INTEGER DEFAULT 0,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP, sync_id TEXT, version INTEGER DEFAULT 1,
 	is_encrypted INTEGER DEFAULT 0, encrypt_password_hash TEXT DEFAULT '');
 CREATE TABLE notes (
@@ -80,6 +80,7 @@ CREATE TABLE notes (
 	encrypt_password_hash TEXT DEFAULT '', encrypted_content TEXT DEFAULT '',
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	deleted_at DATETIME, version INTEGER NOT NULL DEFAULT 1, folder_id INTEGER, trash_upload_bytes INTEGER DEFAULT 0,
+	is_pinned INTEGER NOT NULL DEFAULT 0, pinned_at DATETIME DEFAULT NULL,
 	sync_id TEXT);
 CREATE TABLE note_tags (note_id INTEGER NOT NULL, tag TEXT NOT NULL);
 CREATE TABLE uploads (filename TEXT PRIMARY KEY, user_id INTEGER, size INTEGER DEFAULT 0, sha256 TEXT DEFAULT '', status TEXT DEFAULT 'attached');
