@@ -407,15 +407,19 @@ jobs:
         run: test -z "$(gofmt -l .)"
         working-directory: desktop
       - name: go vet + go test + desktop coverage gate (desktop 全模块：portable/synclocal DDL 同构/dpapi 真 Windows 面)
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           set -euo pipefail
           go vet ./...
-          go test -cover ./... -count=1 | tee /tmp/desktop_test.out
+          go test -cover ./... -count=1 | tee .desktop_test.out
           python - <<'PY'
           import re, sys
           from pathlib import Path
 
-          text = Path("/tmp/desktop_test.out").read_text(encoding="utf-8", errors="replace")
+          out = Path(".desktop_test.out")
+          text = out.read_text(encoding="utf-8", errors="replace")
+          out.unlink(missing_ok=True)
           cov = {}
           for m in re.finditer(r"ok\s+stickynote-desktop/([a-z0-9_/-]+)\s+[0-9.]+s\s+coverage:\s+([0-9.]+)%", text):
               cov[m.group(1)] = float(m.group(2))
