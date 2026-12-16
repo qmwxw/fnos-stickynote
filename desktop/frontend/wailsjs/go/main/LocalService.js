@@ -74,6 +74,10 @@ export function DeleteNote(arg1) {
   return window['go']['main']['LocalService']['DeleteNote'](arg1);
 }
 
+export function DeleteTag(arg1) {
+  return window['go']['main']['LocalService']['DeleteTag'](arg1);
+}
+
 export function EmptyTrash() {
   return window['go']['main']['LocalService']['EmptyTrash']();
 }
@@ -204,6 +208,10 @@ export function RemoveUnlockPIN(arg1) {
 
 export function RenameFolder(arg1, arg2) {
   return window['go']['main']['LocalService']['RenameFolder'](arg1, arg2);
+}
+
+export function RenameTag(arg1, arg2) {
+  return window['go']['main']['LocalService']['RenameTag'](arg1, arg2);
 }
 
 export function RepairAttachments() {

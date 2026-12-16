@@ -47,6 +47,24 @@ func (l *LocalService) ListTags() ([]string, error) {
 	return dbReadGuard(func() ([]string, error) { return model.GetAllTags(l.userID, l.folderGrantSet()) })
 }
 
+// RenameTag v2.7.2 标签重命名（与 PUT /api/notes/tags 同构）。
+func (l *LocalService) RenameTag(oldTag, newTag string) (int, error) {
+	updated, err := l.notes.RenameTag(l.userID, oldTag, newTag, l.folderGrantSet())
+	if err == nil && updated > 0 {
+		wakeScheduler()
+	}
+	return updated, err
+}
+
+// DeleteTag v2.7.2 标签删除（与 DELETE /api/notes/tags 同构）。
+func (l *LocalService) DeleteTag(tag string) (int, error) {
+	updated, err := l.notes.DeleteTag(l.userID, tag, l.folderGrantSet())
+	if err == nil && updated > 0 {
+		wakeScheduler()
+	}
+	return updated, err
+}
+
 // GetPublicConfig 与 GET /public-config 同源（model.GetPublicConfigs 键集一致）。
 func (l *LocalService) GetPublicConfig() (map[string]string, error) {
 	return dbReadGuard(func() (map[string]string, error) {

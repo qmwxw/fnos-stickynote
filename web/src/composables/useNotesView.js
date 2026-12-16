@@ -17,12 +17,14 @@ import { useNoteImport } from '@/composables/useNoteImport'
 import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNoteOutline'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
-import { stripHtml, toggleTaskItemInHtml } from '@/utils/note'
+import { useTagStore } from '@/stores/tag'
+import { stripHtml, splitTags, toggleTaskItemInHtml } from '@/utils/note'
 import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
+import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 // v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
 import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
-import { moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
+import { getNote, moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
 import { installSyncRefreshPolling } from '@/api/local/desktopApi'
 import { IS_DESKTOP } from '@/api/local/transport'
 
@@ -34,7 +36,10 @@ const route = useRoute()
 // 主页不再需要 mobileFolderLabel/handleMobileFolder）
 const folderStore = useFolderStore()
 const folderSecurity = useFolderSecurityStore()
+const tagStore = useTagStore()
 const customFolders = computed(() => folderStore.customFolders)
+// v2.7.2：选中左侧标签时按全库可见笔记筛选（不受文件夹筛选限制）
+const listFolderParam = computed(() => (tagStore.activeTag ? undefined : folderStore.listParam))
 
 // ---- UI 状态 ----
 const currentNote = ref(null)
@@ -99,7 +104,62 @@ function persistNoteSidebarWidth() {
 }
 
 // ---- composables ----
-const { notes, recentNotes, loading, listError, loadingMore, total, hasMore, loadMoreNotes, loadNotes, loadTags, createNewNote: _create, selectNote: _select, openNoteFromQuery, removeNote: _remove, applySavedToLists, syncNoteInList } = useNotes(currentNote, currentTagInput)
+const { notes, recentNotes, loading, listError, loadingMore, total, pinnedTotal, hasMore, loadMoreNotes, loadNotes: _loadNotes, loadTags, createNewNote: _create, selectNote: _select, openNoteFromQuery, removeNote: _remove, applySavedToLists, syncNoteInList } = useNotes(currentNote, currentTagInput)
+
+// ---- v2.7.2 置顶区折叠：>5 条时默认收起（仅展示前 5 条），每次手动展开 ----
+const PINNED_COLLAPSE_LIMIT = 5
+const pinnedExpanded = ref(false)
+const loadedPinnedCount = computed(() => notes.value.filter(n => n?.is_pinned).length)
+const effectivePinnedTotal = computed(() => Math.max(pinnedTotal.value, loadedPinnedCount.value))
+const showPinnedToggle = computed(() => effectivePinnedTotal.value > PINNED_COLLAPSE_LIMIT)
+const displayedNotes = computed(() => {
+  if (!showPinnedToggle.value || pinnedExpanded.value) return notes.value
+  const pinned = []
+  const unpinned = []
+  for (const n of notes.value) {
+    if (n?.is_pinned) {
+      if (pinned.length < PINNED_COLLAPSE_LIMIT) pinned.push(n)
+    } else {
+      unpinned.push(n)
+    }
+  }
+  return [...pinned, ...unpinned]
+})
+
+async function fillViewportIfNeeded(maxAutoLoads = 3) {
+  await nextTick()
+  const el = noteListRef.value
+  if (!el || el.clientHeight <= 0) return
+  for (let i = 0; i < maxAutoLoads; i++) {
+    if (!hasMore.value || loading.value || loadingMore.value) break
+    if (el.scrollHeight > el.clientHeight + 60) break
+    const loaded = await loadMoreNotes()
+    if (!loaded) break
+    await nextTick()
+  }
+}
+
+async function loadNotes(q = searchQuery.value, tag = tagStore.activeTag, folderParam = listFolderParam.value, options = {}) {
+  if (!options.keepPinnedExpanded) {
+    pinnedExpanded.value = false
+  }
+  await _loadNotes(q, tag, folderParam)
+  await fillViewportIfNeeded()
+}
+
+async function togglePinnedExpanded() {
+  if (pinnedExpanded.value) {
+    pinnedExpanded.value = false
+    await fillViewportIfNeeded()
+    return
+  }
+  pinnedExpanded.value = true
+  for (let i = 0; i < 10; i++) {
+    if (loadedPinnedCount.value >= effectivePinnedTotal.value || !hasMore.value) break
+    const loaded = await loadMoreNotes()
+    if (!loaded) break
+  }
+}
 
 // ---- 滚动触底续载（2026-10-15 用户需求：默认 20 条 + 触底加载后 20 条）----
 // 触底判定留 60px 提前量；重入/无更多/首页在途的闸门都在 loadMoreNotes 内部。
@@ -111,8 +171,7 @@ function onListScroll() {
   loadMoreNotes()
 }
 
-// 标签筛选入口已按需求隐藏（activeTag 恒为空，仅作 loadNotes 参数占位保留）
-const { searchQuery, activeTag, allTags, showShortQueryHint, debouncedSearch } = useNoteSearch((q, tag) => loadNotes(q, tag, folderStore.listParam))
+const { searchQuery, activeTag, allTags, showShortQueryHint, debouncedSearch } = useNoteSearch((q) => loadNotes(q, tagStore.activeTag, listFolderParam.value))
 
 const isDirty = ref(false)
 // v21.46：useNoteEncrypt 提前声明——useAutoSave 需以回调注入加密密码
@@ -127,7 +186,7 @@ const ensureFreshContent = () => {
   return null
 }
 
-const { saveStatus, markDirty, saveBeforeSwitch, checkDraft, clearDraft, clearSaveState, saveConflict, syncBaselineContent, resetBaseline, handleKeydown, handleBeforeUnload, cleanupTimers } = useAutoSave(currentNote, currentTagInput, isDirty, applySavedToLists, () => encryptPassword.value, ensureFreshContent)
+const { saveStatus, markDirty, saveNote, saveBeforeSwitch, checkDraft, clearDraft, clearSaveState, saveConflict, syncBaselineContent, resetBaseline, handleKeydown, handleBeforeUnload, cleanupTimers } = useAutoSave(currentNote, currentTagInput, isDirty, applySavedToLists, () => encryptPassword.value, ensureFreshContent)
 
 const { fileInput, handleImportFile: _import } = useNoteImport()
 
@@ -186,10 +245,12 @@ const shareDialogVisible = ref(false)
 function onHistoryRestored(note) {
   if (!note || !currentNote.value) return
   currentNote.value = { ...currentNote.value, ...note }
+  currentTagInput.value = splitTags(note.tags)
   applySavedToLists(note.id, note.title, note.content, note.tags, note.version, note.updated_at)
   resetBaseline()
   isDirty.value = false
   clearSaveState()
+  tagStore.loadTags()
 }
 
 function attachPreviewCodeCopy() {
@@ -232,6 +293,7 @@ function notePreviewText(note) {
 // v21.86：当前选中文件夹为自定义文件夹时，新建笔记归属该文件夹；
 // 'all'（全部笔记）与 'default'（我的笔记）均落默认文件夹
 const createFolderParam = computed(() => {
+  if (tagStore.activeTag) return null
   const v = folderStore.activeFolderId
   return typeof v === 'number' ? v : null
 })
@@ -282,6 +344,7 @@ async function handleImportFile(e) {
 }
 
 async function selectNote(note) {
+  if (isNoteDragClickSuppressed()) return
   // v21.85：先强制同步编辑器防抖窗口内的内容——刚输入就切换笔记时
   // isDirty 才能正确置位，切换前保存不漏最后几个字
   ensureFreshContent()
@@ -302,7 +365,45 @@ async function selectNote(note) {
 
 function enterEditMode() { editMode.value = true; previewMode.value = false }
 
-// 标签编辑输入框已按需求隐藏；currentTagInput 仍参与保存链路（useNotes/useAutoSave 引用）
+// ---- v2.7.2 Joplin 风格独立标签弹窗 ----
+const tagDialogVisible = ref(false)
+const tagSaving = ref(false)
+const isEncryptedLocked = computed(() => !!(currentNote.value?.is_encrypted && !encryptUnlocked.value))
+
+function openTagDialog() {
+  if (!currentNote.value || isEncryptedLocked.value) return
+  if (!tagStore.loaded) tagStore.loadTags()
+  tagDialogVisible.value = true
+}
+
+async function handleTagDialogConfirm(nextTags) {
+  if (!currentNote.value || isEncryptedLocked.value) {
+    tagDialogVisible.value = false
+    return
+  }
+  const normalized = Array.from(new Set((nextTags || []).map(t => String(t || '').trim()).filter(Boolean)))
+  const nextCsv = normalized.join(', ')
+  const prevCsv = currentTagInput.value.join(', ')
+  if (nextCsv === prevCsv) {
+    tagDialogVisible.value = false
+    return
+  }
+  tagSaving.value = true
+  try {
+    currentTagInput.value = normalized
+    currentNote.value.tags = nextCsv
+    markDirty()
+    await saveNote(false)
+    await tagStore.loadTags()
+    allTags.value = [...tagStore.tags]
+    if (tagStore.activeTag && !normalized.includes(tagStore.activeTag)) {
+      await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+    }
+    tagDialogVisible.value = false
+  } finally {
+    tagSaving.value = false
+  }
+}
 
 // v21.85：切预览前同步防抖窗口内容（编辑器随即被 v-if 卸载；
 // 编辑器 onDestroy 亦会兜底 flush，此处保证预览读到的必然是最新内容）
@@ -323,8 +424,9 @@ async function removeNote() {
   const ok = await _remove(noteId)
   if (ok) {
     await clearDraft(noteId)
-    await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
-    allTags.value = await loadTags()
+    await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+    await tagStore.loadTags()
+    allTags.value = [...tagStore.tags]
     // v21.86：删除笔记影响文件夹计数（回收站不占 active 计数）
     folderStore.loadFolders()
     // v21.107 P2-4：删除当前笔记后清掉 URL 残留的 note_id（否则刷新重报错一次）
@@ -375,7 +477,7 @@ async function togglePinNote(target = currentNote.value) {
       }
     }
     message.success(isPinned ? '已置顶' : '已取消置顶')
-    await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+    await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value, { keepPinnedExpanded: true })
   } catch (e) {
     message.error(e?.response?.data?.error || '更新置顶状态失败')
   }
@@ -439,10 +541,66 @@ async function handleNoteContextCommand(cmd, note) {
 }
 
 function isLastPinnedIndex(idx) {
-  return !!(notes.value[idx]?.is_pinned && idx < notes.value.length - 1 && !notes.value[idx + 1]?.is_pinned)
+  return !!(displayedNotes.value[idx]?.is_pinned && idx < displayedNotes.value.length - 1 && !displayedNotes.value[idx + 1]?.is_pinned)
+}
+
+function isPinnedToggleAfterIndex(idx) {
+  if (!showPinnedToggle.value) return false
+  const list = displayedNotes.value
+  if (!list[idx]?.is_pinned) return false
+  return idx === list.length - 1 || !list[idx + 1]?.is_pinned
+}
+
+// ---- v2.7.2 PC 端笔记长按拖拽跨文件夹移动 ----
+function onNoteItemMouseDown(ev, note) {
+  startNoteDragMouseDown(ev, note, {
+    disabled: isMobile.value,
+    onDrop: handleDragMoveNote
+  })
+}
+
+async function handleDragMoveNote(note, folderId) {
+  if (!note) return
+  if (folderId !== null && folderId !== undefined) {
+    const target = folderStore.folders.find(x => x.id === folderId)
+    if (target && folderStore.isFolderLocked(target)) {
+      folderSecurity.openUnlock(target, () => {
+        handleDragMoveNote(note, folderId)
+      })
+      return
+    }
+  }
+  if (currentNote.value?.id === note.id && isDirty.value) {
+    ensureFreshContent()
+    const saved = await saveBeforeSwitch(currentNote.value)
+    if (!saved) return
+  }
+  try {
+    const resp = await moveNoteToFolder(note.id, folderId)
+    message.success('笔记移动成功')
+    if (currentNote.value && currentNote.value.id === note.id) {
+      const newVersion = resp?.data?.version
+      currentNote.value = {
+        ...currentNote.value,
+        folder_id: folderId,
+        ...(Number.isFinite(newVersion) ? { version: newVersion } : {})
+      }
+    }
+    const cur = folderStore.activeFolderId
+    if (!tagStore.activeTag && cur !== 'all') {
+      const movedAway = cur === 'default' ? folderId !== null : cur !== folderId
+      if (movedAway && currentNote.value?.id === note.id) currentNote.value = null
+    }
+    await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+    folderStore.loadFolders()
+    tagStore.loadTags()
+  } catch (e) {
+    message.error(e?.response?.data?.error || '移动失败')
+  }
 }
 
 const activeFolderBreadcrumb = computed(() => {
+  if (tagStore.activeTag) return `标签：${tagStore.activeTag}`
   if (typeof folderStore.activeFolderId !== 'number') return ''
   const path = folderStore.folderBreadcrumb(folderStore.activeFolderId)
   return path && path.includes(' / ') ? path : ''
@@ -561,7 +719,9 @@ async function handleFolderPick(folderId) {
       message.success('复制成功')
     }
     folderPickerVisible.value = false
-    await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+    await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+    folderStore.loadFolders()
+    tagStore.loadTags()
   } catch (e) {
     message.error(e.response?.data?.error || (folderPickMode === 'move' ? '移动失败' : '复制失败'))
   } finally {
@@ -617,8 +777,8 @@ onMounted(async () => {
     await Promise.all([
       noteId ? openNoteFromQuery(noteId) : Promise.resolve(null),
       folderStore.loadFolders(),
-      loadNotes('', '', folderStore.listParam),
-      loadTags().then((tags) => { allTags.value = tags })
+      loadNotes('', tagStore.activeTag, listFolderParam.value),
+      tagStore.loadTags().then((tags) => { allTags.value = [...tags] })
     ])
   } finally {
     openingNote.value = false
@@ -654,9 +814,10 @@ onMounted(async () => {
     stopSyncRefresh = installSyncRefreshPolling(() => {
       if (isDirty.value) return
       folderStore.loadFolders()
+      tagStore.loadTags()
       // Wave 2 (W2-F5)：已续载多页时不强行打回第 1 页（仅首页态全量刷新）
       if (notes.value.length <= 20) {
-        loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+        loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
       }
     })
   }
@@ -693,8 +854,8 @@ watch(() => route.query.note_id, async (newId) => {
   try {
     await Promise.all([
       openNoteFromQuery(newId),
-      loadNotes(searchQuery.value, activeTag.value, folderStore.listParam),
-      loadTags().then((tags) => { allTags.value = tags })
+      loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value),
+      tagStore.loadTags().then((tags) => { allTags.value = [...tags] })
     ])
   } finally {
     openingNote.value = false
@@ -740,13 +901,40 @@ watch(currentNote, (note) => {
 
 // v21.86：切换文件夹 → 按当前文件夹重新拉取笔记列表（搜索词与标签条件保留）
 watch(() => folderStore.activeFolderId, async () => {
-  await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+  await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+})
+
+// v2.7.2：左侧标签栏切换筛选标签 → 重置置顶折叠并按全库可见笔记筛选
+watch(() => tagStore.activeTag, async (nextTag) => {
+  activeTag.value = nextTag || ''
+  await loadNotes(searchQuery.value, nextTag, listFolderParam.value)
+})
+
+// v2.7.2：标签重命名/删除后同步刷新列表与当前打开笔记的标签展示
+watch(() => tagStore.tagRefreshTick, async () => {
+  allTags.value = [...tagStore.tags]
+  await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+  if (currentNote.value && !isDirty.value) {
+    try {
+      const { data } = await getNote(currentNote.value.id)
+      if (currentNote.value && currentNote.value.id === data.id) {
+        currentNote.value = {
+          ...currentNote.value,
+          tags: data.tags,
+          version: data.version
+        }
+        currentTagInput.value = splitTags(data.tags)
+        resetBaseline(currentNote.value)
+      }
+    } catch { /* ignore */ }
+  }
 })
 
 // v2.3.0：文件夹加密/解密/解锁后刷新列表与标签（锁定笔记立即从「全部笔记」消失）
 watch(() => folderStore.notesRefreshTick, async () => {
-  await loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
-  loadTags()
+  await loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
+  await tagStore.loadTags()
+  allTags.value = [...tagStore.tags]
 })
 
 // v2.3.0：正在查看的笔记所属文件夹被锁定 → 立即关闭，避免继续展示已隐藏内容
@@ -783,15 +971,15 @@ watch(() => currentNote.value?.id, () => {
 })
 
   return {
-    router, route, folderStore, folderSecurity, customFolders,
+    router, route, folderStore, folderSecurity, tagStore, customFolders,
     currentNote, currentTagInput, editMode, previewMode, isMobile, sidebarOpen, sidebarCollapsed,
     imageViewerVisible, imageViewerList, imageViewerIndex, openingNote, editorRef,
     checkMobile, openImageViewer, onPreviewCheckboxToggle,
     noteSidebarWidth, persistNoteSidebarWidth,
-    notes, recentNotes, loading, listError, loadingMore, total, hasMore, loadMoreNotes, loadNotes, loadTags,
+    notes, displayedNotes, recentNotes, loading, listError, loadingMore, total, pinnedTotal, effectivePinnedTotal, pinnedExpanded, showPinnedToggle, togglePinnedExpanded, hasMore, loadMoreNotes, loadNotes, loadTags,
     noteListRef, onListScroll,
     searchQuery, activeTag, allTags, showShortQueryHint, debouncedSearch,
-    isDirty, encryptUnlocked, encryptPassword, pwdDialogVisible, pwdDialogMode, pwdDialogTitle,
+    isDirty, encryptUnlocked, encryptPassword, isEncryptedLocked, pwdDialogVisible, pwdDialogMode, pwdDialogTitle,
     pwdPlaceholder, pwdInput, pwdConfirm, pwdLoading, showEncryptDialog, showPasswordDialog, downloadNote,
     resetOnNoteChange, ensureFreshContent,
     saveStatus, markDirty, saveBeforeSwitch, checkDraft, clearDraft, clearSaveState, saveConflict,
@@ -800,11 +988,12 @@ watch(() => currentNote.value?.id, () => {
     noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
     historyDialogVisible, onHistoryRestored,
     shareDialogVisible,
+    tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
     viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
     createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
     removeNote, handleViewAction, togglePinNote, exportNoteAsImage,
     noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
-    isLastPinnedIndex, activeFolderBreadcrumb,
+    isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,
     folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
     confirmRemoveNote, handlePwdSubmit, loadAllNotes, notesRootRef
   }

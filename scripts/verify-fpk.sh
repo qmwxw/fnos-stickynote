@@ -236,9 +236,9 @@ PYEOF
     fi
   fi
 
-  # 8e) 生命周期钩子 CRLF 检查（cmd/*、wizard/*，字节级比对；CRLF 致 shebang rc=127）
+  # 8e) 生命周期钩子与配置 CRLF 检查（cmd/*、wizard/*、config/*，与 CI 三目录口径对齐；CRLF 致 shebang rc=127）
   CRLF_BAD=0
-  for d in cmd wizard; do
+  for d in cmd wizard config; do
     for f in "$TMP/$d"/*; do
       [ -f "$f" ] || continue
       if ! "$PY" -c "import sys; sys.exit(1 if bytes([13,10]) in open(sys.argv[1],'rb').read() else 0)" "$(cygpath -w "$f" 2>/dev/null || echo "$f")"; then
@@ -247,7 +247,7 @@ PYEOF
       fi
     done
   done
-  [ "$CRLF_BAD" = "0" ] && ok "生命周期钩子全部 LF（cmd/ wizard/）"
+  [ "$CRLF_BAD" = "0" ] && ok "生命周期钩子与配置全部 LF（cmd/ wizard/ config/）"
 
   rm -rf "$TMP"
   echo ""

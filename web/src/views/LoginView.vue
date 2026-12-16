@@ -757,6 +757,6 @@ function finishLogin(res) {
   margin-bottom: 16px;
 }
 .http-warning :deep(.el-alert__title) {
-  color: var(--el-color-danger);
+  color: var(--danger-text-color, var(--el-color-danger));
 }
 </style>

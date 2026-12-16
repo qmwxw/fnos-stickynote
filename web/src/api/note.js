@@ -24,6 +24,15 @@ export function getTags() {
   return api.get('/notes/tags')
 }
 
+// v2.7.2 全局重命名 / 删除标签
+export function renameTag(oldTag, newTag) {
+  return api.put('/notes/tags', { old_tag: oldTag, new_tag: newTag })
+}
+
+export function deleteTag(tag) {
+  return api.delete('/notes/tags', { data: { tag } })
+}
+
 // 回收站（v18.7 起分页：page/page_size，返回 {notes, total}）
 export function getTrashNotes(params) {
   return api.get('/trash/notes', { params })

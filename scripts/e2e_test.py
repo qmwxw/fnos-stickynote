@@ -1720,6 +1720,316 @@ def main():
         except Exception as ex:
             t(f"§45 阅读态布局与滚轮分流异常: {ex}", False)
 
+        # -------------------------------------------------------------------
+        # §46 2.6.5/2.7.0 移动端 CORS 长值防溢出 & 操作日志筛选栏对齐 + 清除日志
+        # -------------------------------------------------------------------
+        print("\n[E2E] §46 移动端 CORS 折行 + 操作日志清除与筛选栏对齐 ...")
+        try:
+            # 2.6.5：写入超长 cors_origins，在 390×844 移动端校验无横向滚动溢出
+            long_cors = "https://notes-alpha.example.com:13389,https://notes-beta-very-long-domain.example.com:13389,https://notes-gamma.example.com"
+            page.request.put(f"{http_base}/api/configs/cors_origins", data={"value": long_cors})
+            mp46 = browser.new_page(viewport={"width": 390, "height": 844})
+            mp46.set_default_timeout(30000)
+            mp46.goto(f"{http_base}/login", wait_until="networkidle")
+            mp46.fill('input[placeholder="请输入用户名"]', "admin")
+            mp46.fill('input[placeholder="请输入密码"]', "Admin@123456")
+            mp46.click('button:has-text("登录")')
+            mp46.wait_for_url(f"{http_base}/", timeout=15000)
+            mp46.goto(f"{http_base}/admin-configs", wait_until="networkidle")
+            wait(800)
+            ov46 = mp46.evaluate("""() => ({
+              sw: document.documentElement.scrollWidth,
+              vw: window.innerWidth,
+              bodySw: document.body.scrollWidth
+            })""")
+            t(f"§46.1 移动端配置页长 CORS 无横向溢出（sw={ov46['sw']} vw={ov46['vw']}）",
+              ov46["sw"] <= ov46["vw"] + 1, ov46)
+            mp46.close()
+            page.request.put(f"{http_base}/api/configs/cors_origins", data={"value": ""})
+
+            # 2.7.0：操作日志页筛选栏按钮间距统一 + 清除日志弹窗闭环
+            page.goto(f"{http_base}/admin-logs", wait_until="networkidle")
+            wait(800)
+            fb46 = page.evaluate("""() => {
+              const btns = [...document.querySelectorAll('.filter-bar .el-button')]
+                .filter(b => b.getBoundingClientRect().width > 0)
+                .map(b => ({ text: b.innerText.trim(), r: b.getBoundingClientRect().toJSON() }));
+              return btns;
+            }""")
+            if len(fb46) >= 3:
+                gap1 = round(fb46[1]["r"]["left"] - fb46[0]["r"]["right"], 1)
+                gap2 = round(fb46[2]["r"]["left"] - fb46[1]["r"]["right"], 1)
+                t(f"§46.2 操作日志筛选按钮间距统一 12px（gap1={gap1}, gap2={gap2}）",
+                  8 <= gap1 <= 16 and 8 <= gap2 <= 16, fb46)
+            else:
+                t(f"§46.2 操作日志筛选栏 3 按钮齐全（got {len(fb46)}）", False, fb46)
+            page.locator('.filter-bar button:has-text("清除日志")').click()
+            wait(400)
+            page.locator('.el-popconfirm__action button:has-text("清除日志")').last.click()
+            wait(1000)
+            cnt_txt46 = page.locator('.logs-count').inner_text().strip()
+            t(f"§46.3 清除日志后保留 1 条审计记录（{cnt_txt46}）", "共 1 条" in cnt_txt46, cnt_txt46)
+        except Exception as ex:
+            t(f"§46 移动端 CORS 与操作日志门禁异常: {ex}", False)
+
+        # -------------------------------------------------------------------
+        # §47 2.7.1 三级文件夹整行展开/折叠 + 左侧栏高度防压缩 + 编辑器颜色弹框互斥
+        # -------------------------------------------------------------------
+        print("\n[E2E] §47 三级文件夹 + 左侧栏防压缩 + 颜色弹框互斥 ...")
+        f47_ids = []
+        try:
+            r1 = page.request.post(f"{http_base}/api/folders", data={"name": "§47一级"})
+            f1 = (r1.json().get("folder") or r1.json()).get("id")
+            r2 = page.request.post(f"{http_base}/api/folders", data={"name": "§47二级", "parent_id": f1})
+            f2 = (r2.json().get("folder") or r2.json()).get("id")
+            r3 = page.request.post(f"{http_base}/api/folders", data={"name": "§47三级", "parent_id": f2})
+            f3 = (r3.json().get("folder") or r3.json()).get("id")
+            f47_ids = [f3, f2, f1]
+            t("§47.0 创建三级嵌套文件夹成功", bool(f1 and f2 and f3), f"{f1}/{f2}/{f3}")
+
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            wait(800)
+            # 点击一级父文件夹整行：选中并展开出二级
+            page.locator('.sb-folder-item', has_text="§47一级").first.click()
+            wait(400)
+            t("§47.1 点击一级父夹整行自动展开二级子夹",
+              page.locator('.sb-folder-item', has_text="§47二级").is_visible())
+            # 点击二级父文件夹整行：展开出三级
+            page.locator('.sb-folder-item', has_text="§47二级").first.click()
+            wait(400)
+            t("§47.2 点击二级父夹整行自动展开三级子夹",
+              page.locator('.sb-folder-item', has_text="§47三级").is_visible())
+            # 校验左侧栏导航项高度不被压缩（flex-shrink: 0）
+            sb_h = page.evaluate("""() => {
+              const items = [...document.querySelectorAll('.app-sidebar .sb-item')]
+                .filter(el => el.getBoundingClientRect().width > 0)
+                .map(el => ({ text: (el.innerText || '').trim().slice(0, 12), h: Math.round(el.getBoundingClientRect().height) }));
+              return items;
+            }""")
+            all_h_ok = bool(sb_h) and all(x["h"] >= 34 for x in sb_h)
+            t(f"§47.3 文件夹展开后左侧导航项高度均 ≥34px（防 flex 压缩）", all_h_ok, sb_h[:6])
+
+            # 编辑器文字颜色与背景颜色弹框互斥
+            rn47 = page.request.post(f"{http_base}/api/notes", data={"title": "§47颜色互斥", "content": "<p>color-mutex</p>"})
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            wait(500)
+            page.locator('.note-item', has_text="§47颜色互斥").first.click()
+            page.wait_for_selector('.view-actions', timeout=15000)
+            page.click('button:has-text("编辑")')
+            page.wait_for_selector('button[title="文字颜色"]', timeout=15000)
+            page.click('button[title="文字颜色"]')
+            wait(300)
+            vis1 = page.evaluate("""() => [...document.querySelectorAll('.tb-color-popper')]
+              .filter(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0).length""")
+            page.click('button[title="背景颜色"]')
+            wait(300)
+            vis2 = page.evaluate("""() => [...document.querySelectorAll('.tb-color-popper')]
+              .filter(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0).length""")
+            page.keyboard.press("Escape")
+            wait(300)
+            vis3 = page.evaluate("""() => [...document.querySelectorAll('.tb-color-popper')]
+              .filter(el => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0).length""")
+            t(f"§47.4 字色/背景色弹框互斥且 Esc 关闭（vis={vis1}->{vis2}->{vis3}）",
+              vis1 == 1 and vis2 == 1 and vis3 == 0, f"{vis1}/{vis2}/{vis3}")
+        except Exception as ex:
+            t(f"§47 三级文件夹与颜色弹框异常: {ex}", False)
+
+        # -------------------------------------------------------------------
+        # §48 2.7.2 置顶区 >5 条默认折叠展开 + PC 端长按拖拽跨文件夹移动
+        # -------------------------------------------------------------------
+        print("\n[E2E] §48 置顶折叠提示 + PC 端长按拖拽跨夹移动 ...")
+        pin48_ids = []
+        drag48_fid = None
+        try:
+            rf48 = page.request.post(f"{http_base}/api/folders", data={"name": "§48拖入目标"})
+            drag48_fid = (rf48.json().get("folder") or rf48.json()).get("id")
+            for idx48 in range(1, 7):
+                rn = page.request.post(f"{http_base}/api/notes",
+                                       data={"title": f"§48置顶{idx48}", "content": f"<p>pin-{idx48}</p>"})
+                pid = rn.json().get("id")
+                pin48_ids.append(pid)
+                page.request.put(f"{http_base}/api/notes/{pid}/pin", data={"is_pinned": True})
+
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            wait(900)
+            pinned_collapsed = page.locator('.note-item.is-pinned').count()
+            toggle_btn = page.locator('.note-pin-toggle-btn')
+            toggle_txt1 = toggle_btn.inner_text().strip() if toggle_btn.count() > 0 else ""
+            t(f"§48.1 置顶 >5 条默认折叠仅显示 5 条（count={pinned_collapsed}）",
+              pinned_collapsed == 5, f"count={pinned_collapsed}")
+            t(f"§48.2 折叠按钮文案为『展开置顶（N）』（{toggle_txt1}）",
+              toggle_txt1.startswith("展开置顶（"), toggle_txt1)
+            t("§48.3 置顶区下方 2px 分割线可见", page.locator('.note-pin-divider').is_visible())
+
+            toggle_btn.click()
+            wait(400)
+            pinned_expanded = page.locator('.note-item.is-pinned').count()
+            toggle_txt2 = toggle_btn.inner_text().strip()
+            t(f"§48.4 点击展开后显示全部置顶（count={pinned_expanded}, text={toggle_txt2}）",
+              pinned_expanded >= 6 and toggle_txt2.startswith("收起置顶（"), f"{pinned_expanded}/{toggle_txt2}")
+            toggle_btn.click()
+            wait(300)
+            t("§48.5 点击收起恢复 5 条", page.locator('.note-item.is-pinned').count() == 5)
+
+            # PC 端长按 200ms 拖拽笔记到目标文件夹（拖拽当前可见的第 1 条置顶笔记，避免命中折叠隐藏的第 6 条）
+            first_pin = page.locator('.note-item.is-pinned').first
+            first_pin_title = first_pin.inner_text().strip()
+            drag_note_id = next(
+                (pid for idx48, pid in enumerate(pin48_ids, 1) if f"§48置顶{idx48}" in first_pin_title),
+                pin48_ids[0],
+            )
+            src_box = first_pin.bounding_box()
+            dst_box = page.locator(f'.sb-folder-item[data-drop-folder-id="{drag48_fid}"]').first.bounding_box()
+            if src_box and dst_box:
+                page.mouse.move(src_box["x"] + src_box["width"] / 2, src_box["y"] + src_box["height"] / 2)
+                page.mouse.down()
+                wait(320)  # >200ms 长按阈值进入拖拽态
+                page.mouse.move(dst_box["x"] + dst_box["width"] / 2, dst_box["y"] + dst_box["height"] / 2, steps=8)
+                wait(250)
+                page.mouse.up()
+                wait(900)
+                moved_n = page.request.get(f"{http_base}/api/notes/{drag_note_id}").json()
+                t(f"§48.6 PC 长按拖拽跨夹移动落库成功（folder_id={moved_n.get('folder_id')} want={drag48_fid}）",
+                  moved_n.get("folder_id") == drag48_fid, moved_n)
+            else:
+                t("§48.6 PC 长按拖拽定位起终点", False, f"src={src_box} dst={dst_box}")
+        except Exception as ex:
+            t(f"§48 置顶折叠与拖拽异常: {ex}", False)
+        finally:
+            for pid in pin48_ids:
+                try:
+                    page.request.delete(f"{http_base}/api/notes/{pid}")
+                except Exception:
+                    pass
+
+        # -------------------------------------------------------------------
+        # §49 2.7.2 表格悬停 + 增行列 & 中文右键菜单与首行表头锁定
+        # -------------------------------------------------------------------
+        print("\n[E2E] §49 表格 Joplin 增强（悬停 + / 中文右键 / 表头锁定）...")
+        try:
+            tbl_html = (
+                "<table><tbody>"
+                "<tr><th><p>表头一</p></th><th><p>表头二</p></th><th><p>表头三</p></th></tr>"
+                "<tr><td><p>甲一</p></td><td><p>甲二</p></td><td><p>甲三</p></td></tr>"
+                "<tr><td><p>乙一</p></td><td><p>乙二</p></td><td><p>乙三</p></td></tr>"
+                "</tbody></table>"
+            )
+            page.request.post(f"{http_base}/api/notes", data={"title": "§49表格增强", "content": tbl_html})
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            wait(600)
+            page.locator('.note-item', has_text="§49表格增强").first.click()
+            page.wait_for_selector('.view-actions', timeout=15000)
+            page.click('button:has-text("编辑")')
+            page.wait_for_selector('.ProseMirror table', timeout=15000)
+            wait(400)
+
+            # 悬停首列数据单元格甲一，检测悬停 + 按钮
+            c_a1 = page.locator('.ProseMirror td', has_text="甲一").first.bounding_box()
+            if c_a1:
+                page.mouse.move(c_a1["x"] + c_a1["width"] / 2, c_a1["y"] + c_a1["height"] - 2)
+                wait(300)
+            plus_row_vis = page.locator('.table-plus-row').is_visible()
+            plus_col_vis = page.locator('.table-plus-col').is_visible()
+            t(f"§49.1 首列单元格悬停出现行/列 + 按钮（row={plus_row_vis} col={plus_col_vis}）",
+              plus_row_vis or plus_col_vis)
+
+            # 右键数据单元格甲三：弹出中文菜单且不含「删除表格」
+            page.locator('.ProseMirror td', has_text="甲三").first.click(button="right")
+            wait(400)
+            menu_el = page.locator('.sn-table-ctx-menu')
+            menu_txt = menu_el.inner_text() if menu_el.is_visible() else ""
+            t("§49.2 表格右键弹出严格中文菜单且不含删除表格",
+              menu_el.is_visible() and "上方插入行" in menu_txt and "下方插入行" in menu_txt
+              and "删除行" in menu_txt and "删除列" in menu_txt and "删除表格" not in menu_txt,
+              menu_txt.replace("\n", "/"))
+            rows_before = page.locator('.ProseMirror table tr').count()
+            page.locator('.sn-table-ctx-menu .sn-ctx-item', has_text="下方插入行").click()
+            wait(400)
+            rows_after = page.locator('.ProseMirror table tr').count()
+            t(f"§49.3 点击『下方插入行』行数增加（{rows_before}->{rows_after}）",
+              rows_after == rows_before + 1)
+
+            # 右键首行表头：锁定不显示上移/下移行
+            page.locator('.ProseMirror th', has_text="表头一").first.click(button="right")
+            wait(400)
+            hdr_menu_txt = page.locator('.sn-table-ctx-menu').inner_text() if page.locator('.sn-table-ctx-menu').is_visible() else ""
+            t("§49.4 首行表头锁定（右键菜单不含上移行/下移行）",
+              "上移行" not in hdr_menu_txt and "下移行" not in hdr_menu_txt,
+              hdr_menu_txt.replace("\n", "/"))
+            page.keyboard.press("Escape")
+            wait(200)
+        except Exception as ex:
+            t(f"§49 表格增强门禁异常: {ex}", False)
+
+        # -------------------------------------------------------------------
+        # §50 2.7.2 标签弹窗编辑 + 左侧标签区筛选 + 暗色红字 #ff5c5c 计算样式
+        # -------------------------------------------------------------------
+        print("\n[E2E] §50 标签体系恢复 + 暗色红字 #ff5c5c 对比度 ...")
+        try:
+            page.request.post(f"{http_base}/api/notes",
+                              data={"title": "§50标签探针", "content": "<p>tag-e2e-body</p>", "tags": ""})
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            wait(600)
+            page.locator('.note-item', has_text="§50标签探针").first.click()
+            page.wait_for_selector('.note-tag-placeholder', timeout=15000)
+            ph_txt = page.locator('.note-tag-placeholder').first.inner_text().strip()
+            t(f"§50.1 标题下方空标签提示为『单击以添加标签……』（{ph_txt}）",
+              "单击以添加标签" in ph_txt, ph_txt)
+            page.locator('.note-tag-placeholder').first.click()
+            page.wait_for_selector('.note-tag-dialog', timeout=10000)
+            page.locator('.note-tag-dialog input').first.fill("e2e标签甲")
+            page.locator('.note-tag-dialog input').first.press("Enter")
+            wait(200)
+            page.locator('.note-tag-dialog button:has-text("确定")').click()
+            wait(800)
+            pills = page.locator('.note-tag-pill').all_inner_texts()
+            t(f"§50.2 标签弹窗保存后标题下方展示标签（{pills}）",
+              any("e2e标签甲" in p for p in pills), pills)
+
+            # 左侧标签区：确保展开并命中「e2e标签甲」且无计数数字
+            if not page.locator('.sb-tag-list').is_visible():
+                page.locator('.sb-tags-header').click()
+                wait(300)
+            sb_tag = page.locator('.sb-tag-item', has_text="e2e标签甲").first
+            t("§50.3 左侧标签区展示『e2e标签甲』且不含计数",
+              sb_tag.is_visible() and sb_tag.inner_text().strip() == "e2e标签甲",
+              sb_tag.inner_text().strip() if sb_tag.count() else "missing")
+            sb_tag.click()
+            wait(700)
+            filtered_titles = page.locator('.note-item').all_inner_texts()
+            t("§50.4 点击左侧标签筛选精准命中目标笔记",
+              any("§50标签探针" in x for x in filtered_titles), filtered_titles[:4])
+
+            # 暗色模式红字计算样式门禁（#ff5c5c = rgb(255, 92, 92)）
+            page.evaluate("localStorage.setItem('theme','dark')")
+            page.reload(wait_until="networkidle")
+            wait(700)
+            page.locator('.note-item', has_text="§50标签探针").first.click()
+            page.wait_for_selector('.more-btn', timeout=15000)
+            page.click('.more-btn')
+            wait(400)
+            dark_red = page.evaluate("""() => {
+              const el = document.querySelector('.sn-note-ctx-menu .sn-ctx-item.danger');
+              if (!el) return null;
+              const cs = getComputedStyle(el);
+              return { color: cs.color, varVal: getComputedStyle(document.documentElement).getPropertyValue('--danger-text-color').trim() };
+            }""")
+            t(f"§50.5 暗色模式删除红字提亮为 #ff5c5c（{dark_red}）",
+              bool(dark_red) and dark_red.get("color") == "rgb(255, 92, 92)", dark_red)
+            page.keyboard.press("Escape")
+            page.evaluate("localStorage.setItem('theme','light')")
+            page.reload(wait_until="networkidle")
+            wait(400)
+        except Exception as ex:
+            t(f"§50 标签与暗色红字门禁异常: {ex}", False)
+
+        # 清理 §47/§48 文件夹
+        for fid_clean in ([drag48_fid] if drag48_fid else []) + f47_ids:
+            try:
+                page.request.delete(f"{http_base}/api/folders/{fid_clean}")
+            except Exception:
+                pass
+
         page.close()
         browser.close()
 

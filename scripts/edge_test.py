@@ -14,6 +14,7 @@ import base64
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -199,6 +200,30 @@ def main():
         check("C 读 B 的笔记 404", s == 404, f"status={s}")
         s, _, _, _ = req("PUT", f"/api/notes/{nidB}", {"title": "篡改", "content": "<p>x</p>", "version": 1}, cookies=scC)
         check("C 改 B 的笔记 404", s == 404, f"status={s}")
+        s, _, _, _ = req("PUT", f"/api/notes/{nidB}/pin", {"is_pinned": True}, cookies=scC)
+        check("C 置顶 B 的笔记 404", s == 404, f"status={s}")
+        s, _, _, _ = req("GET", f"/api/notes/{nidB}/history", cookies=scC)
+        check("C 查 B 的版本历史 404", s == 404, f"status={s}")
+        s, _, _, _ = req("POST", f"/api/notes/{nidB}/share", {"expires_in_days": 7}, cookies=scC)
+        check("C 给 B 的笔记建分享 404", s == 404, f"status={s}")
+        # 普通用户 C 访问管理员高危端点 → 403
+        s, _, _, _ = req("DELETE", "/api/logs", cookies=scC)
+        check("普通用户 DELETE /api/logs 403", s == 403, f"status={s}")
+        s, _, _, _ = req("POST", "/api/users/1/disable-totp", {}, cookies=scC)
+        check("普通用户 disable-totp 403", s == 403, f"status={s}")
+        s, _, _, _ = req("DELETE", "/api/backup/jobs", cookies=scC)
+        check("普通用户 DELETE /api/backup/jobs 403", s == 403, f"status={s}")
+        # 2.7.1/2.7.2 边界校验：4 级文件夹拒 400、非法标签名拒 400
+        _, jf1, _, _ = req("POST", "/api/folders", {"name": "eL1"}, cookies=scA)
+        ef1 = ((jf1 or {}).get("folder") or jf1 or {}).get("id")
+        _, jf2, _, _ = req("POST", "/api/folders", {"name": "eL2", "parent_id": ef1}, cookies=scA)
+        ef2 = ((jf2 or {}).get("folder") or jf2 or {}).get("id")
+        _, jf3, _, _ = req("POST", "/api/folders", {"name": "eL3", "parent_id": ef2}, cookies=scA)
+        ef3 = ((jf3 or {}).get("folder") or jf3 or {}).get("id")
+        s, _, _, _ = req("POST", "/api/folders", {"name": "eL4", "parent_id": ef3}, cookies=scA)
+        check("第 4 级文件夹越界 400", s == 400, f"status={s}")
+        s, _, _, _ = req("PUT", "/api/notes/tags", {"old_tag": "x", "new_tag": "bad,tag"}, cookies=scA)
+        check("标签含逗号非法名 400", s == 400, f"status={s}")
         # B 上传附件，C 访问 → 404（C 非管理员且非 owner）
         s, ju = upload_png(scB, PNG_1PX)
         fname = (ju or {}).get("url", "").replace("/uploads/", "")
@@ -251,6 +276,7 @@ def main():
 
     finally:
         stop(srv)
+        shutil.rmtree(data_dir, ignore_errors=True)
 
     total = len(passed) + len(failed)
     print(f"\nEDGE RESULT: {len(passed)} passed, {len(failed)} failed  (total {total})")

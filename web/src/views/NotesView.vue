@@ -70,7 +70,7 @@
         @scroll.passive="onListScroll"
       >
         <template
-          v-for="(note, idx) in notes"
+          v-for="(note, idx) in displayedNotes"
           :key="note.id"
         >
           <div
@@ -79,9 +79,10 @@
               active: currentNote?.id === note.id,
               'is-pinned': note.is_pinned,
               'is-encrypted': note.is_encrypted,
-              'is-last-pinned': isLastPinnedIndex(idx),
+              'is-last-pinned': isLastPinnedIndex(idx) || isPinnedToggleAfterIndex(idx),
               'context-active': noteCtx.visible && noteCtx.source === 'context' && noteCtx.note?.id === note.id
             }"
+            @mousedown="onNoteItemMouseDown($event, note)"
             @click="selectNote(note)"
             @contextmenu.prevent="openNoteContextMenu($event, note)"
           >
@@ -155,6 +156,14 @@
               </span>
             </div>
           </div>
+          <button
+            v-if="isPinnedToggleAfterIndex(idx)"
+            type="button"
+            class="note-pin-toggle-btn"
+            @click.stop="togglePinnedExpanded"
+          >
+            <span>{{ pinnedExpanded ? `收起置顶（${effectivePinnedTotal}）` : `展开置顶（${effectivePinnedTotal}）` }}</span>
+          </button>
           <div
             v-if="isLastPinnedIndex(idx)"
             class="note-pin-divider"
@@ -272,6 +281,54 @@
                 />
               </div>
             </div>
+            <!-- v2.7.2 笔记标题栏下方标签行（Joplin 风格；加密未解锁仅只读展示已有标签） -->
+            <div
+              v-if="!isEncryptedLocked || currentTagInput.length > 0"
+              class="note-tag-bar"
+              :class="{ 'is-readonly': isEncryptedLocked }"
+              :role="isEncryptedLocked ? undefined : 'button'"
+              :tabindex="isEncryptedLocked ? undefined : 0"
+              @click="openTagDialog"
+              @keydown.enter.prevent="openTagDialog"
+              @keydown.space.prevent="openTagDialog"
+            >
+              <span
+                class="note-tag-icon"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
+                  <circle
+                    cx="7.25"
+                    cy="7.25"
+                    r="1.15"
+                    fill="currentColor"
+                    stroke="none"
+                  />
+                  <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
+                </svg>
+              </span>
+              <template v-if="currentTagInput.length">
+                <span
+                  v-for="tag in currentTagInput"
+                  :key="tag"
+                  class="note-tag-pill"
+                >{{ tag }}</span>
+              </template>
+              <span
+                v-else
+                class="note-tag-placeholder"
+              >单击以添加标签……</span>
+            </div>
           </div>
           <div class="view-body">
             <div
@@ -340,7 +397,53 @@
               {{ previewMode ? '编辑' : '预览' }}
             </el-button>
           </div>
-          <!-- 标签编辑输入框已按需求于前台隐藏（后端 tags 链路保留） -->
+          <!-- v2.7.2 编辑态标题栏下方标签行（Joplin 风格） -->
+          <div
+            class="note-tag-bar editor-tag-bar"
+            :class="{ 'has-expand-btn': sidebarCollapsed && !isMobile }"
+            role="button"
+            tabindex="0"
+            @click="openTagDialog"
+            @keydown.enter.prevent="openTagDialog"
+            @keydown.space.prevent="openTagDialog"
+          >
+            <span
+              class="note-tag-icon"
+              aria-hidden="true"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
+                <circle
+                  cx="7.25"
+                  cy="7.25"
+                  r="1.15"
+                  fill="currentColor"
+                  stroke="none"
+                />
+                <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
+              </svg>
+            </span>
+            <template v-if="currentTagInput.length">
+              <span
+                v-for="tag in currentTagInput"
+                :key="tag"
+                class="note-tag-pill"
+              >{{ tag }}</span>
+            </template>
+            <span
+              v-else
+              class="note-tag-placeholder"
+            >单击以添加标签……</span>
+          </div>
 
           <div
             v-scroll-hint
@@ -486,6 +589,14 @@
     v-model="shareDialogVisible"
     :note="currentNote"
   />
+  <!-- v2.7.2 Joplin 风格笔记标签编辑模态弹窗 -->
+  <NoteTagDialog
+    v-model="tagDialogVisible"
+    :tags="currentTagInput"
+    :all-tags="tagStore.tags"
+    :loading="tagSaving"
+    @confirm="handleTagDialogConfirm"
+  />
   <!-- v2.7.1-2 PC 端笔记列表右键 & 预览页三个点统一操作菜单 -->
   <NoteContextMenu
     :visible="noteCtx.visible"
@@ -517,6 +628,7 @@ import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
 import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
+import NoteTagDialog from '@/components/NoteTagDialog.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import { useNotesView } from '@/composables/useNotesView'
 
@@ -541,15 +653,15 @@ const vScrollHint = {
 }
 
 const {
-  folderStore, customFolders,
-  currentNote, editMode, previewMode, isMobile, sidebarOpen, sidebarCollapsed,
+  folderStore, tagStore, customFolders,
+  currentNote, currentTagInput, editMode, previewMode, isMobile, sidebarOpen, sidebarCollapsed,
   imageViewerVisible, imageViewerList, imageViewerIndex, openingNote, editorRef,
   openImageViewer, onPreviewCheckboxToggle,
   noteSidebarWidth, persistNoteSidebarWidth,
-  notes, recentNotes, loading, listError, loadingMore, total, hasMore,
+  notes, displayedNotes, recentNotes, loading, listError, loadingMore, total, effectivePinnedTotal, pinnedExpanded, hasMore, togglePinnedExpanded,
   noteListRef, onListScroll,
   searchQuery, activeTag, showShortQueryHint, debouncedSearch, loadNotes,
-  encryptUnlocked, pwdDialogVisible, pwdDialogMode, pwdDialogTitle,
+  encryptUnlocked, isEncryptedLocked, pwdDialogVisible, pwdDialogMode, pwdDialogTitle,
   pwdPlaceholder, pwdInput, pwdConfirm, pwdLoading,
   saveStatus, markDirty, syncBaselineContent,
   sanitizedContent, previewSanitizedContent,
@@ -558,10 +670,11 @@ const {
   createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   showPasswordDialog,
   noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
-  isLastPinnedIndex, activeFolderBreadcrumb,
+  isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,
   folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
   historyDialogVisible, onHistoryRestored,
   shareDialogVisible,
+  tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
   handlePwdSubmit, loadAllNotes, notesRootRef
 } = useNotesView()
 </script>

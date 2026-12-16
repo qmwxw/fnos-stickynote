@@ -157,6 +157,7 @@ function statusText(s) {
 .panel-header h3 { margin: 0; }
 .panel-actions { display: flex; gap: 8px; }
 .running { margin-bottom: 14px; }
-.err { color: var(--danger, #f56c6c); }
+.err { color: #f56c6c; }
+:global(html[data-theme="dark"]) .err { color: var(--danger-text-color, #ff5c5c); }
 .muted { color: var(--text-secondary); }
 </style>

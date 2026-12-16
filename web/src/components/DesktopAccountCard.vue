@@ -406,7 +406,7 @@ const {
   font-size: 12px;
   line-height: 1.5;
 }
-.acct-url-hint.error { color: var(--el-color-danger); }
+.acct-url-hint.error { color: var(--danger-text-color, var(--el-color-danger)); }
 .acct-url-hint.warn { color: var(--el-color-warning); }
 
 .acct-alert {
@@ -517,7 +517,7 @@ const {
 }
 .acct-err {
   font-size: 13px;
-  color: var(--el-color-danger, #f56c6c);
+  color: var(--danger-text-color, var(--el-color-danger, #f56c6c));
   margin: 0 0 10px;
 }
 .acct-err--below {

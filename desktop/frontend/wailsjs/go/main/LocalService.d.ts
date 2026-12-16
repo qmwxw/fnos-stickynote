@@ -41,6 +41,8 @@ export function DeleteFolder(arg1:number):Promise<void>;
 
 export function DeleteNote(arg1:number):Promise<void>;
 
+export function DeleteTag(arg1:string):Promise<number>;
+
 export function EmptyTrash():Promise<Record<string, any>>;
 
 export function EncryptFolder(arg1:number,arg2:string,arg3:string):Promise<number>;
@@ -106,6 +108,8 @@ export function RemoteLoginTOTP(arg1:string,arg2:string,arg3:string,arg4:string)
 export function RemoveUnlockPIN(arg1:string):Promise<void>;
 
 export function RenameFolder(arg1:number,arg2:string):Promise<void>;
+
+export function RenameTag(arg1:string,arg2:string):Promise<number>;
 
 export function RepairAttachments():Promise<number>;
 

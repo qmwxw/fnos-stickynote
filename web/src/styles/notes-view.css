@@ -201,12 +201,12 @@
 }
 
 html[data-theme="dark"] .clear-tag {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  background: rgba(255, 92, 92, 0.15);
+  color: var(--danger-text-color, #ff5c5c);
 }
 
 html[data-theme="dark"] .clear-tag:hover {
-  background: rgba(239, 68, 68, 0.25);
+  background: rgba(255, 92, 92, 0.25);
 }
 
 .note-list {
@@ -294,6 +294,29 @@ html[data-theme="dark"] .clear-tag:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* v2.7.2：置顶笔记 > 5 条时的「展开/收起置顶（N）」按钮 */
+.note-pin-toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 5px 10px;
+  margin: 2px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.note-pin-toggle-btn:hover {
+  background: var(--bg-hover);
+  color: var(--primary-color);
 }
 
 /* v2.7.1-4：置顶笔记与普通笔记之间单条浅黑色分割线（粗细 2px 不变，颜色略深于普通分隔线），与选中态底纹等宽 */
@@ -730,6 +753,66 @@ html[data-theme="dark"] .note-pin-divider {
   margin: 0;
   line-height: 1.3;
   word-break: break-word;
+}
+
+/* v2.7.2 笔记标题栏下方标签行（Joplin 风格：双标签图标 + 单击以添加标签…… / 标签胶囊） */
+.note-tag-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.note-tag-bar:hover:not(.is-readonly) {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.note-tag-bar.is-readonly {
+  cursor: default;
+}
+
+.editor-tag-bar {
+  margin: -10px 32px 8px;
+  flex-shrink: 0;
+}
+
+.editor-tag-bar.has-expand-btn {
+  margin-left: 64px;
+}
+
+.note-tag-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted, #64748b);
+  flex-shrink: 0;
+}
+
+.note-tag-placeholder {
+  color: var(--text-muted, #94a3b8);
+  font-size: 13px;
+}
+
+.note-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .view-content {
@@ -1188,6 +1271,10 @@ html[data-theme="dark"] .note-pin-divider {
     padding: 10px 16px 10px;
   }
 
+  .editor-tag-bar {
+    margin: -4px 16px 6px;
+  }
+
   .title-input :deep(.el-input__wrapper) {
     font-size: 24px;
   }
@@ -1281,6 +1368,10 @@ html[data-theme="dark"] #save-status {
 
 .save-status-error {
   color: #ef4444;
+}
+
+html[data-theme="dark"] .save-status-error {
+  color: var(--danger-text-color, #ff5c5c);
 }
 
 /* v20.8 图片全屏预览 */

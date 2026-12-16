@@ -50,7 +50,7 @@
       <!-- 全部笔记 -->
       <div
         class="sb-item"
-        :class="{ active: isNotesRoute && activeFolderId === 'all' }"
+        :class="{ active: isNotesRoute && !activeTag && activeFolderId === 'all' }"
         :title="collapsed ? '全部笔记' : ''"
         @click="showAllNotes"
       >
@@ -66,7 +66,11 @@
       <!-- 文件夹（父级） -->
       <div
         class="sb-item"
-        :class="{ 'active-group': !collapsed && isNotesRoute && activeFolderId !== 'all' }"
+        :class="{
+          'active-group': !collapsed && isNotesRoute && !activeTag && activeFolderId !== 'all',
+          'drag-drop-target': noteDragState.active && noteDragState.overFolderGroup
+        }"
+        data-drop-folder-group="1"
         :title="collapsed ? '文件夹' : ''"
         @click="collapsed ? expandFromIcon() : foldersExpanded = !foldersExpanded"
       >
@@ -101,7 +105,11 @@
       >
         <div
           class="sb-folder-item sb-folder-default"
-          :class="{ active: isNotesRoute && activeFolderId === 'default' }"
+          :class="{
+            active: isNotesRoute && !activeTag && activeFolderId === 'default',
+            'drag-drop-target': noteDragState.active && noteDragState.overFolderId === 'default'
+          }"
+          data-drop-folder-id="default"
           @click="selectFolder('default')"
         >
           <span
@@ -126,9 +134,11 @@
           :key="node.id"
           :node="node"
           :active-folder-id="activeFolderId"
+          :active-tag="activeTag"
           :is-notes-route="isNotesRoute"
           :is-hinted="isFolderHinted"
           :context-target-id="folderCtx.visible ? folderCtx.folder?.id : null"
+          :drag-over-folder-id="noteDragState.active ? noteDragState.overFolderId : null"
           @select="selectFolder"
           @more="openFolderMoreMenu"
           @contextmenu="openFolderContextMenu"
@@ -150,6 +160,18 @@
           class="sb-item-text"
         >回收站</span>
       </div>
+
+      <!-- v2.7.2 标签栏目（位于回收站下方，拉高 32px 间距；图标左侧设文件夹同款折叠箭头，支持折叠与右键重命名/删除） -->
+      <SidebarTagSection
+        :collapsed="collapsed"
+        :expanded="tagsExpanded"
+        :is-notes-route="isNotesRoute"
+        :tags="sidebarTags"
+        :active-tag="activeTag"
+        @toggle-expand="tagsExpanded = !tagsExpanded"
+        @expand-from-icon="expandTagsFromIcon"
+        @select="selectTag"
+      />
     </nav>
 
     <!-- 底部：暗色切换 + 用户 -->
@@ -211,6 +233,19 @@
       @close="closeFolderContextMenu"
       @command="handleFolderCmd"
     />
+    <!-- v2.7.2 PC 端笔记长按拖拽浮标 -->
+    <Teleport to="body">
+      <div
+        v-if="noteDragState.active && noteDragState.note"
+        class="sn-note-drag-ghost"
+        :style="{ left: (noteDragState.x + 14) + 'px', top: (noteDragState.y + 14) + 'px' }"
+      >
+        <el-icon class="sn-drag-ghost-icon">
+          <Document />
+        </el-icon>
+        <span class="sn-drag-ghost-title">{{ noteDragState.note.title || '无标题' }}</span>
+      </div>
+    </Teleport>
     <!-- v2.7.1-2 左下角个人中心悬浮菜单（与文件夹右键风格一致，仅关于/退出登录间设分割线） -->
     <UserContextMenu
       :visible="userMenu.visible"
@@ -234,18 +269,21 @@
 
 <script setup>
 import { withBase } from '@/utils/appBase'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
+import { useTagStore } from '@/stores/tag'
 import { useTheme } from '@/composables/useTheme'
+import { noteDragState, registerFolderGroupExpander, unregisterFolderGroupExpander } from '@/composables/useNoteDragMove'
 import { message } from '@/utils/message'
 import DragResizer from '@/components/DragResizer.vue'
 import FolderEditDialog from '@/components/FolderEditDialog.vue'
 import FolderTreeItem from '@/components/FolderTreeItem.vue'
 import FolderContextMenu from '@/components/FolderContextMenu.vue'
+import SidebarTagSection from '@/components/SidebarTagSection.vue'
 import UserContextMenu from '@/components/UserContextMenu.vue'
 import { useConfigStore } from '@/stores/config'
 import { showAbout } from '@/composables/useAbout'
@@ -256,6 +294,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const folderStore = useFolderStore()
 const folderSecurity = useFolderSecurityStore()
+const tagStore = useTagStore()
 const { isDark, toggleTheme } = useTheme()
 const config = useConfigStore() // F-6：侧栏 LOGO 文字读取全局 siteTitle，随高级设置即时更新
 const appIconUrl = withBase('/icon-192.png') // 2.6.4：侧栏 LOGO 用应用图标
@@ -263,11 +302,13 @@ const appIconUrl = withBase('/icon-192.png') // 2.6.4：侧栏 LOGO 用应用图
 const user = computed(() => auth.user)
 const folderTree = computed(() => folderStore.folderTree)
 const activeFolderId = computed(() => folderStore.activeFolderId)
+const sidebarTags = computed(() => tagStore.tags)
+const activeTag = computed(() => tagStore.activeTag)
 const isNotesRoute = computed(() => route.path === '/')
 
 // 2.6.7 + 2.7.1：仅在「全部笔记」视图、且当前有选中笔记时，在其归属文件夹行右侧显示蓝点；
 // 若归属子文件夹处于折叠态，由 folderStore.effectiveHintFolderId 穿透到可见折叠祖先上显示。
-const showFolderDot = computed(() => isNotesRoute.value && activeFolderId.value === 'all')
+const showFolderDot = computed(() => isNotesRoute.value && !activeTag.value && activeFolderId.value === 'all')
 function isDefaultFolderHinted() {
   return showFolderDot.value && folderStore.effectiveHintFolderId === 'default'
 }
@@ -278,10 +319,12 @@ function isFolderHinted(folderId) {
 // ---- 收起/展开 + 宽度（localStorage 持久化）----
 const collapsed = ref(localStorage.getItem('app_sidebar_collapsed') === '1')
 const foldersExpanded = ref(localStorage.getItem('folders_expanded') !== '0')
+const tagsExpanded = ref(localStorage.getItem('tags_expanded') !== '0')
 const width = ref(parseInt(localStorage.getItem('app_sidebar_width'), 10) || 200)
 
 watch(collapsed, (v) => localStorage.setItem('app_sidebar_collapsed', v ? '1' : '0'))
 watch(foldersExpanded, (v) => localStorage.setItem('folders_expanded', v ? '1' : '0'))
+watch(tagsExpanded, (v) => localStorage.setItem('tags_expanded', v ? '1' : '0'))
 function persistWidth() {
   localStorage.setItem('app_sidebar_width', String(width.value))
 }
@@ -292,13 +335,20 @@ function expandFromIcon() {
   foldersExpanded.value = true
 }
 
+function expandTagsFromIcon() {
+  collapsed.value = false
+  tagsExpanded.value = true
+}
+
 // ---- 导航 ----
 function goHome() {
   // LOGO/便签 → 全部笔记（2026-09-23 用户拍板双端统一；原为默认文件夹视图/我的笔记）
+  tagStore.clearActiveTag()
   folderStore.selectFolder('all')
   router.push('/')
 }
 function showAllNotes() {
+  tagStore.clearActiveTag()
   folderStore.selectFolder('all')
   router.push('/')
 }
@@ -308,6 +358,7 @@ function selectFolder(key) {
     if (f && folderStore.isFolderLocked(f)) {
       // v2.3.0：点击锁定文件夹先验密，取消则不切换选中项
       folderSecurity.openUnlock(f, () => {
+        tagStore.clearActiveTag()
         folderStore.selectFolder(key)
         router.push('/')
         folderStore.bumpNotesRefresh()
@@ -315,7 +366,13 @@ function selectFolder(key) {
       return
     }
   }
+  tagStore.clearActiveTag()
   folderStore.selectFolder(key)
+  router.push('/')
+}
+
+function selectTag(tag) {
+  tagStore.selectTag(tag)
   router.push('/')
 }
 
@@ -445,8 +502,22 @@ async function handleUserCmd(cmd) {
   }
 }
 
+function expandFolderGroupOnDrag() {
+  foldersExpanded.value = true
+}
+
+watch(() => folderStore.notesRefreshTick, () => {
+  tagStore.loadTags()
+})
+
 onMounted(() => {
   if (!folderStore.loaded) folderStore.loadFolders()
+  if (!tagStore.loaded) tagStore.loadTags()
+  registerFolderGroupExpander(expandFolderGroupOnDrag)
+})
+
+onUnmounted(() => {
+  unregisterFolderGroupExpander(expandFolderGroupOnDrag)
 })
 </script>
 
@@ -554,6 +625,7 @@ onMounted(() => {
   font-weight: 500;
   white-space: nowrap;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 /* v21.164：悬停底纹统一走 --bg-hover（冷灰蓝），替代灰块感更重的 --bg-tertiary */
@@ -626,6 +698,7 @@ onMounted(() => {
   flex-direction: column;
   gap: 2px;
   padding: 2px 4px 6px 8px;
+  flex-shrink: 0;
 }
 
 .sb-folder-item {
@@ -638,6 +711,7 @@ onMounted(() => {
   cursor: pointer;
   color: var(--text-secondary);
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .sb-tree-spacer-default {
@@ -653,6 +727,47 @@ onMounted(() => {
   background: var(--primary-tint);
   color: var(--primary-ink);
   font-weight: 600;
+}
+
+.sb-item.drag-drop-target,
+.sb-folder-item.drag-drop-target {
+  box-shadow: inset 0 0 0 1.5px var(--primary-color);
+  background: var(--primary-tint);
+  color: var(--primary-ink);
+}
+
+:global(body.sn-note-dragging) {
+  user-select: none !important;
+  cursor: grabbing !important;
+}
+
+:global(.sn-note-drag-ghost) {
+  position: fixed;
+  z-index: 9500;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #0f172a);
+  border: 1px solid var(--primary-color, #2563eb);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:global(.sn-drag-ghost-icon) {
+  color: var(--primary-color, #2563eb);
+  flex-shrink: 0;
+}
+
+:global(.sn-drag-ghost-title) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sb-folder-icon {

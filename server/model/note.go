@@ -3,6 +3,7 @@ package model
 import (
 	"database/sql"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,8 +31,9 @@ type Note struct {
 }
 
 type NoteListResponse struct {
-	Notes []Note `json:"notes"`
-	Total int    `json:"total"`
+	Notes       []Note `json:"notes"`
+	Total       int    `json:"total"`
+	PinnedTotal int    `json:"pinned_total"`
 }
 
 // syncNoteTagsTx 将逗号分隔的 tags 字符串同步到 note_tags 关联表（P3-11）。
@@ -210,16 +212,28 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 	args = append(args, lockArgs...)
 
 	// COUNT 查询：FTS 分支用 JOIN，非 FTS 用普通条件
+	var pinnedTotal int
 	countSQL := "SELECT COUNT(*) FROM notes " + conditions
+	pinnedCountSQL := "SELECT COUNT(*) FROM notes " + conditions + " AND COALESCE(notes.is_pinned, 0) = 1"
 	if useFTS {
+		ftsCond := strings.Replace(conditions, "WHERE", "WHERE notes.", 1)
 		countSQL = "SELECT COUNT(*) FROM notes JOIN notes_fts ON notes_fts.rowid = notes.id " +
-			strings.Replace(conditions, "WHERE", "WHERE notes.", 1) +
+			ftsCond +
 			" AND notes_fts MATCH ?"
+		pinnedCountSQL = "SELECT COUNT(*) FROM notes JOIN notes_fts ON notes_fts.rowid = notes.id " +
+			ftsCond +
+			" AND COALESCE(notes.is_pinned, 0) = 1 AND notes_fts MATCH ?"
 		countArgs := append([]interface{}{}, args...)
 		countArgs = append(countArgs, ftsMatchQ)
 		err = database.DB.QueryRow(countSQL, countArgs...).Scan(&total)
+		if err == nil {
+			err = database.DB.QueryRow(pinnedCountSQL, countArgs...).Scan(&pinnedTotal)
+		}
 	} else {
 		err = database.DB.QueryRow(countSQL, args...).Scan(&total)
+		if err == nil {
+			err = database.DB.QueryRow(pinnedCountSQL, args...).Scan(&pinnedTotal)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -291,7 +305,7 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		notes = []Note{}
 	}
 
-	return &NoteListResponse{Notes: notes, Total: total}, nil
+	return &NoteListResponse{Notes: notes, Total: total, PinnedTotal: pinnedTotal}, nil
 }
 
 // resolveFolderPathID 按 "一级/二级/三级" 路径解析文件夹 ID（串行单次查询，无嵌套连接）。
@@ -385,6 +399,7 @@ func GetAllTags(userID int64, granted ...map[int64]struct{}) ([]string, error) {
 	for tag := range tagSet {
 		tags = append(tags, tag)
 	}
+	sort.Strings(tags)
 	return tags, nil
 }
 

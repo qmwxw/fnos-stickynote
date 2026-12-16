@@ -13,8 +13,10 @@ beforeEach(() => {
     SetupStatus: vi.fn().mockResolvedValue({ needs_setup: false }),
     GetPublicConfig: vi.fn().mockResolvedValue({ site_title: 'Sticky note' }),
     GetQuota: vi.fn().mockResolvedValue({ notes_count: 1, notes_limit: 1000, storage_bytes: 3, storage_limit_mb: 1024 }),
-    ListNotes: vi.fn().mockResolvedValue({ notes: [{ id: 5, version: 6 }], total: 1 }),
+    ListNotes: vi.fn().mockResolvedValue({ notes: [{ id: 5, version: 6 }], total: 1, pinned_total: 0 }),
     ListTags: vi.fn().mockResolvedValue(['A', 'B']),
+    RenameTag: vi.fn().mockResolvedValue(2),
+    DeleteTag: vi.fn().mockResolvedValue(1),
     GetNote: vi.fn().mockResolvedValue({ id: 5, title: 'x' }),
     CreateNote: vi.fn().mockResolvedValue({ id: 6, version: 1 }),
     UpdateNote: vi.fn().mockResolvedValue({ id: 5, version: 7, updated_at: '2026-10-30T10:00:00Z' }),
@@ -81,8 +83,14 @@ describe('LocalTransport 路由与形状', () => {
     expect(r.data.url).toBe('/uploads/u.png')
   })
 
-  it('GET /notes/tags 包 {tags}；GET /folders 包 {folders}；create 201', async () => {
+  it('GET /notes/tags 包 {tags}；PUT/DELETE /notes/tags 走 RenameTag/DeleteTag；GET /folders 包 {folders}；create 201', async () => {
     expect((await call({ url: '/api/notes/tags' })).data).toEqual({ tags: ['A', 'B'] })
+    const ren = await call({ method: 'put', url: '/api/notes/tags', data: JSON.stringify({ old_tag: 'A', new_tag: 'C' }) })
+    expect(F().RenameTag).toHaveBeenCalledWith('A', 'C')
+    expect(ren.data).toEqual({ message: '重命名成功', updated: 2 })
+    const del = await call({ method: 'delete', url: '/api/notes/tags', data: JSON.stringify({ tag: 'C' }) })
+    expect(F().DeleteTag).toHaveBeenCalledWith('C')
+    expect(del.data).toEqual({ message: '删除成功', updated: 1 })
     expect((await call({ url: '/api/folders' })).data).toEqual({ folders: [{ id: null, name: '我的笔记' }] })
     const c = await call({ method: 'post', url: '/api/folders', data: JSON.stringify({ name: '夹' }) })
     expect(c.status).toBe(201)

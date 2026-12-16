@@ -190,6 +190,12 @@ def main():
     check_text_hygiene(problems)
     check_desktop_build_policy(problems)
 
+    if not args.quick:
+        run_gate(problems, "hotspot lines selftest", [sys.executable, "scripts/hotspot_lines.py", "--selftest"])
+        run_gate(problems, "hotspot lines gate", [sys.executable, "scripts/hotspot_lines.py"])
+        run_gate(problems, "coverage matrix selftest", [sys.executable, "scripts/coverage_matrix.py", "--selftest"])
+        run_gate(problems, "coverage matrix gate", [sys.executable, "scripts/coverage_matrix.py", "--check", "--max-gaps", "0"])
+
     if not args.quick and not args.skip_sbom:
         run_gate(problems, "SBOM gate", [sys.executable, "scripts/sbom_gate.py", "--check", "docs/依赖清单.txt"])
         run_gate(problems, "SBOM selftest", [sys.executable, "scripts/sbom_gate.py", "--selftest", "docs/依赖清单.txt"])

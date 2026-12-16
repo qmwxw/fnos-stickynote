@@ -37,15 +37,15 @@
         :title="f.breadcrumb || f.name"
         @click="selected = String(f.id)"
       >
+        <FolderBranchIcon
+          v-if="(f.depth || 1) > 1"
+          class="fp-branch-mark"
+        />
         <el-icon class="fp-item-icon">
           <Lock v-if="f.is_encrypted" />
           <Folder v-else />
         </el-icon>
         <span class="fp-name">{{ f.name }}</span>
-        <span
-          v-if="(f.depth || 1) > 1 && f.parentPath"
-          class="fp-parent-path"
-        >{{ f.parentPath }}</span>
         <el-icon
           v-if="selected === String(f.id)"
           class="fp-check"
@@ -78,6 +78,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { Document, Folder, Check, Lock } from '@element-plus/icons-vue'
+import FolderBranchIcon from '@/components/FolderBranchIcon.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -169,15 +170,18 @@ function submit() {
   transition: all 0.2s;
 }
 
-:global(.folder-picker-dialog .fp-parent-path) {
-  font-size: 11.5px;
-  color: var(--text-muted, #9ca3af);
-  margin-left: auto;
-  margin-right: 4px;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+:global(.folder-picker-dialog .fp-branch-mark) {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted, #94a3b8);
+  flex-shrink: 0;
+  margin-right: -4px;
+  user-select: none;
+}
+
+:global(.folder-picker-dialog .fp-item.active .fp-branch-mark) {
+  color: var(--primary-color);
+  opacity: 0.78;
 }
 
 :global(.folder-picker-dialog .fp-item:hover) {

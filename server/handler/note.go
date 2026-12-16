@@ -285,6 +285,63 @@ func GetAllTags(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tags": tags})
 }
 
+type renameTagRequest struct {
+	OldTag string `json:"old_tag"`
+	NewTag string `json:"new_tag"`
+}
+
+type deleteTagRequest struct {
+	Tag string `json:"tag"`
+}
+
+// RenameTag PUT /notes/tags — 全局重命名当前会话可见笔记中的指定标签（v2.7.2）。
+func RenameTag(c *gin.Context) {
+	var req renameTagRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	userID, _ := c.Get("userID")
+	updated, err := app.NewServerNoteService(0).RenameTag(userID.(int64), req.OldTag, req.NewTag, folderGrants(c))
+	if err != nil {
+		if errors.Is(err, model.ErrInvalidTag) {
+			msg := strings.TrimPrefix(err.Error(), model.ErrInvalidTag.Error()+": ")
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "重命名标签失败"})
+		return
+	}
+	logger.AuditEvent("tag_rename", c.GetString("username"), c.ClientIP(), "success",
+		fmt.Sprintf("updated=%d", updated))
+	c.JSON(http.StatusOK, gin.H{"message": "重命名成功", "updated": updated})
+}
+
+// DeleteTag DELETE /notes/tags — 从当前会话可见笔记中删除指定标签（v2.7.2）。
+func DeleteTag(c *gin.Context) {
+	tag := c.Query("tag")
+	if strings.TrimSpace(tag) == "" {
+		var req deleteTagRequest
+		if err := c.ShouldBindJSON(&req); err == nil {
+			tag = req.Tag
+		}
+	}
+	userID, _ := c.Get("userID")
+	updated, err := app.NewServerNoteService(0).DeleteTag(userID.(int64), tag, folderGrants(c))
+	if err != nil {
+		if errors.Is(err, model.ErrInvalidTag) {
+			msg := strings.TrimPrefix(err.Error(), model.ErrInvalidTag.Error()+": ")
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除标签失败"})
+		return
+	}
+	logger.AuditEvent("tag_delete", c.GetString("username"), c.ClientIP(), "success",
+		fmt.Sprintf("updated=%d", updated))
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "updated": updated})
+}
+
 // ListTrash 回收站列表（已软删除的笔记，按删除时间倒序；v18.7 起分页）。
 func BatchDeleteNotes(c *gin.Context) {
 	userID, _ := c.Get("userID")

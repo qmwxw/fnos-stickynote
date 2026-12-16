@@ -14,6 +14,8 @@
   --success-color: #10b981;
   --warning-color: #f59e0b;
   --danger-color: #dc2626;
+  /* v2.7.2-2：暗底红字专用语义色（亮色维持 #dc2626，暗色提亮为 #ff5c5c，不破坏实心红底按钮与浅红底 plain 按钮） */
+  --danger-text-color: #dc2626;
   /* v21.207 改版：冷调石板灰 + 提高文字对比度（白底：primary 17.9 / secondary 7.6 / muted 4.8，均 ≥ AA） */
   --text-primary: #0f172a;
   --text-secondary: #475569;
@@ -116,7 +118,7 @@
    仅对显式传 customClass: 'msgbox-no-icon' 的弹框生效，其余弹框图标不受影响 */
 .msgbox-danger .el-message-box-icon--warning {
   /* v21.211：高风险确认框（danger: true）的警示图标用红色，与红色确认键一致 */
-  color: var(--el-color-danger) !important;
+  color: var(--danger-text-color, var(--el-color-danger)) !important;
 }
 .msgbox-no-icon .el-message-box__status {
   display: none !important;
@@ -312,7 +314,9 @@ html[data-theme="dark"] {
   --primary-ink: #93b4ff;
   --success-color: #34d399;
   --warning-color: #fbbf24;
-  --danger-color: #f87171;
+  --danger-color: #ff5c5c;
+  /* v2.7.2-2：暗色背景下删除文案与错误红字统一提亮为 #ff5c5c（#1e293b 底对比度 4.83:1，过 WCAG AA） */
+  --danger-text-color: #ff5c5c;
   /* v21.169 暗色层级拉远（审计⑧采纳"层级"部分）：
      原 secondary #9ca3af(5.8:1) 与 muted #8b98ad(5.0:1) 太接近、且灰/石板蓝混用，
      弱化文字与次级文字在暗底上难以分辨。改为统一石板蓝一族、三级明显拉开：
@@ -424,11 +428,28 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
 
 /* 笔记菜单危险项全局兜底（如有 el-dropdown 残留场景） */
 .el-dropdown__popper .danger-item {
-  color: var(--el-color-danger);
+  color: var(--danger-text-color, var(--el-color-danger));
 }
 
 .el-dropdown__popper .danger-item:not(.is-disabled):hover,
 .el-dropdown__popper .danger-item:not(.is-disabled):focus {
-  color: var(--el-color-danger);
+  color: var(--danger-text-color, var(--el-color-danger));
   background-color: rgba(220, 38, 38, 0.08);
+}
+
+/* v2.7.2-2：暗色模式下文本/链接型危险按钮与表单校验红字同步采用 --danger-text-color（#ff5c5c） */
+html[data-theme="dark"] .el-dropdown__popper .danger-item:not(.is-disabled):hover,
+html[data-theme="dark"] .el-dropdown__popper .danger-item:not(.is-disabled):focus {
+  background-color: rgba(255, 92, 92, 0.16);
+}
+
+html[data-theme="dark"] .el-button--danger.is-text:not(.is-disabled),
+html[data-theme="dark"] .el-button--danger.is-link:not(.is-disabled) {
+  --el-button-text-color: var(--danger-text-color);
+  --el-button-hover-link-text-color: #ff7878;
+  color: var(--danger-text-color);
+}
+
+html[data-theme="dark"] .el-form-item__error {
+  color: var(--danger-text-color);
 }

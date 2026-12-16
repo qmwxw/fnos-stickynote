@@ -12,8 +12,10 @@ import {
 } from '@/api/note'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
+import { useTagStore } from '@/stores/tag'
 import api from '@/api/request'
 import { message } from '@/utils/message'
+import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 import DOMPurify from 'dompurify'
 import { buildSkippedParts, joinSkipped, buildDesktopExportMessage, buildWebExportAllMessage } from '@/utils/exportSummary'
 import { importNoteFile } from '@/composables/useNoteImport'
@@ -552,7 +554,37 @@ function onCardContextMenu(ev, note) {
   cardMenu.value = { visible: true, mode: 'context', x: ev.clientX, y: ev.clientY, note }
 }
 
+function onCardMouseDown(ev, note) {
+  startNoteDragMouseDown(ev, note, {
+    disabled: isMobile.value || batchMode.value,
+    onDrop: handleDragMoveCard
+  })
+}
+
+async function handleDragMoveCard(note, folderId) {
+  if (!note) return
+  if (folderId !== null && folderId !== undefined) {
+    const target = folderStore.folders.find(x => x.id === folderId)
+    if (target && folderStore.isFolderLocked(target)) {
+      folderSecurity.openUnlock(target, () => {
+        handleDragMoveCard(note, folderId)
+      })
+      return
+    }
+  }
+  try {
+    await moveNoteToFolder(note.id, folderId)
+    message.success('笔记移动成功')
+    await loadNotes()
+    folderStore.loadFolders()
+    useTagStore().loadTags()
+  } catch (e) {
+    message.error(e?.response?.data?.error || '移动失败')
+  }
+}
+
 function onCardClick(note) {
+  if (isNoteDragClickSuppressed()) return
   if (suppressNextClick) {
     suppressNextClick = false
     return
@@ -719,7 +751,7 @@ async function handleListPwdSubmit() {
 
   return {
     activeTag, allMode, batchDelete, batchExport, batchExporting, batchMode, createNewNote, creating, currentPage, debouncedSearch, deleteNoteItem, exportAll, exportSingle, exportingAll, fileInput, folderSecurity, folderStore, handleFolderChange, handleImportFile, isMobile, listError, loadNotes, loading, manageFoldersVisible, newFolderDialogVisible, newFolderLoading, newFolderName, newFolderParent, openNewFolderDialog, nlFolderLabel, notes, onPageChange, onToggleAll, openNote, pageSize, removeFolderConfirm, renameFolder, sanitizeHighlight, searchQuery, selectAll, selectedIds, showShortQueryHint, sortBy, submitNewFolder, toggleBatchMode, toggleSelect, total,
-    cardMenu, onCardTouchStart, onCardTouchMove, onCardTouchEnd, onCardContextMenu, onCardClick, closeCardMenu, handleCardMenuCommand, isLastPinnedCard,
+    cardMenu, onCardMouseDown, onCardTouchStart, onCardTouchMove, onCardTouchEnd, onCardContextMenu, onCardClick, closeCardMenu, handleCardMenuCommand, isLastPinnedCard,
     listPickerVisible, listPickerTitle, listPickerLoading, listPickerNote, handleListFolderPick,
     listHistoryVisible, listHistoryNote, listShareVisible, listShareNote,
     listPwdVisible, listPwdMode, listPwdTitle, listPwdInput, listPwdConfirm, listPwdLoading, handleListPwdSubmit

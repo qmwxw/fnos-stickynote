@@ -2237,6 +2237,146 @@ def main():
                     pass
             shutil.rmtree(dd35, ignore_errors=True)
 
+        print("== 38. 2.7.0 操作日志清理与保留期配置（DELETE /api/logs + admin_log_retention_days）==")
+        # 权限守卫：未认证 401
+        s, _, _, _ = req("DELETE", "/api/logs")
+        check("38.1 未认证 DELETE /api/logs → 401", s == 401, f"status={s}")
+        # 配置校验：admin_log_retention_days 默认 180，范围 0~3650
+        s, j, _, _ = req("GET", "/api/configs", cookies=sca)
+        cfg38 = {c.get("key"): c for c in (j or {}).get("configs", [])}
+        check("38.2 admin_log_retention_days 存在且默认 180",
+              (cfg38.get("admin_log_retention_days") or {}).get("value") == "180",
+              str(cfg38.get("admin_log_retention_days")))
+        for val, ok38 in (("0", True), ("365", True), ("3650", True), ("-1", False), ("3651", False), ("abc", False)):
+            s, j, _, _ = req("PUT", "/api/configs/admin_log_retention_days", {"value": val}, cookies=sca)
+            check(f"38.3 admin_log_retention_days={val} → {'200' if ok38 else '400'}",
+                  (s == 200) == ok38, f"status={s} {j}")
+        req("PUT", "/api/configs/admin_log_retention_days", {"value": "180"}, cookies=sca)
+        # 管理员清空日志后自动留存 1 条「清除日志」审计记录
+        s, j, _, _ = req("DELETE", "/api/logs", cookies=sca)
+        check("38.4 admin DELETE /api/logs → 200", s == 200, f"status={s} {j}")
+        s, j, _, _ = req("GET", "/api/logs?page=1&page_size=20", cookies=sca)
+        logs38 = (j or {}).get("logs", []) or []
+        check("38.5 清除日志后保留 1 条「清除日志」记录",
+              s == 200 and (j or {}).get("total") == 1 and len(logs38) == 1 and logs38[0].get("action") == "清除日志",
+              f"total={(j or {}).get('total')} logs={logs38[:1]}")
+
+        print("== 39. 2.7.1 三级文件夹（parent_id）与笔记置顶（PUT /api/notes/:id/pin）==")
+        s, j, _, _ = req("POST", "/api/folders", {"name": "smoke-L1"}, cookies=sca)
+        f39_1 = ((j or {}).get("folder") or j or {}).get("id")
+        check("39.1 创建一级文件夹", s in (200, 201) and bool(f39_1), f"status={s} {j}")
+        s, j, _, _ = req("POST", "/api/folders", {"name": "smoke-L2", "parent_id": f39_1}, cookies=sca)
+        f39_2 = ((j or {}).get("folder") or j or {}).get("id")
+        check("39.2 创建二级子文件夹", s in (200, 201) and bool(f39_2), f"status={s} {j}")
+        s, j, _, _ = req("POST", "/api/folders", {"name": "smoke-L3", "parent_id": f39_2}, cookies=sca)
+        f39_3 = ((j or {}).get("folder") or j or {}).get("id")
+        check("39.3 创建三级子文件夹", s in (200, 201) and bool(f39_3), f"status={s} {j}")
+        # 第 4 级硬拒绝
+        s, j, _, _ = req("POST", "/api/folders", {"name": "smoke-L4", "parent_id": f39_3}, cookies=sca)
+        check("39.4 超过 3 级深度被拒 400", s == 400, f"status={s} {j}")
+        # 同级重名拒绝，不同父级允许重名
+        s, _, _, _ = req("POST", "/api/folders", {"name": "smoke-L2", "parent_id": f39_1}, cookies=sca)
+        check("39.5 同级重名文件夹被拒 409", s == 409, f"status={s}")
+        s, j, _, _ = req("POST", "/api/folders", {"name": "smoke-L2", "parent_id": f39_2}, cookies=sca)
+        f39_dup = ((j or {}).get("folder") or j or {}).get("id")
+        check("39.6 跨级同名子文件夹允许创建", s in (200, 201) and bool(f39_dup), f"status={s} {j}")
+        # 含子文件夹禁止删除（409 Conflict）
+        s, _, _, _ = req("DELETE", f"/api/folders/{f39_1}", cookies=sca)
+        check("39.7 含子文件夹的父夹禁止删除 409", s == 409, f"status={s}")
+        # 笔记置顶：不改 updated_at、不新增历史快照、支持未解密加密笔记置顶
+        s, j, _, _ = req("POST", "/api/notes", {"title": "置顶探针", "content": "<p>pin-body</p>", "folder_id": f39_2}, cookies=sca)
+        n39 = (j or {}).get("id")
+        s, j_before, _, _ = req("GET", f"/api/notes/{n39}", cookies=sca)
+        upd_before = (j_before or {}).get("updated_at")
+        time.sleep(1.1)
+        s, j_pin, _, _ = req("PUT", f"/api/notes/{n39}/pin", {"is_pinned": True}, cookies=sca)
+        check("39.8 PUT /api/notes/:id/pin 置顶成功", s == 200 and (j_pin or {}).get("is_pinned") is True, f"status={s} {j_pin}")
+        s, j_after, _, _ = req("GET", f"/api/notes/{n39}", cookies=sca)
+        check("39.9 置顶不修改 updated_at", (j_after or {}).get("updated_at") == upd_before,
+              f"before={upd_before} after={(j_after or {}).get('updated_at')}")
+        s, j_h39, _, _ = req("GET", f"/api/notes/{n39}/history", cookies=sca)
+        check("39.10 置顶不生成版本历史", s == 200 and (j_h39 or {}).get("total") == 0, f"status={s} {j_h39}")
+        # 加密笔记未解密状态允许置顶/取消置顶
+        req("PUT", f"/api/notes/{n39}/encrypt", {"password": "pinpw123", "confirm_password": "pinpw123"}, cookies=sca)
+        s, j_unpin, _, _ = req("PUT", f"/api/notes/{n39}/pin", {"is_pinned": False}, cookies=sca)
+        check("39.11 加密笔记未解密状态支持取消置顶", s == 200 and (j_unpin or {}).get("is_pinned") is False, f"status={s} {j_unpin}")
+        req("DELETE", f"/api/notes/{n39}", cookies=sca)
+        for fid39 in (f39_dup, f39_3, f39_2, f39_1):
+            if fid39:
+                req("DELETE", f"/api/folders/{fid39}", cookies=sca)
+
+        print("== 40. 2.7.2 标签重命名/删除（PUT/DELETE /api/notes/tags）与 pinned_total ==")
+        s, j, _, _ = req("POST", "/api/notes", {"title": "标签置顶1", "content": "<p>tag-fts-keyword-alpha</p>", "tags": "旧烟标, 保留烟标"}, cookies=sca)
+        n40_1 = (j or {}).get("id")
+        s, j, _, _ = req("POST", "/api/notes", {"title": "标签置顶2", "content": "<p>tag-fts-keyword-alpha</p>", "tags": "旧烟标"}, cookies=sca)
+        n40_2 = (j or {}).get("id")
+        req("PUT", f"/api/notes/{n40_1}/pin", {"is_pinned": True}, cookies=sca)
+        req("PUT", f"/api/notes/{n40_2}/pin", {"is_pinned": True}, cookies=sca)
+        # 非 FTS 分页 page_size=1 下 pinned_total 仍反映全量置顶数（>=2）
+        s, j, _, _ = req("GET", "/api/notes?page=1&page_size=1", cookies=sca)
+        check("40.1 ListNotes 分页返回精确 pinned_total>=2",
+              s == 200 and isinstance((j or {}).get("pinned_total"), int) and (j or {}).get("pinned_total", 0) >= 2,
+              f"status={s} total={(j or {}).get('total')} pinned_total={(j or {}).get('pinned_total')}")
+        # FTS 搜索路径同样返回精确 pinned_total==2
+        s, j, _, _ = req("GET", "/api/notes?q=tag-fts-keyword-alpha&page=1&page_size=1", cookies=sca)
+        check("40.2 ListNotes FTS 搜索返回精确 pinned_total==2",
+              s == 200 and (j or {}).get("pinned_total") == 2 and (j or {}).get("total") == 2,
+              f"status={s} total={(j or {}).get('total')} pinned_total={(j or {}).get('pinned_total')}")
+        # 标签重命名不改 updated_at
+        s, j_b40, _, _ = req("GET", f"/api/notes/{n40_1}", cookies=sca)
+        upd40 = (j_b40 or {}).get("updated_at")
+        time.sleep(1.1)
+        s, j, _, _ = req("PUT", "/api/notes/tags", {"old_tag": "旧烟标", "new_tag": "新烟标"}, cookies=sca)
+        check("40.3 PUT /api/notes/tags 重命名成功", s == 200, f"status={s} {j}")
+        s, j_a40, _, _ = req("GET", f"/api/notes/{n40_1}", cookies=sca)
+        check("40.4 标签重命名生效且不改 updated_at",
+              "新烟标" in ((j_a40 or {}).get("tags") or "") and (j_a40 or {}).get("updated_at") == upd40,
+              f"tags={(j_a40 or {}).get('tags')} upd={upd40}->{(j_a40 or {}).get('updated_at')}")
+        s, _, _, _ = req("PUT", "/api/notes/tags", {"old_tag": "新烟标", "new_tag": "非法,逗号"}, cookies=sca)
+        check("40.5 非法标签名（含逗号）被拒 400", s == 400, f"status={s}")
+        s, j, _, _ = req("DELETE", "/api/notes/tags", {"tag": "新烟标"}, cookies=sca)
+        check("40.6 DELETE /api/notes/tags 删除成功", s == 200, f"status={s} {j}")
+        s, j_tags40, _, _ = req("GET", "/api/notes/tags", cookies=sca)
+        tlist40 = (j_tags40 or {}).get("tags", []) or []
+        check("40.7 删除后新烟标消失、保留烟标仍在", "新烟标" not in tlist40 and "保留烟标" in tlist40, str(tlist40))
+        req("DELETE", f"/api/notes/{n40_1}", cookies=sca)
+        req("DELETE", f"/api/notes/{n40_2}", cookies=sca)
+
+        print("== 41. 高危/备份/批量导出端点黑盒守卫补全 ==")
+        # 41.1 POST /api/notes/batch-export（正常 ZIP + 空数组 400）
+        s, j, _, _ = req("POST", "/api/notes", {"title": "批量导出探针", "content": "<p>batch-exp</p>"}, cookies=sca)
+        n41 = (j or {}).get("id")
+        s, _, _, raw41 = req("POST", "/api/notes/batch-export", {"ids": [n41]}, cookies=sca, raw=True)
+        check("41.1 POST /api/notes/batch-export 返回 ZIP", s == 200 and (raw41 or b"")[:2] == b"PK", f"status={s} len={len(raw41 or b'')}")
+        s, _, _, _ = req("POST", "/api/notes/batch-export", {"ids": []}, cookies=sca)
+        check("41.2 batch-export 空 ids → 400", s == 400, f"status={s}")
+        req("DELETE", f"/api/notes/{n41}", cookies=sca)
+        # 41.3 备份 jobs / discover / verify / download / key import & regenerate 守卫
+        s, j, _, _ = req("GET", "/api/backup/jobs", cookies=sca)
+        check("41.3 GET /api/backup/jobs → 200 且含 jobs", s == 200 and "jobs" in (j or {}), f"status={s}")
+        s, j, _, _ = req("DELETE", "/api/backup/jobs", cookies=sca)
+        check("41.4 DELETE /api/backup/jobs → 200", s == 200 and "deleted" in (j or {}), f"status={s} {j}")
+        s, _, _, _ = req("GET", "/api/backup/jobs/999999", cookies=sca)
+        check("41.5 GET /api/backup/jobs/:id 不存在 → 404", s == 404, f"status={s}")
+        s, j, _, _ = req("POST", "/api/backup/discover", {}, cookies=sca)
+        check("41.6 POST /api/backup/discover 无目标返回 200", s == 200 and "added" in (j or {}), f"status={s} {j}")
+        s, j, _, _ = req("POST", "/api/backup/snapshots/nonexistent-bid/verify", {}, cookies=sca)
+        check("41.7 POST /api/backup/snapshots/:id/verify 不存在返回 ok=false",
+              s == 200 and (j or {}).get("ok") is False, f"status={s} {j}")
+        s, _, _, _ = req("GET", "/api/backup/download/nonexistent-bid", cookies=sca)
+        check("41.8 GET /api/backup/download/:id 不存在拒绝", s >= 400, f"status={s}")
+        s, _, _, _ = req("POST", "/api/backup/key/import", {"content": "bad", "password": "wrong-password"}, cookies=sca)
+        check("41.9 POST /api/backup/key/import 错口令 → 403", s == 403, f"status={s}")
+        s, _, _, _ = req("POST", "/api/backup/key/regenerate", {"password": "Passw0rd!2026", "confirm": False}, cookies=sca)
+        check("41.10 POST /api/backup/key/regenerate 未确认 → 400", s == 400, f"status={s}")
+        s, _, _, _ = req("POST", "/api/backup/key/regenerate", {"password": "wrong-password", "confirm": True}, cookies=sca)
+        check("41.11 POST /api/backup/key/regenerate 错口令 → 403", s == 403, f"status={s}")
+        # 41.12 管理员关闭指定用户 TOTP（不存在用户 404，未认证 401）
+        s, _, _, _ = req("POST", "/api/users/999999/disable-totp")
+        check("41.12 未认证 POST /api/users/:id/disable-totp → 401", s == 401, f"status={s}")
+        s, _, _, _ = req("POST", "/api/users/999999/disable-totp", {}, cookies=sca)
+        check("41.13 admin POST /api/users/999999/disable-totp 不存在 → 404", s == 404, f"status={s}")
+
     finally:
         for k in ("LOGIN_LOCK_SECONDS",):
             os.environ.pop(k, None)

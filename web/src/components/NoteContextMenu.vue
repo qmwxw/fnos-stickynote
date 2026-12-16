@@ -338,7 +338,7 @@ onUnmounted(() => {
 }
 
 .sn-sheet-item.danger {
-  color: var(--el-color-danger, var(--danger-color, #dc2626));
+  color: var(--danger-text-color, var(--el-color-danger, #dc2626));
 }
 
 .sn-sheet-item.danger:active:not(:disabled) {

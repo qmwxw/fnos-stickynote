@@ -37,6 +37,7 @@ var (
 	ErrQuotaExceeded   = model.ErrQuotaExceeded
 	ErrNotFound        = sql.ErrNoRows
 	ErrInvalidFolder   = model.ErrInvalidFolder
+	ErrInvalidTag      = model.ErrInvalidTag
 )
 
 // NoteService 笔记业务门面。MaxNotes 是"每用户笔记数上限"的运行参数
@@ -322,6 +323,65 @@ func (s *NoteService) SetNotePinned(id, userID int64, pinned bool) (bool, *time.
 		return false, nil, 0, err
 	}
 	return pinned, pinnedAt, ver, nil
+}
+
+// RenameTag 重命名当前会话可见笔记中的指定标签（v2.7.2）。
+// 约束：不修改 updated_at；锁定未解锁文件夹的笔记不参与变更；
+// server 模式事务内逐篇 version++ + UPDATE 事件，桌面模式入 Outbox 不 bump。
+func (s *NoteService) RenameTag(userID int64, oldTag, newTag string, granted ...map[int64]struct{}) (int, error) {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	ids, err := model.RenameTagTx(tx, userID, oldTag, newTag, granted...)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if err := s.outboxNote(tx, id, "UPDATE"); err != nil {
+			return 0, err
+		}
+		if s.serverEvents {
+			if err := s.finishWriteTx(tx, userID, id, "UPDATE", true, 0); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
+}
+
+// DeleteTag 从当前会话可见笔记中移除指定标签（v2.7.2）。
+// 约束同 RenameTag：不删除笔记、不修改 updated_at、跳过锁定未解锁文件夹。
+func (s *NoteService) DeleteTag(userID int64, tag string, granted ...map[int64]struct{}) (int, error) {
+	tx, err := database.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	ids, err := model.DeleteTagTx(tx, userID, tag, granted...)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if err := s.outboxNote(tx, id, "UPDATE"); err != nil {
+			return 0, err
+		}
+		if s.serverEvents {
+			if err := s.finishWriteTx(tx, userID, id, "UPDATE", true, 0); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
 }
 
 // CopyNoteToFolder 复制到目标文件夹（新副本带独立 sync_id）。server 模式：事务内配额+

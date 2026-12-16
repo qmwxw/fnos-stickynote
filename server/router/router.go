@@ -130,6 +130,8 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.PUT("/auth/security-question", handler.UpdateSecurityQuestion)
 		auth.GET("/notes", handler.ListNotes)
 		auth.GET("/notes/tags", handler.GetAllTags)
+		auth.PUT("/notes/tags", handler.RenameTag)
+		auth.DELETE("/notes/tags", handler.DeleteTag)
 		auth.GET("/notes/:id", handler.GetNote)
 		auth.DELETE("/notes/:id", handler.DeleteNote)
 		// 2.5.0 版本历史（非加密笔记）

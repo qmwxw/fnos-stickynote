@@ -8,9 +8,86 @@
       :tick="toolbarTick"
     />
 
-    <editor-content
+    <div
+      ref="editorScrollRef"
       class="editor-content"
-      :editor="editor"
+      @mousemove="onEditorMouseMove"
+      @mouseleave="hideTablePlus"
+      @scroll.passive="hideTablePlus"
+      @contextmenu="onEditorContextMenu"
+    >
+      <editor-content :editor="editor" />
+
+      <!-- v2.7.2 表格悬停快速增列/增行 + 按钮（Joplin 风格：贴合当前列右边框/首列下边框交界线） -->
+      <button
+        v-if="tablePlus.colVisible"
+        type="button"
+        class="table-plus-btn table-plus-col"
+        title="右侧插入列"
+        aria-label="右侧插入列"
+        :style="{ left: tablePlus.colX + 'px', top: tablePlus.colY + 'px' }"
+        @mousedown.prevent.stop
+        @click.stop="onTablePlusAddCol"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="11"
+          height="11"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        ><line
+          x1="8"
+          y1="3"
+          x2="8"
+          y2="13"
+        /><line
+          x1="3"
+          y1="8"
+          x2="13"
+          y2="8"
+        /></svg>
+      </button>
+      <button
+        v-if="tablePlus.rowVisible"
+        type="button"
+        class="table-plus-btn table-plus-row"
+        title="下方插入行"
+        aria-label="下方插入行"
+        :style="{ left: tablePlus.rowX + 'px', top: tablePlus.rowY + 'px' }"
+        @mousedown.prevent.stop
+        @click.stop="onTablePlusAddRow"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width="11"
+          height="11"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        ><line
+          x1="8"
+          y1="3"
+          x2="8"
+          y2="13"
+        /><line
+          x1="3"
+          y1="8"
+          x2="13"
+          y2="8"
+        /></svg>
+      </button>
+    </div>
+
+    <TableContextMenu
+      :visible="tableCtx.visible"
+      :x="tableCtx.x"
+      :y="tableCtx.y"
+      :context="tableCtx.context"
+      @close="closeTableContextMenu"
+      @command="handleTableCtxCommand"
     />
 
     <SlashMenu
@@ -68,7 +145,10 @@ import { TablePctResize } from './editor/tablePctResize'
 import { lowlight } from 'lowlight/lib/common.js'
 import EditorToolbar from './editor/EditorToolbar.vue'
 import SlashMenu from './editor/SlashMenu.vue'
+import TableContextMenu from './editor/TableContextMenu.vue'
 import { filterSlashItems } from './editor/slashItems'
+import { MultiSelection } from './editor/multiSelection'
+import { useTableInteractions } from './editor/useTableInteractions'
 import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
@@ -315,6 +395,8 @@ const editor = useEditor({
     }),
     // v21.220：代码块右上角复制按钮（编辑态；预览态由 NotesView 调 attachCodeCopyButtons）
     CodeBlockCopy,
+    // v2.7.2：Ctrl 多选文本与批量格式化/删除/拼接复制扩展
+    MultiSelection,
     StickyTable.configure({
       resizable: true,
       View: PctTableView,
@@ -363,8 +445,24 @@ const editor = useEditor({
     flushContent()
     cancelPendingEmit()
     closeSlash()
+    clearTableCtxHighlight()
   }
 })
+
+// ---- v2.7.2 表格悬停交界线 + 号与表内右键编辑菜单（逻辑外提至 useTableInteractions.js）----
+const editorScrollRef = ref(null)
+const {
+  tablePlus,
+  tableCtx,
+  hideTablePlus,
+  clearTableCtxHighlight,
+  closeTableContextMenu,
+  onEditorMouseMove,
+  onTablePlusAddCol,
+  onTablePlusAddRow,
+  onEditorContextMenu,
+  handleTableCtxCommand
+} = useTableInteractions(editor, editorScrollRef)
 
 // v21.85：flushContent 供父组件在保存/切换/预览等关键路径强制同步内容；
 // editor 暴露供组件测试断言（生产代码不应直接使用）
@@ -397,10 +495,55 @@ watch(() => props.modelValue, (newValue) => {
    修复 v21.121~123 拆分后父组件 scoped 样式对子组件内部元素失效导致的工具栏损毁 */
 
 .editor-content {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 24px 32px;
+}
+
+/* v2.7.2：Ctrl 多选文本持久高亮 */
+.editor-content :deep(.pm-multi-selection) {
+  background: rgba(37, 99, 235, 0.24);
+  border-radius: 2px;
+}
+
+html[data-theme='dark'] .editor-content :deep(.pm-multi-selection) {
+  background: rgba(96, 165, 250, 0.32);
+}
+
+/* v2.7.2：表内右键选中单元格高亮框（对齐 Joplin 图 3） */
+.editor-content :deep(table td.sn-table-ctx-cell),
+.editor-content :deep(table th.sn-table-ctx-cell) {
+  box-shadow: inset 0 0 0 2px var(--text-secondary, #475569);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+/* v2.7.2：表格悬停交界线快速增列/增行圆形 + 按钮 */
+.table-plus-btn {
+  position: absolute;
+  z-index: 30;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-color, #d1d5db);
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-secondary, #475569);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.12s;
+}
+
+.table-plus-btn:hover {
+  background: var(--primary-color, #2563eb);
+  border-color: var(--primary-color, #2563eb);
+  color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .editor-content :deep(.ProseMirror) {

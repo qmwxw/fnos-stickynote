@@ -95,6 +95,10 @@
                   class="nl-f-indent"
                   :style="{ paddingLeft: (((f.depth || 1) - 1) * 14) + 'px' }"
                 >
+                  <FolderBranchIcon
+                    v-if="(f.depth || 1) > 1"
+                    class="nl-branch-mark"
+                  />
                   <!-- v21.97：图标对齐 PC 端侧栏（自定义文件夹=Folder；v2.3.0 锁定=Lock） -->
                   <el-icon class="nl-f-new-icon">
                     <Lock v-if="folderStore.isFolderLocked(f)" />
@@ -171,6 +175,10 @@
               style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
               :title="f.breadcrumb || f.name"
             >
+              <FolderBranchIcon
+                v-if="(f.depth || 1) > 1"
+                class="nl-branch-mark"
+              />
               <el-icon
                 v-if="folderStore.isFolderLocked(f)"
                 style="vertical-align:-2px;margin-right:4px"
@@ -439,6 +447,7 @@
             'is-encrypted': note.is_encrypted,
             'context-active': cardMenu.visible && cardMenu.note?.id === note.id
           }"
+          @mousedown="onCardMouseDown($event, note)"
           @click="onCardClick(note)"
           @contextmenu.prevent="onCardContextMenu($event, note)"
           @touchstart.passive="onCardTouchStart($event, note)"
@@ -651,6 +660,7 @@ import SyncInitBanner from '@/components/SyncInitBanner.vue'
 import NotePager from '@/components/NotePager.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
+import FolderBranchIcon from '@/components/FolderBranchIcon.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
 import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
@@ -706,6 +716,7 @@ const {
   toggleBatchMode,
   total,
   cardMenu,
+  onCardMouseDown,
   onCardTouchStart,
   onCardTouchMove,
   onCardTouchEnd,

@@ -47,18 +47,19 @@ html[data-theme="dark"] .sn-ctx-menu {
 }
 
 .sn-ctx-item.danger {
-  color: var(--el-color-danger, var(--danger-color, #dc2626));
+  color: var(--danger-text-color, var(--el-color-danger, #dc2626));
 }
 
 .sn-ctx-item.danger:hover:not(:disabled),
 .sn-ctx-item.danger:focus-visible:not(:disabled) {
-  color: var(--el-color-danger, var(--danger-color, #dc2626));
+  color: var(--danger-text-color, var(--el-color-danger, #dc2626));
   background: rgba(220, 38, 38, 0.08);
 }
 
 html[data-theme="dark"] .sn-ctx-item.danger:hover:not(:disabled),
 html[data-theme="dark"] .sn-ctx-item.danger:focus-visible:not(:disabled) {
-  background: rgba(239, 68, 68, 0.16);
+  color: var(--danger-text-color, #ff5c5c);
+  background: rgba(255, 92, 92, 0.16);
 }
 
 .sn-ctx-divider {

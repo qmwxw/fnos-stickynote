@@ -49,6 +49,14 @@ jobs:
       - name: CI preflight (元数据/EOF/桌面轻量构建策略一致性)
         # 与 scripts/ci_preflight.py 同源；先拦低级漂移，再进入正式构建链。
         run: python3 scripts/ci_preflight.py --quick
+      - name: hotspot lines & coverage matrix gates (2026-12-16 测试体系加强)
+        # ① .vue 800 行 / 非测试 .go 700 行软上限 + 反向自测
+        # ② Method+Path 联合覆盖率矩阵 0 硬缺口 + 反向自测（防 GET 掩盖 PUT/DELETE）
+        run: |
+          python3 scripts/hotspot_lines.py --selftest
+          python3 scripts/hotspot_lines.py
+          python3 scripts/coverage_matrix.py --selftest
+          python3 scripts/coverage_matrix.py --check --max-gaps 0
       - name: version consistency check (纪律 1.1/1.4)
         # 第四轮审计 P1：VERSION 与 fnpack/manifest 曾漂移（1.0.73 vs 1.0.62）
         # 强制同步，防止再次发生
@@ -139,6 +147,10 @@ jobs:
               "app": 50.0,
               "database": 40.0,
               "crypto": 60.0,
+              "notetext": 75.0,
+              "htmltext": 75.0,
+              "router": 75.0,
+              "changelog": 25.0,
           }
           bad = []
           for pkg, floor in floors.items():
@@ -327,16 +339,26 @@ jobs:
           python3 scripts/migrate_test_v17.py server/sticky-note web/dist
           python3 scripts/edge_test.py server/sticky-note web/dist
         working-directory: .
-      - name: E2E browser test (v21.54 扩充至 14 条)
-        # Playwright 浏览器级验证：注册/登录/笔记/加密/搜索/工具栏 SVG/导入/导出/移动端/大笔记
-        # 评审 P0-1：注入测试口令，确保 §13 TOTP 用例及 §14-17 在 CI 真实执行（此前缺 env 致 §13 起被跳过）。
+      - name: cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-${{ runner.os }}-${{ hashFiles('scripts/requirements-test.txt') }}
+      - name: E2E browser test (Playwright 全链路 §1–§50)
+        # Playwright 浏览器级验证：注册/登录/笔记/加密/搜索/工具栏 SVG/导入/导出/移动端/大笔记/2.4–2.7.2 全交互
+        # 评审 P0-1：注入测试口令，确保 §13 TOTP 用例及后续章节在 CI 真实执行（此前缺 env 致 §13 起被跳过）。
         # 口令仅用于 CI 一次性临时实例的测试注册账号，非真实凭据；不加引号以规避凭据扫描的带引号字面量正则。
         env:
           REQUIRE_E2E: '1'
           NOTEPAD_TEST_PASSWORD: Ci-E2e-Test-Pass-2026
         run: |
           pip install -r scripts/requirements-test.txt
-          python3 -m playwright install chromium --with-deps
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            python3 -m playwright install chromium --with-deps
+          else
+            python3 -m playwright install-deps chromium
+          fi
           python3 scripts/e2e_test.py server/sticky-note web/dist
         working-directory: .
       - name: VITE_DESKTOP build gate (批次7：桌面前端构建进门禁，v20 §120)
@@ -384,10 +406,40 @@ jobs:
       - name: gofmt check (desktop)
         run: test -z "$(gofmt -l .)"
         working-directory: desktop
-      - name: go vet + go test (desktop 全模块：portable/synclocal DDL 同构/dpapi 真 Windows 面)
+      - name: go vet + go test + desktop coverage gate (desktop 全模块：portable/synclocal DDL 同构/dpapi 真 Windows 面)
         run: |
+          set -euo pipefail
           go vet ./...
-          go test ./... -count=1
+          go test -cover ./... -count=1 | tee /tmp/desktop_test.out
+          python - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          text = Path("/tmp/desktop_test.out").read_text(encoding="utf-8", errors="replace")
+          cov = {}
+          for m in re.finditer(r"ok\s+stickynote-desktop/([a-z0-9_/-]+)\s+[0-9.]+s\s+coverage:\s+([0-9.]+)%", text):
+              cov[m.group(1)] = float(m.group(2))
+          floors = {
+              "localauth": 40.0,
+              "localstore": 60.0,
+              "portable": 65.0,
+              "bootstrap": 60.0,
+              "synclocal": 60.0,
+              "dpapi": 75.0,
+          }
+          bad = []
+          for pkg, floor in floors.items():
+              actual = cov.get(pkg)
+              if actual is None or actual < floor:
+                  bad.append(f"{pkg}={actual}(floor {floor})")
+                  print(f"FAIL {pkg}: {actual}% < {floor:.0f}%")
+              else:
+                  print(f"PASS {pkg}: {actual:.1f}% >= {floor:.0f}%")
+          if bad:
+              print("DESKTOP COVERAGE GATE FAIL:", ", ".join(bad))
+              sys.exit(1)
+          print("DESKTOP COVERAGE GATE PASS")
+          PY
         working-directory: desktop
       - name: desktop race（全包竞态：调度/换库/会话/便携/主包，复用 runner 预装 MinGW）
         run: |

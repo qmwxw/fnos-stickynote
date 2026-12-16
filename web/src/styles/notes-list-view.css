@@ -64,6 +64,16 @@
   color: var(--primary-color);
   margin-left: auto;
 }
+.nl-branch-mark {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  color: var(--text-muted, #94a3b8);
+  flex-shrink: 0;
+  vertical-align: -2px;
+  user-select: none;
+}
 .notes-list-container /* v21.96 需求：新建文件夹菜单项图标（与 PC 端侧栏 + 图标风格一致） */
 .nl-f-new-icon {
   color: var(--primary-color);

@@ -3,10 +3,13 @@
     <div
       class="sb-folder-item"
       :class="{
-        active: isNotesRoute && activeFolderId === node.id,
-        'context-active': contextTargetId === node.id
+        active: isNotesRoute && !activeTag && activeFolderId === node.id,
+        'context-active': contextTargetId === node.id,
+        'drag-drop-target': dragOverFolderId === node.id
       }"
+      :data-drop-folder-id="String(node.id)"
       :style="{ paddingLeft: (8 + (node.depth - 1) * 12) + 'px' }"
+      @click="onRowClick"
       @contextmenu.prevent.stop="$emit('contextmenu', $event, node)"
     >
       <button
@@ -28,17 +31,13 @@
         class="sb-tree-spacer"
         aria-hidden="true"
       />
-      <el-icon
-        class="sb-folder-icon"
-        @click="$emit('select', node.id)"
-      >
+      <el-icon class="sb-folder-icon">
         <Lock v-if="isLocked" />
         <Folder v-else />
       </el-icon>
       <span
         class="sb-folder-name"
         :title="node.breadcrumb || node.name"
-        @click="$emit('select', node.id)"
       >{{ node.name }}</span>
       <button
         type="button"
@@ -64,9 +63,11 @@
         :key="child.id"
         :node="child"
         :active-folder-id="activeFolderId"
+        :active-tag="activeTag"
         :is-notes-route="isNotesRoute"
         :is-hinted="isHinted"
         :context-target-id="contextTargetId"
+        :drag-over-folder-id="dragOverFolderId"
         @select="$emit('select', $event)"
         @more="(ev, f) => $emit('more', ev, f)"
         @contextmenu="(ev, f) => $emit('contextmenu', ev, f)"
@@ -85,23 +86,35 @@ defineOptions({ name: 'FolderTreeItem' })
 const props = defineProps({
   node: { type: Object, required: true },
   activeFolderId: { type: [String, Number], default: 'all' },
+  activeTag: { type: String, default: '' },
   isNotesRoute: { type: Boolean, default: false },
   isHinted: { type: Function, default: () => false },
-  contextTargetId: { type: Number, default: null }
+  contextTargetId: { type: Number, default: null },
+  dragOverFolderId: { type: [String, Number], default: null }
 })
 
-defineEmits(['select', 'more', 'contextmenu'])
+const emit = defineEmits(['select', 'more', 'contextmenu'])
 
 const folderStore = useFolderStore()
 const hasChildren = computed(() => Array.isArray(props.node.children) && props.node.children.length > 0)
 const isLocked = computed(() => folderStore.isFolderLocked(props.node))
 const isExpanded = computed(() => folderStore.isFolderExpanded(props.node.id))
+
+// v2.7.2-2：点击含子文件夹且未锁定的文件夹整行 = 选中该文件夹 + 切换展开/折叠；
+// 左侧箭头按钮仍 @click.stop 仅做展开/折叠，不切换当前已选中的文件夹。
+function onRowClick () {
+  if (hasChildren.value && !isLocked.value) {
+    folderStore.toggleFolderExpand(props.node.id)
+  }
+  emit('select', props.node.id)
+}
 </script>
 
 <style scoped>
 .sb-tree-node {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .sb-tree-children {
@@ -109,6 +122,7 @@ const isExpanded = computed(() => folderStore.isFolderExpanded(props.node.id))
   flex-direction: column;
   gap: 2px;
   margin-top: 2px;
+  flex-shrink: 0;
 }
 
 .sb-folder-item {
@@ -122,6 +136,7 @@ const isExpanded = computed(() => folderStore.isFolderExpanded(props.node.id))
   color: var(--text-secondary);
   font-size: 13.5px;
   min-width: 0;
+  flex-shrink: 0;
   transition: background-color 0.15s, box-shadow 0.15s;
 }
 
@@ -138,6 +153,12 @@ const isExpanded = computed(() => folderStore.isFolderExpanded(props.node.id))
 .sb-folder-item.context-active {
   box-shadow: inset 0 0 0 1.5px var(--primary-color);
   background: var(--bg-hover);
+}
+
+.sb-folder-item.drag-drop-target {
+  box-shadow: inset 0 0 0 1.5px var(--primary-color);
+  background: var(--primary-tint);
+  color: var(--primary-ink);
 }
 
 .sb-tree-toggle {

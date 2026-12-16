@@ -171,7 +171,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('bold') }"
       title="粗体"
-      @click="editor.chain().focus().toggleBold().run()"
+      @mousedown.prevent
+      @click="toggleInlineMark('bold')"
     >
       <span
         class="tb-ic"
@@ -182,7 +183,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('italic') }"
       title="斜体"
-      @click="editor.chain().focus().toggleItalic().run()"
+      @mousedown.prevent
+      @click="toggleInlineMark('italic')"
     >
       <span
         class="tb-ic"
@@ -193,7 +195,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('underline') }"
       title="下划线"
-      @click="editor.chain().focus().toggleUnderline().run()"
+      @mousedown.prevent
+      @click="toggleInlineMark('underline')"
     >
       <span
         class="tb-ic"
@@ -204,7 +207,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('strike') }"
       title="删除线"
-      @click="editor.chain().focus().toggleStrike().run()"
+      @mousedown.prevent
+      @click="toggleInlineMark('strike')"
     >
       <span
         class="tb-ic"
@@ -283,7 +287,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('bulletList') }"
       title="项目符号"
-      @click="editor.chain().focus().toggleBulletList().run()"
+      @mousedown.prevent
+      @click="toggleListOrQuote('bulletList')"
     >
       <span
         class="tb-ic"
@@ -294,7 +299,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('orderedList') }"
       title="编号列表"
-      @click="editor.chain().focus().toggleOrderedList().run()"
+      @mousedown.prevent
+      @click="toggleListOrQuote('orderedList')"
     >
       <span
         class="tb-ic"
@@ -305,7 +311,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('taskList') }"
       title="插入清单"
-      @click="editor.chain().focus().toggleTaskList().run()"
+      @mousedown.prevent
+      @click="toggleListOrQuote('taskList')"
     >
       <span
         class="tb-ic"
@@ -337,7 +344,8 @@
       class="tb-btn"
       :class="{ active: editor.isActive('blockquote') }"
       title="插入引用"
-      @click="editor.chain().focus().toggleBlockquote().run()"
+      @mousedown.prevent
+      @click="toggleListOrQuote('blockquote')"
     >
       <span
         class="tb-ic"
@@ -529,6 +537,7 @@ const props = defineProps({
 
 const {
   painterActive, togglePainter, clearFormat, insertLink,
+  toggleInlineMark, toggleListOrQuote,
   colorPopoverVisible, bgPopoverVisible, colorBtnRef, bgBtnRef,
   toggleColorPopover, toggleBgPopover, textColor, bgColor,
   isParagraph, blockLabel, applyBlock,

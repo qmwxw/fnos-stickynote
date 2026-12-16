@@ -1,0 +1,416 @@
+<template>
+  <!-- v2.7.2 表格内右键中文编辑菜单（参考 Joplin 形态，复用 .sn-ctx-menu 视觉体系，不含删除表格） -->
+  <Teleport to="body">
+    <div
+      v-if="visible && context"
+      ref="menuRef"
+      class="sn-ctx-menu sn-table-ctx-menu"
+      :style="menuStyle"
+      role="menu"
+      @contextmenu.prevent
+    >
+      <button
+        type="button"
+        class="sn-ctx-item"
+        @click="choose('rowBefore')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="5"
+            y1="5"
+            x2="19"
+            y2="5"
+          /><line
+            x1="12"
+            y1="9"
+            x2="12"
+            y2="19"
+          /><polyline points="8 13 12 9 16 13" /></svg>
+        </span>
+        <span>上方插入行</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        @click="choose('rowAfter')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="5"
+            y1="19"
+            x2="19"
+            y2="19"
+          /><line
+            x1="12"
+            y1="5"
+            x2="12"
+            y2="15"
+          /><polyline points="8 11 12 15 16 11" /></svg>
+        </span>
+        <span>下方插入行</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        @click="choose('colBefore')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="5"
+            y1="5"
+            x2="5"
+            y2="19"
+          /><line
+            x1="9"
+            y1="12"
+            x2="19"
+            y2="12"
+          /><polyline points="13 8 9 12 13 16" /></svg>
+        </span>
+        <span>左侧插入列</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        @click="choose('colAfter')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="19"
+            y1="5"
+            x2="19"
+            y2="19"
+          /><line
+            x1="5"
+            y1="12"
+            x2="15"
+            y2="12"
+          /><polyline points="11 8 15 12 11 16" /></svg>
+        </span>
+        <span>右侧插入列</span>
+      </button>
+
+      <template v-if="hasMoveActions">
+        <div class="sn-ctx-divider" />
+        <button
+          v-if="context.canMoveRowUp"
+          type="button"
+          class="sn-ctx-item"
+          @click="choose('moveRowUp')"
+        >
+          <span
+            class="sn-item-icon"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ><line
+              x1="12"
+              y1="19"
+              x2="12"
+              y2="5"
+            /><polyline points="7 10 12 5 17 10" /></svg>
+          </span>
+          <span>上移行</span>
+        </button>
+        <button
+          v-if="context.canMoveRowDown"
+          type="button"
+          class="sn-ctx-item"
+          @click="choose('moveRowDown')"
+        >
+          <span
+            class="sn-item-icon"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ><line
+              x1="12"
+              y1="5"
+              x2="12"
+              y2="19"
+            /><polyline points="7 14 12 19 17 14" /></svg>
+          </span>
+          <span>下移行</span>
+        </button>
+        <button
+          v-if="context.canMoveColLeft"
+          type="button"
+          class="sn-ctx-item"
+          @click="choose('moveColLeft')"
+        >
+          <span
+            class="sn-item-icon"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ><line
+              x1="19"
+              y1="12"
+              x2="5"
+              y2="12"
+            /><polyline points="10 7 5 12 10 17" /></svg>
+          </span>
+          <span>左移列</span>
+        </button>
+        <button
+          v-if="context.canMoveColRight"
+          type="button"
+          class="sn-ctx-item"
+          @click="choose('moveColRight')"
+        >
+          <span
+            class="sn-item-icon"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            ><line
+              x1="5"
+              y1="12"
+              x2="19"
+              y2="12"
+            /><polyline points="14 7 19 12 14 17" /></svg>
+          </span>
+          <span>右移列</span>
+        </button>
+      </template>
+
+      <div class="sn-ctx-divider" />
+      <button
+        type="button"
+        class="sn-ctx-item danger"
+        @click="choose('deleteRow')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="18"
+            y1="6"
+            x2="6"
+            y2="18"
+          /><line
+            x1="6"
+            y1="6"
+            x2="18"
+            y2="18"
+          /></svg>
+        </span>
+        <span>删除行</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item danger"
+        @click="choose('deleteCol')"
+      >
+        <span
+          class="sn-item-icon"
+          aria-hidden="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          ><line
+            x1="18"
+            y1="6"
+            x2="6"
+            y2="18"
+          /><line
+            x1="6"
+            y1="6"
+            x2="18"
+            y2="18"
+          /></svg>
+        </span>
+        <span>删除列</span>
+      </button>
+    </div>
+  </Teleport>
+</template>
+
+<script setup>
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
+import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
+
+const props = defineProps({
+  visible: { type: Boolean, default: false },
+  x: { type: Number, default: 0 },
+  y: { type: Number, default: 0 },
+  context: { type: Object, default: null }
+})
+
+const emit = defineEmits(['close', 'command'])
+const menuRef = ref(null)
+const pos = ref({ left: 0, top: 0 })
+
+const hasMoveActions = computed(() => {
+  const c = props.context
+  if (!c) return false
+  return !!(c.canMoveRowUp || c.canMoveRowDown || c.canMoveColLeft || c.canMoveColRight)
+})
+
+const menuStyle = computed(() => ({
+  left: pos.value.left + 'px',
+  top: pos.value.top + 'px'
+}))
+
+function closeSelf () {
+  emit('close')
+}
+
+async function updatePosition () {
+  pos.value = { left: props.x, top: props.y }
+  await nextTick()
+  const el = menuRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  let left = props.x
+  let top = props.y
+  if (left + rect.width > vw - 8) left = Math.max(8, vw - rect.width - 8)
+  if (left < 8) left = 8
+  if (top + rect.height > vh - 8) top = Math.max(8, vh - rect.height - 8)
+  pos.value = { left, top }
+}
+
+function choose (cmd) {
+  emit('close')
+  emit('command', cmd)
+}
+
+function onGlobalDismiss (e) {
+  if (!props.visible) return
+  if (e.type === 'keydown' && e.key !== 'Escape') return
+  if (e.type === 'mousedown' && menuRef.value?.contains(e.target)) return
+  if (e.type === 'contextmenu' && menuRef.value?.contains(e.target)) return
+  emit('close')
+}
+
+function attach () {
+  window.addEventListener('mousedown', onGlobalDismiss, true)
+  window.addEventListener('contextmenu', onGlobalDismiss, true)
+  window.addEventListener('keydown', onGlobalDismiss, true)
+  window.addEventListener('resize', onGlobalDismiss)
+  window.addEventListener('scroll', onGlobalDismiss, true)
+}
+
+function detach () {
+  window.removeEventListener('mousedown', onGlobalDismiss, true)
+  window.removeEventListener('contextmenu', onGlobalDismiss, true)
+  window.removeEventListener('keydown', onGlobalDismiss, true)
+  window.removeEventListener('resize', onGlobalDismiss)
+  window.removeEventListener('scroll', onGlobalDismiss, true)
+}
+
+watch(() => [props.visible, props.x, props.y], ([vis]) => {
+  if (vis) {
+    registerActiveMenu(closeSelf)
+    attach()
+    updatePosition()
+  } else {
+    unregisterActiveMenu(closeSelf)
+    detach()
+  }
+}, { immediate: true })
+
+onUnmounted(() => {
+  unregisterActiveMenu(closeSelf)
+  detach()
+})
+</script>

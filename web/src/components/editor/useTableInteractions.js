@@ -1,0 +1,170 @@
+import { ref } from 'vue'
+import {
+  getTableCellContext,
+  moveTableRow,
+  moveTableColumn,
+  focusTableDomCell,
+  resolveHoveredCellGrid
+} from './tableOps'
+
+/**
+ * useTableInteractions — v2.7.2 表格悬停交界线 + 号与表内右键编辑菜单状态管理（抽自 TiptapEditor.vue）。
+ */
+export function useTableInteractions(editor, editorScrollRef) {
+  const tablePlus = ref({
+    colVisible: false,
+    colX: 0,
+    colY: 0,
+    rowVisible: false,
+    rowX: 0,
+    rowY: 0,
+    cellEl: null
+  })
+  const tableCtx = ref({
+    visible: false,
+    x: 0,
+    y: 0,
+    context: null,
+    cellEl: null
+  })
+
+  function hideTablePlus() {
+    tablePlus.value = {
+      colVisible: false,
+      colX: 0,
+      colY: 0,
+      rowVisible: false,
+      rowX: 0,
+      rowY: 0,
+      cellEl: null
+    }
+  }
+
+  function clearTableCtxHighlight() {
+    if (tableCtx.value.cellEl) {
+      tableCtx.value.cellEl.classList.remove('sn-table-ctx-cell')
+    }
+  }
+
+  function closeTableContextMenu() {
+    clearTableCtxHighlight()
+    tableCtx.value = { visible: false, x: 0, y: 0, context: null, cellEl: null }
+  }
+
+  function onEditorMouseMove(e) {
+    if (tableCtx.value.visible) return
+    const target = e.target
+    if (!(target instanceof Element)) return
+    if (target.closest('.table-plus-btn')) return
+    if (e.buttons === 1 && target.closest('.resize-cursor')) {
+      hideTablePlus()
+      return
+    }
+    const cell = target.closest('.ProseMirror table td, .ProseMirror table th')
+    if (!cell) {
+      if (tablePlus.value.colVisible || tablePlus.value.rowVisible) hideTablePlus()
+      return
+    }
+    const host = editorScrollRef.value
+    if (!host) return
+    const grid = resolveHoveredCellGrid(cell)
+    if (!grid) {
+      hideTablePlus()
+      return
+    }
+    const hostRect = host.getBoundingClientRect()
+    const cellRect = cell.getBoundingClientRect()
+    const headerRect = (grid.headerRow || grid.row).getBoundingClientRect()
+    const colAnchorRect = headerRect.bottom > hostRect.top + 8 ? headerRect : cellRect
+    const colX = cellRect.right - hostRect.left + host.scrollLeft
+    const colY = colAnchorRect.top + colAnchorRect.height / 2 - hostRect.top + host.scrollTop
+    const showRow = grid.colIndex === 0
+    const rowX = cellRect.left + cellRect.width / 2 - hostRect.left + host.scrollLeft
+    const rowY = cellRect.bottom - hostRect.top + host.scrollTop
+
+    tablePlus.value = {
+      colVisible: true,
+      colX,
+      colY,
+      rowVisible: showRow,
+      rowX,
+      rowY,
+      cellEl: cell
+    }
+  }
+
+  function onTablePlusAddCol() {
+    const ed = editor.value
+    const cell = tablePlus.value.cellEl
+    if (!ed || !cell) return
+    hideTablePlus()
+    if (focusTableDomCell(ed, cell)) {
+      ed.chain().focus().addColumnAfter().run()
+    }
+  }
+
+  function onTablePlusAddRow() {
+    const ed = editor.value
+    const cell = tablePlus.value.cellEl
+    if (!ed || !cell) return
+    hideTablePlus()
+    if (focusTableDomCell(ed, cell)) {
+      ed.chain().focus().addRowAfter().run()
+    }
+  }
+
+  function onEditorContextMenu(e) {
+    const ed = editor.value
+    if (!ed) return
+    const target = e.target
+    if (!(target instanceof Element)) return
+    const cell = target.closest('.ProseMirror table td, .ProseMirror table th')
+    if (!cell) return
+    e.preventDefault()
+    e.stopPropagation()
+    hideTablePlus()
+    clearTableCtxHighlight()
+    focusTableDomCell(ed, cell)
+    const ctx = getTableCellContext(ed.state)
+    if (!ctx) return
+    cell.classList.add('sn-table-ctx-cell')
+    tableCtx.value = {
+      visible: true,
+      x: e.clientX,
+      y: e.clientY,
+      context: ctx,
+      cellEl: cell
+    }
+  }
+
+  function handleTableCtxCommand(cmd) {
+    const ed = editor.value
+    if (!ed) return
+    switch (cmd) {
+      case 'rowBefore': ed.chain().focus().addRowBefore().run(); break
+      case 'rowAfter': ed.chain().focus().addRowAfter().run(); break
+      case 'colBefore': ed.chain().focus().addColumnBefore().run(); break
+      case 'colAfter': ed.chain().focus().addColumnAfter().run(); break
+      case 'moveRowUp': moveTableRow(ed, -1); break
+      case 'moveRowDown': moveTableRow(ed, 1); break
+      case 'moveColLeft': moveTableColumn(ed, -1); break
+      case 'moveColRight': moveTableColumn(ed, 1); break
+      case 'deleteRow': ed.chain().focus().deleteRow().run(); break
+      case 'deleteCol': ed.chain().focus().deleteColumn().run(); break
+      default: break
+    }
+  }
+
+  return {
+    tablePlus,
+    tableCtx,
+    hideTablePlus,
+    clearTableCtxHighlight,
+    closeTableContextMenu,
+    onEditorMouseMove,
+    onTablePlusAddCol,
+    onTablePlusAddRow,
+    onEditorContextMenu,
+    handleTableCtxCommand
+  }
+}

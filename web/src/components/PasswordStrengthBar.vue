@@ -87,6 +87,7 @@ const tip = computed(() => level.value === 1 ? '建议 8 位以上，混合大�
 }
 
 .pwd-strength-text.lv1 { color: #f56c6c; }
+:global(html[data-theme="dark"]) .pwd-strength-text.lv1 { color: var(--danger-text-color, #ff5c5c); }
 .pwd-strength-text.lv2 { color: #e6a23c; }
 .pwd-strength-text.lv3 { color: #67c23a; }
 

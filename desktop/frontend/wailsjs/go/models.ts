@@ -276,6 +276,7 @@ export namespace model {
 	export class NoteListResponse {
 	    notes: Note[];
 	    total: number;
+	    pinned_total: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new NoteListResponse(source);
@@ -285,6 +286,7 @@ export namespace model {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.notes = this.convertValues(source["notes"], Note);
 	        this.total = source["total"];
+	        this.pinned_total = source["pinned_total"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -35,6 +35,7 @@ const ERROR_RULES = [
   [/not encrypted/i, 400, 'NOT_ENCRYPTED', '内容未加密'],
   [/file type rejected/i, 400, 'FILE_TYPE_REJECTED', '不支持的文件类型'],
   [/invalid folder/i, 400, 'INVALID_FOLDER', '文件夹不存在'],
+  [/invalid tag/i, 400, 'INVALID_TAG', '标签名称无效'],
   [/两次输入的密码不一致/, 400, 'PASSWORD_MISMATCH', '两次输入的密码不一致'],
   [/密码过长/, 400, 'PASSWORD_INVALID', '密码过长'],
   // 导入（ImportNote 绑定）：Go 侧中文文案直接面向用户
@@ -100,6 +101,17 @@ const ROUTES = [
     return { data: await svc().ListNotes(num(p.page, 1), num(p.page_size, 20), p.q || '', p.tag || '', p.sort_by || 'updated_at', normFolder(p.folder_id)) }
   }],
   ['GET', /^\/notes\/tags$/, async () => ({ data: { tags: await svc().ListTags() } })],
+  ['PUT', /^\/notes\/tags$/, async (m, c) => {
+    const b = bodyOf(c)
+    const updated = await svc().RenameTag(b.old_tag || '', b.new_tag || '')
+    return { data: { message: '重命名成功', updated } }
+  }],
+  ['DELETE', /^\/notes\/tags$/, async (m, c) => {
+    const b = bodyOf(c)
+    const tag = b.tag || (c.params && c.params.tag) || ''
+    const updated = await svc().DeleteTag(tag)
+    return { data: { message: '删除成功', updated } }
+  }],
   ['GET', /^\/notes\/(\d+)$/, async m => ({ data: await svc().GetNote(idOf(m)) })],
   ['POST', /^\/notes$/, async (m, c) => {
     const b = bodyOf(c)

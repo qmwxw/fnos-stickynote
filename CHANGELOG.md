@@ -4,6 +4,17 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.2
+
+- Pinned notes collapse toggle: `ListNotes` (FTS & non-FTS paths) returns exact `pinned_total`; when more than 5 notes are pinned in the workspace sidebar, the pinned section defaults to showing the first 5 with an "展开置顶（N）/ 收起置顶（N）" toggle that resets on folder/tag/search/page change.
+- PC long-press drag-and-drop move: added `useNoteDragMove.js` (~200ms hold threshold, 500ms hover auto-expand on collapsed unlocked parents) across both the workspace list and the All Notes grid (non-batch mode) to move notes into "My Notes" or 1st/2nd/3rd-level folders.
+- Folder hierarchy SVG & sidebar ergonomics: replaced text branch glyphs with crisp inline SVG (`FolderBranchIcon.vue`), added `flex-shrink: 0` on sidebar items to prevent height compression when folders expand, and enabled clicking an unlocked parent folder row to select and toggle expand/collapse (while the left chevron remains toggle-only).
+- Editor `Ctrl` multi-selection & batch formatting: added `multiSelection.js` supporting discontinuous multi-range selection across paragraphs with persistent highlighting, batch inline marks/styles, block types/alignment/indent/lists/quotes, single-transaction `Backspace`/`Delete`, and newline-joined `Ctrl+C` copy.
+- Joplin-style table enhancements: added `tableOps.js`, `useTableInteractions.js`, and `TableContextMenu.vue` with hover `+` quick column/row insertion (row `+` anchored to the first column), localized Chinese context menu (dynamic move row/column, insert/delete row/column, no accidental Delete Table), and locked first-row header (`th`).
+- Tag system restoration & dark-mode danger legibility: added `PUT/DELETE /api/notes/tags` (preserving `updated_at`, honoring folder lock isolation, indexing encrypted note tags, and bridged through server ChangeLog + desktop Wails/Outbox), title-bar tag row with modal editor (`NoteTagDialog.vue`), collapsible sidebar tag section (`SidebarTagSection.vue`, 32px gap below Trash, count-free, right-click rename/delete), and lifted dark-mode danger/error text to `#ff5c5c` (WCAG AA 4.83:1).
+- Comprehensive test & CI hardening: upgraded `hotspot_lines.py` (`.vue` 800 / non-test `.go` 700) & `coverage_matrix.py` (Method+Path 100% coverage across 101 APIs + 13 routes, 0 gaps) into CI, expanded backend 3-suite (smoke 501 / migrate 35 / edge 36), expanded Playwright E2E to §1–§50 (171/171), added desktop 6-package coverage floors & Playwright browser caching, and hardened `verify-fpk.sh` (`cmd/wizard/config` LF).
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.1
 
 - Multi-level folders (up to depth 3): supports nested 1st/2nd/3rd-level folders with per-level ordering, duplicate name checks, increased per-user quota (100), independent parent/child folder access locks (unlocking an encrypted parent auto-expands children), wider resizable sidebar, breadcrumb path hints, collapsed-ancestor active-note indicator dot, and indented mobile folder picker.

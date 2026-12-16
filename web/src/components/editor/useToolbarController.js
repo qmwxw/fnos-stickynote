@@ -8,6 +8,18 @@ import api from '@/api/request'
 import { IC } from './icons'
 import { FONTS, IMAGE_MAX_EDGE, IMAGE_SKIP_TYPES } from './constants'
 import { isMarkdownPaste } from './pasteMarkdown'
+import {
+  hasMultiSelection,
+  applyMultiToggleMark,
+  applyMultiTextStyleAttr,
+  applyMultiHighlight,
+  applyMultiLink,
+  applyMultiClearFormat,
+  applyMultiBlockType,
+  applyMultiTextAlign,
+  applyMultiIndent,
+  applyMultiListOrQuote
+} from './multiSelection'
 
 // props 为父组件传入的响应式 props 对象（editor 实例 + tick 信号），原样沿用。
 export function useToolbarController (props) {
@@ -75,6 +87,10 @@ function insertLink() {
   const prev = ed.getAttributes('link')
   const url = window.prompt('输入链接地址', prev?.href || 'https://')
   if (url === null) return
+  if (hasMultiSelection(ed.state)) {
+    applyMultiLink(ed, url)
+    return
+  }
   if (url === '') {
     ed.chain().focus().unsetLink().run()
     return
@@ -260,13 +276,39 @@ const alignIcon = computed(() => {
 })
 
 // ---- 工具栏命令 ----
+function toggleInlineMark(markName) {
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiToggleMark(ed, markName)) return
+  const chain = ed.chain().focus()
+  if (markName === 'bold') chain.toggleBold().run()
+  else if (markName === 'italic') chain.toggleItalic().run()
+  else if (markName === 'underline') chain.toggleUnderline().run()
+  else if (markName === 'strike') chain.toggleStrike().run()
+}
+
+function toggleListOrQuote(kind) {
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiListOrQuote(ed, kind)) return
+  const chain = ed.chain().focus()
+  if (kind === 'bulletList') chain.toggleBulletList().run()
+  else if (kind === 'orderedList') chain.toggleOrderedList().run()
+  else if (kind === 'taskList') chain.toggleTaskList().run()
+  else if (kind === 'blockquote') chain.toggleBlockquote().run()
+}
+
 function clearFormat() {
-  props.editor?.chain().focus().unsetAllMarks().clearNodes().run()
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiClearFormat(ed)) return
+  ed.chain().focus().unsetAllMarks().clearNodes().run()
 }
 
 function applyBlock(cmd) {
   const ed = props.editor
   if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiBlockType(ed, cmd)) return
   if (cmd === 'paragraph') {
     ed.chain().focus().setParagraph().run()
   } else {
@@ -277,6 +319,7 @@ function applyBlock(cmd) {
 function applyFont(cmd) {
   const ed = props.editor
   if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiTextStyleAttr(ed, 'fontFamily', cmd || null)) return
   if (cmd) ed.chain().focus().setFontFamily(cmd).run()
   else ed.chain().focus().unsetFontFamily().run()
 }
@@ -284,17 +327,22 @@ function applyFont(cmd) {
 function applySize(cmd) {
   const ed = props.editor
   if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiTextStyleAttr(ed, 'fontSize', cmd || null)) return
   if (cmd) ed.chain().focus().setFontSize(cmd).run()
   else ed.chain().focus().unsetFontSize().run()
 }
 
 function applyAlign(align) {
-  props.editor?.chain().focus().setTextAlign(align).run()
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiTextAlign(ed, align)) return
+  ed.chain().focus().setTextAlign(align).run()
 }
 
 function indent() {
   const ed = props.editor
   if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiIndent(ed, 1)) return
   if (ed.can().sinkListItem('listItem')) {
     ed.chain().focus().sinkListItem('listItem').run()
   } else if (ed.can().sinkListItem('taskItem')) {
@@ -307,6 +355,7 @@ function indent() {
 function outdent() {
   const ed = props.editor
   if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiIndent(ed, -1)) return
   if (ed.can().liftListItem('listItem')) {
     ed.chain().focus().liftListItem('listItem').run()
   } else if (ed.can().liftListItem('taskItem')) {
@@ -333,13 +382,17 @@ function tableOp(cmd) {
 }
 
 function setColor(color) {
-  if (!props.editor) return
-  props.editor.chain().focus().setColor(color).run()
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiTextStyleAttr(ed, 'color', color || null)) return
+  ed.chain().focus().setColor(color).run()
 }
 
 function setBgColor(color) {
-  if (!props.editor) return
-  props.editor.chain().focus().setHighlight({ color }).run()
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiHighlight(ed, color || null)) return
+  ed.chain().focus().setHighlight({ color }).run()
 }
 
 // v20.1: 插入 3 行 3 列表格
@@ -449,6 +502,7 @@ async function uploadImage(file) {
 
   return {
     painterActive, togglePainter, clearFormat, insertLink,
+    toggleInlineMark, toggleListOrQuote,
     colorPopoverVisible, bgPopoverVisible, colorBtnRef, bgBtnRef,
     toggleColorPopover, toggleBgPopover, closeColorPopovers, textColor, bgColor,
     isParagraph, blockLabel, applyBlock,

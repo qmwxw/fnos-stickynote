@@ -23,6 +23,7 @@ export function useNotes(currentNote, currentTagInput) {
   // 滚动续载状态（视图据 loadingMore/hasMore 渲染尾部「加载中/已全部加载」）。
   const loadingMore = ref(false)
   const total = ref(0)
+  const pinnedTotal = ref(0)
   const hasMore = computed(() => notes.value.length < total.value)
 
   // 请求序号：每次请求递增；响应落地前比对，非最新请求（切搜索/文件夹/排序后
@@ -50,11 +51,17 @@ export function useNotes(currentNote, currentTagInput) {
       total.value = Number(data.total) || 0
       if (isFirst) {
         notes.value = batch
+        pinnedTotal.value = typeof data.pinned_total === 'number'
+          ? data.pinned_total
+          : batch.filter(n => n?.is_pinned).length
         // 最近笔记只随重置加载刷新（前 5 条必在第一页，续载不影响）
         recentNotes.value = [...notes.value]
           .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
           .slice(0, 5)
       } else {
+        if (typeof data.pinned_total === 'number') {
+          pinnedTotal.value = data.pinned_total
+        }
         // id 去重：会话内编辑会让服务端重排（savedNote 置顶），续载页理论上
         // 可能撞到已加载条目——跳过即可，最多本页少 N 条、下页自动补齐。
         const seen = new Set(notes.value.map(n => n.id))
@@ -204,7 +211,7 @@ export function useNotes(currentNote, currentTagInput) {
 
   return {
     notes, recentNotes, loading, listError,
-    loadingMore, total, hasMore, loadMoreNotes,
+    loadingMore, total, pinnedTotal, hasMore, loadMoreNotes,
     loadNotes, loadTags, createNewNote, selectNote, openNoteFromQuery,
     removeNote, applySavedToLists, syncNoteInList
   }

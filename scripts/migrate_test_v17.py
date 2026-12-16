@@ -151,11 +151,20 @@ try:
     db = sqlite3.connect(db_path)
     cols = [r[1] for r in db.execute("PRAGMA table_info(notes)")]
     check("迁移后 notes 有 content_text 列", "content_text" in cols)
+    check("迁移后 notes 有 is_pinned 列（2.7.1）", "is_pinned" in cols, str(cols))
     tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     check("迁移后 notes_fts 已建", "notes_fts" in tables)
     check("迁移后 uploads 表已建（v18.5）", "uploads" in tables, str(tables))
+    check("迁移后 note_folders / note_history / note_shares 表已建（2.3–2.6）",
+          all(t in tables for t in ("note_folders", "note_history", "note_shares")), str(tables))
+    fcols = [r[1] for r in db.execute("PRAGMA table_info(note_folders)")]
+    check("迁移后 note_folders 含加密三列与 parent_id（2.3/2.7.1）",
+          all(c in fcols for c in ("is_encrypted", "encrypt_password_hash", "encrypted_at", "parent_id")), str(fcols))
     trigs = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")]
     check("迁移后三个触发器已建", sorted(trigs) == ["notes_fts_ad", "notes_fts_ai", "notes_fts_au"], str(trigs))
+    au_sql = (db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='notes_fts_au'").fetchone() or [""])[0] or ""
+    check("迁移后 notes_fts_au 已收窄为 OF title, content_text（2.6.8）",
+          "OF title, content_text" in au_sql, au_sql[:120])
     rows = db.execute("SELECT id, title, content_text FROM notes ORDER BY id").fetchall()
     t1 = dict((r[0], r) for r in rows)
     ct1, ct2 = t1[1][2], t1[2][2]
@@ -173,6 +182,10 @@ try:
           all(k in cfg_keys for k in ("max_storage_mb_per_user", "max_note_content_kb")), str(cfg_keys))
     check("历史版本配置键已补入",
           all(k in cfg_keys for k in ("history_max_per_note", "history_retention_days", "history_max_total_mb")), str(cfg_keys))
+    check("2.7.0 配置键已补入（admin_log_retention_days）",
+          "admin_log_retention_days" in cfg_keys, str(cfg_keys))
+    ret_row = db.execute("SELECT value FROM configs WHERE key='admin_log_retention_days'").fetchone()
+    check("admin_log_retention_days 默认 180", ret_row is not None and ret_row[0] == "180", str(ret_row))
     check("旧版本旗标键已改名", "orphan_snapshots_purged_v170" not in cfg_keys, str(cfg_keys))
     bad_desc = []
     for k, d in db.execute("SELECT key, description FROM configs"):
@@ -204,6 +217,23 @@ try:
     check("老库上新建笔记", s in (200, 201), f"status={s}")
     s, j, _, _ = req("GET", "/api/notes?q=" + quote("鲲鹏处理器"), cookies=sc)
     check("新笔记即刻可被 FTS5 命中", (j or {}).get("total") == 1)
+    # 迁移后 2.7.x 能力实操回归：三级文件夹 + 置顶 + 标签重命名
+    s, jf1, _, _ = req("POST", "/api/folders", {"name": "迁移L1"}, cookies=sc)
+    mf1 = ((jf1 or {}).get("folder") or jf1 or {}).get("id")
+    s, jf2, _, _ = req("POST", "/api/folders", {"name": "迁移L2", "parent_id": mf1}, cookies=sc)
+    mf2 = ((jf2 or {}).get("folder") or jf2 or {}).get("id")
+    s, jf3, _, _ = req("POST", "/api/folders", {"name": "迁移L3", "parent_id": mf2}, cookies=sc)
+    mf3 = ((jf3 or {}).get("folder") or jf3 or {}).get("id")
+    check("迁移后老库支持新建三级文件夹", bool(mf1 and mf2 and mf3), f"{mf1}/{mf2}/{mf3}")
+    s, jpin, _, _ = req("PUT", "/api/notes/1/pin", {"is_pinned": True}, cookies=sc)
+    s2, jlst, _, _ = req("GET", "/api/notes?page=1&page_size=10", cookies=sc)
+    check("迁移后老笔记支持置顶且 pinned_total==1",
+          s == 200 and (jpin or {}).get("is_pinned") is True and s2 == 200 and (jlst or {}).get("pinned_total") == 1,
+          f"pin={jpin} pinned_total={(jlst or {}).get('pinned_total')}")
+    s, jtag, _, _ = req("PUT", "/api/notes/tags", {"old_tag": "历史", "new_tag": "宋史"}, cookies=sc)
+    check("迁移后老库支持标签重命名", s == 200, f"status={s} {jtag}")
+    s, jsh, _, _ = req("POST", "/api/notes/1/share", {"expires_in_days": 1}, cookies=sc)
+    check("迁移后老库分享链接默认可用（2.6.0）", s == 201 and bool((jsh or {}).get("token")), f"status={s} {jsh}")
     # 重启一次，确认幂等（不重复建表/不报错）
     stop(srv)
     srv = start(dir_b)
