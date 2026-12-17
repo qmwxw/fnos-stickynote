@@ -118,6 +118,8 @@ export function useTableInteractions(editor, editorScrollRef) {
     if (!ed) return
     const target = e.target
     if (!(target instanceof Element)) return
+    // 右键直接命中表格单元格内的图片时，不截断、交给浏览器原生图片右键菜单（复制图片/另存为）
+    if ((target.tagName || '').toUpperCase() === 'IMG') return
     const cell = target.closest('.ProseMirror table td, .ProseMirror table th')
     if (!cell) return
     e.preventDefault()

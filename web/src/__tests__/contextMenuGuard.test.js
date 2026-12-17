@@ -69,6 +69,76 @@ describe('v2.7.3-3 全局右键菜单守卫（contextMenuGuard）', () => {
     expect(dispatchContextMenu(td).defaultPrevented).toBe(true)
   })
 
+  it('笔记常规预览/编辑内预览/编辑态(含表格内)/大图预览/分享页/历史预览中的图片均放行原生右键', () => {
+    uninstall = installContextMenuGuard(document, window)
+
+    const cases = [
+      { wrapClass: 'view-content' },
+      { wrapClass: 'note-preview-content' },
+      { wrapClass: 'ProseMirror' },
+      { wrapClass: 'share-content' },
+      { wrapClass: 'history-preview-content' }
+    ]
+    for (const { wrapClass } of cases) {
+      const wrap = document.createElement('div')
+      wrap.className = wrapClass
+      const img = document.createElement('img')
+      img.src = '/uploads/demo.png'
+      wrap.appendChild(img)
+      document.body.appendChild(wrap)
+      expect(dispatchContextMenu(img).defaultPrevented).toBe(false)
+      expect(dispatchContextMenu(wrap).defaultPrevented).toBe(wrapClass !== 'ProseMirror')
+    }
+
+    // 编辑态表格内插图：允许原生图片右键，同单元格空白文字仍被拦截交由表格自绘菜单
+    const editor = document.createElement('div')
+    editor.className = 'ProseMirror'
+    editor.setAttribute('contenteditable', 'true')
+    const table = document.createElement('table')
+    const tr = document.createElement('tr')
+    const td = document.createElement('td')
+    const tdImg = document.createElement('img')
+    tdImg.src = '/uploads/in-table.png'
+    td.appendChild(tdImg)
+    tr.appendChild(td)
+    table.appendChild(tr)
+    editor.appendChild(table)
+    document.body.appendChild(editor)
+    expect(dispatchContextMenu(tdImg).defaultPrevented).toBe(false)
+    expect(dispatchContextMenu(td).defaultPrevented).toBe(true)
+
+    // 全屏图片查看器（NoteImagePreview）：主图 .iv-img 放行，遮罩/工具栏按钮/缩略图仍拦截
+    const viewer = document.createElement('div')
+    viewer.className = 'image-viewer'
+    const stage = document.createElement('div')
+    stage.className = 'iv-stage'
+    const ivImg = document.createElement('img')
+    ivImg.className = 'iv-img'
+    ivImg.src = '/uploads/full.png'
+    const ivBtn = document.createElement('button')
+    ivBtn.className = 'iv-btn'
+    const ivThumb = document.createElement('img')
+    ivThumb.className = 'iv-thumb'
+    ivThumb.src = '/uploads/thumb.png'
+    stage.appendChild(ivImg)
+    viewer.append(stage, ivBtn, ivThumb)
+    document.body.appendChild(viewer)
+    expect(dispatchContextMenu(ivImg).defaultPrevented).toBe(false)
+    expect(dispatchContextMenu(stage).defaultPrevented).toBe(true)
+    expect(dispatchContextMenu(ivBtn).defaultPrevented).toBe(true)
+    expect(dispatchContextMenu(ivThumb).defaultPrevented).toBe(true)
+
+    // 应用 Logo 等非正文装饰图片仍拦截浏览器右键
+    const sidebar = document.createElement('aside')
+    sidebar.className = 'app-sidebar'
+    const logoImg = document.createElement('img')
+    logoImg.className = 'sb-logo-icon-img'
+    logoImg.src = '/favicon.png'
+    sidebar.appendChild(logoImg)
+    document.body.appendChild(sidebar)
+    expect(dispatchContextMenu(logoImg).defaultPrevented).toBe(true)
+  })
+
   it('阅读态划词选中文本时仅在选区命中目标上放行原生右键，点空白区仍拦截', () => {
     uninstall = installContextMenuGuard(document, window)
     const article = document.createElement('p')
