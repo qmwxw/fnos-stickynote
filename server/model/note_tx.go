@@ -63,6 +63,9 @@ func CreateNoteInFolderTx(tx *sql.Tx, userID int64, title, content, tags string,
 	if err := syncNoteTagsTx(tx, id, tags); err != nil {
 		return 0, fmt.Errorf("sync note tags: %w", err)
 	}
+	if err := EnsureUserTagsForNoteTx(tx, userID, tags); err != nil {
+		return 0, fmt.Errorf("ensure user tags: %w", err)
+	}
 	if err := database.SyncNoteUploadsTx(tx, id, userID, content); err != nil {
 		return 0, fmt.Errorf("sync note uploads: %w", err)
 	}
@@ -88,6 +91,9 @@ func UpdateNoteLocalTx(tx *sql.Tx, id, userID int64, title, content, tags string
 	if err := syncNoteTagsTx(tx, id, tags); err != nil {
 		return err
 	}
+	if err := EnsureUserTagsForNoteTx(tx, userID, tags); err != nil {
+		return err
+	}
 	return database.SyncNoteUploadsTx(tx, id, userID, content)
 }
 
@@ -110,6 +116,9 @@ func UpdateNoteTx(tx *sql.Tx, id, userID int64, title, content, tags string, ver
 		return 0, sql.ErrNoRows
 	}
 	if err := syncNoteTagsTx(tx, id, tags); err != nil {
+		return 0, err
+	}
+	if err := EnsureUserTagsForNoteTx(tx, userID, tags); err != nil {
 		return 0, err
 	}
 	if err := database.SyncNoteUploadsTx(tx, id, userID, content); err != nil {
@@ -492,6 +501,9 @@ func UpdateEncryptedNoteTx(tx *sql.Tx, id, userID int64, title, tags, passwordHa
 		return 0, sql.ErrNoRows
 	}
 	if err := syncNoteTagsTx(tx, id, tags); err != nil {
+		return 0, err
+	}
+	if err := EnsureUserTagsForNoteTx(tx, userID, tags); err != nil {
 		return 0, err
 	}
 	// 加密笔记以明文 HTML 提取附件建立关系（明文不落库，v21.52 纪律）。

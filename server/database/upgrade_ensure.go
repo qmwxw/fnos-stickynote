@@ -138,6 +138,84 @@ func ensureLoginFailsTable() error {
 	return nil
 }
 
+// ensureUserTagsTable 用户标签目录与排序表（v2.7.3）：
+// 支持独立新建空标签（is_explicit=1）与自定义排序（sort_order），
+// 同时保留锁定文件夹隐私边界（仅存在于锁定未解锁文件夹的隐式标签 is_explicit=0 不泄漏）。
+func ensureUserTagsTable() error {
+	has, err := tableExists("user_tags")
+	if err != nil {
+		return err
+	}
+	if has {
+		if _, err := DB.Exec(`CREATE INDEX IF NOT EXISTS idx_user_tags_user_sort ON user_tags(user_id, sort_order, id)`); err != nil {
+			logger.Error("user_tags index creation failed: %v", err)
+		}
+		return nil
+	}
+	if _, err := DB.Exec(`CREATE TABLE user_tags (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		sort_order INTEGER NOT NULL DEFAULT 0,
+		is_explicit INTEGER NOT NULL DEFAULT 0,
+		created_at TIMESTAMP DEFAULT (datetime('now','localtime')),
+		UNIQUE(user_id, name)
+	)`); err != nil {
+		return fmt.Errorf("failed to create user_tags: %w", err)
+	}
+	if _, err := DB.Exec(`CREATE INDEX IF NOT EXISTS idx_user_tags_user_sort ON user_tags(user_id, sort_order, id)`); err != nil {
+		logger.Error("user_tags index creation failed: %v", err)
+	}
+
+	// 回填存量活跃笔记标签（按 user_id, tag 字典序，保持升级前展示顺序平滑过渡）。
+	// 严格遵循连接池防死锁纪律：先读完并关闭 rows，再执行 INSERT。
+	hasNoteTags, _ := tableExists("note_tags")
+	hasNotes, _ := tableExists("notes")
+	if hasNoteTags && hasNotes {
+		rows, err := DB.Query(`SELECT DISTINCT n.user_id, nt.tag
+			FROM note_tags nt
+			JOIN notes n ON n.id = nt.note_id
+			WHERE n.deleted_at IS NULL AND TRIM(nt.tag) != ''
+			ORDER BY n.user_id ASC, nt.tag ASC`)
+		if err != nil {
+			return fmt.Errorf("backfill user_tags query: %w", err)
+		}
+		type tagSeed struct {
+			userID int64
+			name   string
+		}
+		var seeds []tagSeed
+		for rows.Next() {
+			var s tagSeed
+			if serr := rows.Scan(&s.userID, &s.name); serr != nil {
+				rows.Close()
+				return fmt.Errorf("backfill user_tags scan: %w", serr)
+			}
+			s.name = strings.TrimSpace(s.name)
+			if s.name != "" {
+				seeds = append(seeds, s)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("backfill user_tags rows: %w", err)
+		}
+		orderByUser := make(map[int64]int)
+		for _, s := range seeds {
+			ord := orderByUser[s.userID]
+			if _, ierr := DB.Exec(
+				`INSERT OR IGNORE INTO user_tags (user_id, name, sort_order, is_explicit) VALUES (?, ?, ?, 0)`,
+				s.userID, s.name, ord,
+			); ierr != nil {
+				return fmt.Errorf("backfill user_tags insert: %w", ierr)
+			}
+			orderByUser[s.userID] = ord + 1
+		}
+	}
+	logger.Info("Schema: user_tags table created")
+	return nil
+}
+
 func tableExists(table string) (bool, error) {
 	var count int
 	err := DB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&count)
@@ -168,6 +246,8 @@ func columnExists(table, column string) (bool, error) {
 		"note_history": true,
 		// 2.6.0 分享链接表（与 ensureSchema/老库补丁 DDL 同步登记）
 		"note_shares": true,
+		// 2.7.3 用户标签目录与排序表（与 ensureUserTagsTable DDL 同步登记）
+		"user_tags": true,
 	}
 	if !allowedTables[table] {
 		return false, fmt.Errorf("invalid table for PRAGMA: %q", table)

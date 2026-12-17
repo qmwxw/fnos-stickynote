@@ -5,6 +5,8 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { message } from '@/utils/message'
 import api from '@/api/request'
+import { IS_DESKTOP } from '@/api/local/transport'
+import { pickAndUploadImage } from '@/api/local/desktopNativeFile'
 import { IC } from './icons'
 import { FONTS, IMAGE_MAX_EDGE, IMAGE_SKIP_TYPES } from './constants'
 import { isMarkdownPaste } from './pasteMarkdown'
@@ -403,7 +405,20 @@ function insertTable() {
 // ---- 图片上传（B4-4c 阶段B-3 内聚；行为与父端逐字一致）----
 const imageInput = ref(null)
 
-function triggerImageUpload() {
+async function triggerImageUpload() {
+  if (IS_DESKTOP) {
+    const ed = props.editor
+    if (!ed) return
+    try {
+      const res = await pickAndUploadImage()
+      if (!res || res.cancelled || !res.url) return
+      ed.chain().focus().insertContent(`<img src="${res.url}" alt="图片" />`).run()
+    } catch (error) {
+      message.errorOnce(error?.response?.data?.error || error?.message || '图片上传失败，请重试')
+      console.error('Native image upload error:', error)
+    }
+    return
+  }
   imageInput.value?.click()
 }
 

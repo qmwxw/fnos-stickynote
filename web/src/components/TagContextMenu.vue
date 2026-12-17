@@ -17,7 +17,6 @@
         <span class="sn-item-icon"><el-icon><EditPen /></el-icon></span>
         <span>重命名</span>
       </button>
-      <div class="sn-ctx-divider" />
       <button
         type="button"
         class="sn-ctx-item danger"
@@ -26,20 +25,59 @@
         <span class="sn-item-icon"><el-icon><Delete /></el-icon></span>
         <span>删除</span>
       </button>
+      <div class="sn-ctx-divider" />
+      <button
+        type="button"
+        class="sn-ctx-item"
+        :disabled="index <= 0"
+        @click="choose('up')"
+      >
+        <span class="sn-item-icon"><el-icon><Top /></el-icon></span>
+        <span>向上移动</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        :disabled="index < 0 || index >= total - 1"
+        @click="choose('down')"
+      >
+        <span class="sn-item-icon"><el-icon><Bottom /></el-icon></span>
+        <span>向下移动</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        :disabled="index <= 0"
+        @click="choose('top')"
+      >
+        <span class="sn-item-icon"><el-icon><Upload /></el-icon></span>
+        <span>移动至顶部</span>
+      </button>
+      <button
+        type="button"
+        class="sn-ctx-item"
+        :disabled="index < 0 || index >= total - 1"
+        @click="choose('bottom')"
+      >
+        <span class="sn-item-icon"><el-icon><Download /></el-icon></span>
+        <span>移动至底部</span>
+      </button>
     </div>
   </Teleport>
 </template>
 
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
-import { EditPen, Delete } from '@element-plus/icons-vue'
+import { EditPen, Delete, Top, Bottom, Upload, Download } from '@element-plus/icons-vue'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   x: { type: Number, default: 0 },
   y: { type: Number, default: 0 },
-  tag: { type: String, default: '' }
+  tag: { type: String, default: '' },
+  index: { type: Number, default: -1 },
+  total: { type: Number, default: 0 }
 })
 
 const emit = defineEmits(['close', 'command'])

@@ -47,19 +47,37 @@ func (l *LocalService) ListTags() ([]string, error) {
 	return dbReadGuard(func() ([]string, error) { return model.GetAllTags(l.userID, l.folderGrantSet()) })
 }
 
-// RenameTag v2.7.2 标签重命名（与 PUT /api/notes/tags 同构）。
+// CreateTag v2.7.3 新建独立标签（与 POST /api/notes/tags 同构）。
+func (l *LocalService) CreateTag(name string) (string, error) {
+	created, err := l.notes.CreateTag(l.userID, name, l.folderGrantSet())
+	if err == nil {
+		wakeScheduler()
+	}
+	return created, err
+}
+
+// MoveTag v2.7.3 调整标签顺序（与 PUT /api/notes/tags/move 同构）。
+func (l *LocalService) MoveTag(tag, position string) ([]string, error) {
+	tags, err := l.notes.MoveTag(l.userID, tag, position, l.folderGrantSet())
+	if err == nil {
+		wakeScheduler()
+	}
+	return tags, err
+}
+
+// RenameTag v2.7.2 标签重命名（与 PUT /api/notes/tags 同构；v2.7.3 支持空显式标签重命名并同步目录）。
 func (l *LocalService) RenameTag(oldTag, newTag string) (int, error) {
 	updated, err := l.notes.RenameTag(l.userID, oldTag, newTag, l.folderGrantSet())
-	if err == nil && updated > 0 {
+	if err == nil {
 		wakeScheduler()
 	}
 	return updated, err
 }
 
-// DeleteTag v2.7.2 标签删除（与 DELETE /api/notes/tags 同构）。
+// DeleteTag v2.7.2 标签删除（与 DELETE /api/notes/tags 同构；v2.7.3 支持空显式标签删除并同步目录）。
 func (l *LocalService) DeleteTag(tag string) (int, error) {
 	updated, err := l.notes.DeleteTag(l.userID, tag, l.folderGrantSet())
-	if err == nil && updated > 0 {
+	if err == nil {
 		wakeScheduler()
 	}
 	return updated, err

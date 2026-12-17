@@ -13,12 +13,12 @@ import { useNotes } from '@/composables/useNotes'
 import { useNoteSearch } from '@/composables/useNoteSearch'
 import { useNoteEncrypt } from '@/composables/useNoteEncrypt'
 import { useAutoSave } from '@/composables/useAutoSave'
-import { useNoteImport } from '@/composables/useNoteImport'
+import { useNoteImport, importNoteNativeDesktop } from '@/composables/useNoteImport'
 import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNoteOutline'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
-import { stripHtml, splitTags, toggleTaskItemInHtml } from '@/utils/note'
+import { stripHtml, splitTags, toggleTaskItemInHtml, insertNoteRespectingPin } from '@/utils/note'
 import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
@@ -314,6 +314,29 @@ async function createNewNote() {
   isDirty.value = false
   editMode.value = true
   previewMode.value = false
+  sidebarOpen.value = false
+  clearSaveState()
+}
+
+async function triggerImport() {
+  if (!IS_DESKTOP) {
+    fileInput.value?.click()
+    return
+  }
+  // v2.7.3-2：桌面端改走 Wails 原生文件对话框，彻底规避 WebView2 <input type="file"> 关闭后 MoveFocus 闪退
+  ensureFreshContent()
+  if (isDirty.value && currentNote.value) {
+    const saved = await saveBeforeSwitch(currentNote.value)
+    if (!saved) return
+  }
+  const imported = await importNoteNativeDesktop(tagStore.activeTag ? undefined : folderStore.listParam)
+  if (!imported) return
+  insertNoteRespectingPin(notes.value, imported)
+  currentNote.value = { ...imported }
+  currentTagInput.value = []
+  resetBaseline(currentNote.value)
+  isDirty.value = false
+  editMode.value = false
   sidebarOpen.value = false
   clearSaveState()
 }
@@ -990,7 +1013,7 @@ watch(() => currentNote.value?.id, () => {
     shareDialogVisible,
     tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
     viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
-    createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
+    createNewNote, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
     removeNote, handleViewAction, togglePinNote, exportNoteAsImage,
     noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
     isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,

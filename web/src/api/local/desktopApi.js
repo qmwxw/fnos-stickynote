@@ -263,6 +263,9 @@ export function formatAuthError (err) {
   if (m.includes('BAD_CREDENTIALS')) return '用户名或密码错误'
   if (m.includes('AUTH_REVOKED')) return '登录会话已失效（可能在别处登出或被吊销），请重新登录'
   if (m.includes('429') || m.includes('尝试次数过多')) return '登录尝试次数过多，请稍后再试'
+  if (m.includes('CERT_VERIFY_FAILED')) {
+    return m.replace(/^.*CERT_VERIFY_FAILED:\s*/, '') || '服务器证书校验失败，请重新登录核对证书指纹'
+  }
   if (m.includes('sync transport') || m.includes('dial tcp') || m.includes('no such host') ||
       m.includes('i/o timeout') || m.includes('connection refused')) {
     return '连不上这台服务器，请检查地址、网络与端口（生产环境请用 https://）'

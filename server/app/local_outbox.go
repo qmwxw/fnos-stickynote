@@ -11,6 +11,14 @@ type LocalSyncHooks struct {
 	FolderDelete      func(tx *sql.Tx, syncID, name string, version int64) error
 	FolderOrder       func(tx *sql.Tx) error
 	FolderOrderScoped func(tx *sql.Tx, parentID *int64) error
+	TagCatalog        func(tx *sql.Tx, userID int64) error
+}
+
+func (s *NoteService) outboxTagCatalog(tx *sql.Tx, userID int64) error {
+	if s.serverEvents || s.LocalHooks == nil || s.LocalHooks.TagCatalog == nil {
+		return nil
+	}
+	return s.LocalHooks.TagCatalog(tx, userID)
 }
 
 func (s *NoteService) outboxNote(tx *sql.Tx, id int64, operation string) error {

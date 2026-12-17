@@ -37,7 +37,7 @@
         <el-button
           class="import-btn"
           :icon="Upload"
-          @click="$refs.fileInput.click()"
+          @click="triggerImport"
         >
           <span>导入</span>
         </el-button>
@@ -667,7 +667,7 @@ const {
   sanitizedContent, previewSanitizedContent,
   noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
   viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
-  createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
+  createNewNote, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   showPasswordDialog,
   noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
   isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,

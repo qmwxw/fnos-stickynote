@@ -185,6 +185,8 @@ import { useConfigStore } from '@/stores/config'
 import { getSetupStatus, verifyTotp } from '@/api/auth'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { remoteLogin, remoteLoginTOTP, validateLoginInput, formatAuthError } from '@/api/local/desktopApi'
+import { trustServerCert } from '@/api/local/desktopTls'
+import { confirmUntrustedCert } from '@/utils/tlsCertPrompt'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -313,9 +315,29 @@ async function handleDesktopLogin() {
     // v21.140：Go 侧"登录即等首轮同步"（有界，上限 60s）。返回值带 first_sync_done/note，
     // 用于把"数据还没到齐"如实告知，而不是让用户以为同步丢了一部分。
     let rl = await remoteLogin(serverURL.value, form.username, form.password)
+    // v2.7.3-1：自签/异常 HTTPS 证书安全风险确认（握手阶段已拦截，确认前账密未发往网络）
+    if (rl && rl.cert_untrusted && rl.cert_info) {
+      loading.value = false
+      const accepted = await confirmUntrustedCert(rl.cert_info)
+      if (!accepted) return
+      loading.value = true
+      await trustServerCert(serverURL.value, rl.cert_info)
+      rl = await remoteLogin(serverURL.value, form.username, form.password)
+      if (rl && rl.cert_untrusted) {
+        throw new Error('服务器证书校验仍未通过（可能证书持续变化），请核实服务器配置后重试')
+      }
+    }
     if (rl && rl.totp_required) {
       const code = await promptDesktopTotp()
       rl = await remoteLoginTOTP(serverURL.value, form.username, rl.totp_token, code)
+      if (rl && rl.cert_untrusted && rl.cert_info) {
+        loading.value = false
+        const accepted = await confirmUntrustedCert(rl.cert_info)
+        if (!accepted) return
+        loading.value = true
+        await trustServerCert(serverURL.value, rl.cert_info)
+        rl = await remoteLoginTOTP(serverURL.value, form.username, rl.totp_token, code)
+      }
     }
     await afterDesktopLogin(rl)
   } catch (e) {

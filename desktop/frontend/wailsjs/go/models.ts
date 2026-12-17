@@ -414,6 +414,30 @@ export namespace synclocal {
 	        this.applied_remote = source["applied_remote"];
 	    }
 	}
+	export class TrustedCertRecord {
+	    host_port: string;
+	    fingerprint: string;
+	    subject?: string;
+	    issuer?: string;
+	    not_before?: string;
+	    not_after?: string;
+	    trusted_at?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrustedCertRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host_port = source["host_port"];
+	        this.fingerprint = source["fingerprint"];
+	        this.subject = source["subject"];
+	        this.issuer = source["issuer"];
+	        this.not_before = source["not_before"];
+	        this.not_after = source["not_after"];
+	        this.trusted_at = source["trusted_at"];
+	    }
+	}
 
 }
 

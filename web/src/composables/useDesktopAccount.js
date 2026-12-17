@@ -27,6 +27,8 @@ import {
 // ⭐ v21.220：状态取用权收归桌面状态仓库（组件只读不算）。
 // 见 desktopStatus.js 顶部的 213 实机归因与三条不变式。
 import { useDesktopStatus, refreshPaused } from '@/api/local/desktopStatus'
+import { trustServerCert, revokeTrustedCert, listTrustedCerts, clearAllTrustedCerts } from '@/api/local/desktopTls'
+import { confirmUntrustedCert, formatCertFingerprintShort } from '@/utils/tlsCertPrompt'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { inspectServerURL } from '@/utils/serverUrlInspector'
 import { withBase } from '@/utils/appBase'
@@ -74,11 +76,84 @@ export function useDesktopAccount () {
   // 此前该分支不回填 ⇒ 登录框回落 placeholder，用户以为"服务器地址被改了"。
   const serverUrlRecovered = computed(() => st.value.server_url_recovered === true)
 
-  // v21.202 P1：服务器地址误配诊断（内网 IP / 缺协议 / 不可解析）。
-  // error 级**禁用登录按钮**（必然失败，别让用户白等 15s）；warn 级只提示不阻断
-  // （同一内网时确实可用，不能替用户做决定）。
-  const urlCheck = computed(() => inspectServerURL(form.value.baseURL))
+  // v21.202 P1 / v2.7.3-1：服务器地址误配诊断。HTTPS 内网反代场景放宽为 warn（允许进入自签证书确认流程），
+  // 仅在缺协议/格式非法或非 HTTPS 禁用 IP 时阻断。
+  const urlCheck = computed(() => {
+    const raw = String(form.value.baseURL || '').trim()
+    const isHttps = /^https:\/\//i.test(raw)
+    return inspectServerURL(raw, isHttps ? { ipLoginDisabled: false } : {})
+  })
   const urlCheckBlocked = computed(() => urlCheck.value.level === 'error')
+  const trustedCert = computed(() => (st.value && st.value.trusted_cert) || null)
+  const trustedCertSummary = computed(() => {
+    const tc = trustedCert.value
+    if (!tc) return ''
+    const fp = formatCertFingerprintShort(tc.fingerprint)
+    return tc.host_port ? `${tc.host_port} · 指纹 ${fp}` : `指纹 ${fp}`
+  })
+  // v2.7.3-2：全部受信任自签证书集中管理（即使当前为 http:// 或离线也可查看与撤销）
+  const trustedCerts = ref([])
+  const trustedCertsVisible = ref(false)
+  const trustedCertsLoading = ref(false)
+  const revokingCertHost = ref('')
+
+  async function loadTrustedCerts () {
+    if (!IS_DESKTOP) return
+    trustedCertsLoading.value = true
+    try {
+      trustedCerts.value = await listTrustedCerts()
+    } catch {
+      trustedCerts.value = []
+    } finally {
+      trustedCertsLoading.value = false
+    }
+  }
+
+  async function openTrustedCertsDialog () {
+    trustedCertsVisible.value = true
+    await loadTrustedCerts()
+  }
+
+  async function onRevokeCertByHost (hostPort) {
+    if (!hostPort) return
+    try {
+      await ElMessageBox.confirm(
+        `确定撤销对「${hostPort}」自签证书的信任吗？撤销后对该服务器的连接将恢复严格系统证书校验。`,
+        '撤销证书信任',
+        { confirmButtonText: '撤销信任', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch { return }
+    revokingCertHost.value = hostPort
+    try {
+      await revokeTrustedCert(hostPort)
+      await Promise.all([loadTrustedCerts(), ensureFresh()])
+      message.success('已撤销该服务器的自签证书信任')
+    } catch (e) {
+      message.error(formatAuthError(e))
+    } finally {
+      revokingCertHost.value = ''
+    }
+  }
+
+  async function onClearAllTrustedCerts () {
+    try {
+      await ElMessageBox.confirm(
+        `确定清空本机全部 ${trustedCerts.value.length} 条受信任自签证书记录吗？清空后所有 HTTPS 服务器都将恢复严格系统证书校验。`,
+        '清空全部受信任证书',
+        { confirmButtonText: '清空全部', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch { return }
+    revokingCertHost.value = '__all__'
+    try {
+      await clearAllTrustedCerts()
+      await Promise.all([loadTrustedCerts(), ensureFresh()])
+      message.success('已清空全部受信任自签证书')
+    } catch (e) {
+      message.error(formatAuthError(e))
+    } finally {
+      revokingCertHost.value = ''
+    }
+  }
 
   // v21.218（212 实机深度核查）：卡片状态**三态化**。
   //
@@ -279,16 +354,35 @@ export function useDesktopAccount () {
   async function onLogin () {
     formError.value = validateLoginInput(form.value.baseURL, form.value.username, form.value.password) || ''
     if (formError.value) return
+    const baseURL = form.value.baseURL
+    const username = form.value.username
+    const password = form.value.password
     busy.value = 'login'
     try {
       // v21.200：加超时上限——Go 侧登录链含Bootstrap 换代（最长 pollTimeout 90s），
       // 此前 await 期间按钮永久 loading（用户实机「登录按钮一直转圈圈」）。
-      const res = await withTimeout(
-        remoteLogin(form.value.baseURL, form.value.username, form.value.password),
+      let res = await withTimeout(
+        remoteLogin(baseURL, username, password),
         DEFAULT_TIMEOUT_MS,
         '登录'
       )
-      form.value.password = '' // 立刻从内存擦掉
+      // v2.7.3-1：自签/异常 HTTPS 证书安全风险确认（握手阶段拦截，确认前未发送账密）
+      if (res && res.cert_untrusted && res.cert_info) {
+        busy.value = ''
+        const accepted = await confirmUntrustedCert(res.cert_info)
+        if (!accepted) return
+        busy.value = 'login'
+        await trustServerCert(baseURL, res.cert_info)
+        res = await withTimeout(
+          remoteLogin(baseURL, username, password),
+          DEFAULT_TIMEOUT_MS,
+          '登录'
+        )
+        if (res && res.cert_untrusted) {
+          formError.value = '服务器证书校验仍未通过（可能证书持续变化），请核实服务器配置后重试'
+          return
+        }
+      }
       // v21.151（生产 Bug2）：2FA 账号——服务端要求动态码，进入第二步。
       // 旧实现把该响应静默当成功（空票），下游 401 被误报「登录会话已失效（被吊销）」。
       if (res && res.totp_required) {
@@ -299,8 +393,30 @@ export function useDesktopAccount () {
       }
       await finishLoginSuccess(res)
     } catch (e) {
-      form.value.password = ''
       formError.value = formatAuthError(e)
+    } finally {
+      form.value.password = '' // 立刻从内存擦掉
+      busy.value = ''
+    }
+  }
+
+  async function onRevokeTrustedCert () {
+    const target = (st.value && st.value.server_url) || (trustedCert.value && trustedCert.value.host_port) || ''
+    if (!target) return
+    try {
+      await ElMessageBox.confirm(
+        `确定撤销对「${trustedCert.value?.host_port || target}」自签证书的信任吗？撤销后将恢复严格系统证书校验，如服务器仍使用自签证书，同步会暂停直至重新登录确认。`,
+        '撤销证书信任',
+        { confirmButtonText: '撤销信任', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch { return }
+    busy.value = 'revoke-cert'
+    try {
+      await revokeTrustedCert(target)
+      await Promise.all([loadTrustedCerts(), ensureFresh()])
+      message.success('已撤销该服务器的自签证书信任')
+    } catch (e) {
+      message.error(formatAuthError(e))
     } finally {
       busy.value = ''
     }
@@ -511,6 +627,7 @@ export function useDesktopAccount () {
     refresh()
     if (IS_DESKTOP) {
       loadRuntimeInfo()
+      loadTrustedCerts()
       pollPaused()
       stopPausedPoll = setInterval(pollPaused, 2000)
     }
@@ -527,13 +644,15 @@ export function useDesktopAccount () {
     form, formError, totp,
     loggedIn, accounting, needAttention, heldReason,
     autoBootTripped, autoBootCooldownSec, lastNetFailure, serverUrlRecovered,
-    urlCheck, urlCheckBlocked,
+    urlCheck, urlCheckBlocked, trustedCert, trustedCertSummary,
+    trustedCerts, trustedCertsVisible, trustedCertsLoading, revokingCertHost,
+    openTrustedCertsDialog, onRevokeCertByHost, onClearAllTrustedCerts,
     online, recoverable, reloginRequired, retryInSec, retryInMin,
     stateLine, stateLevel,
     runtimeSummary, runtimeSafeModeActive, runtimeSafeResetDone,
     deviceSummary, lastLoginText, lastRevalidateText, lastTotpText, totpStepLastText,
     updateInfo, updateError,
-    refresh, onLogin, onVerifyTotp, cancelTotp,
+    refresh, onLogin, onVerifyTotp, cancelTotp, onRevokeTrustedCert,
     onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics,
     onResetRenderSafeMode, onCheckUpdates, onOpenReleasePage
   }

@@ -3,7 +3,6 @@ package model
 import (
 	"database/sql"
 	"errors"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -356,51 +355,9 @@ var ErrVersionConflict = errors.New("version conflict")
 
 // ListTrashedNotes 回收站列表：按删除时间倒序，分页返回（v18.7）。
 // 回收站永久保留、只增不减，全量返回迟早撑不住——分页参数与 ListNotes 对齐。
+// GetAllTags 返回当前会话可见标签列表（按 user_tags.sort_order 排序，含显式新建空标签，隔离锁定未解锁文件夹）。
 func GetAllTags(userID int64, granted ...map[int64]struct{}) ([]string, error) {
-	grant := firstGranted(granted)
-	lockCond, lockArgs := FolderLockCondition("n.", userID, grant)
-	// P3-11: 优先 note_tags 关联表，不存在则回退旧逗号串逻辑。
-	rows, err := database.DB.Query(
-		"SELECT DISTINCT nt.tag FROM note_tags nt JOIN notes n ON n.id = nt.note_id WHERE n.user_id = ? AND n.deleted_at IS NULL"+lockCond+" ORDER BY nt.tag",
-		append([]interface{}{userID}, lockArgs...)...,
-	)
-	singleTagMode := err == nil
-	if err != nil {
-		lockCond, lockArgs = FolderLockCondition("", userID, grant)
-		rows, err = database.DB.Query("SELECT DISTINCT tags FROM notes WHERE user_id = ? AND tags != '' AND deleted_at IS NULL"+lockCond,
-			append([]interface{}{userID}, lockArgs...)...)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	tagSet := make(map[string]bool)
-	for rows.Next() {
-		var val string
-		if err := rows.Scan(&val); err != nil {
-			return nil, err
-		}
-		if singleTagMode {
-			val = strings.TrimSpace(val)
-			if val != "" {
-				tagSet[val] = true
-			}
-		} else {
-			for _, tag := range splitTags(val) {
-				if tag != "" {
-					tagSet[tag] = true
-				}
-			}
-		}
-	}
-
-	var tags []string
-	for tag := range tagSet {
-		tags = append(tags, tag)
-	}
-	sort.Strings(tags)
-	return tags, nil
+	return getAllTagsQuery(database.DB, userID, firstGranted(granted))
 }
 
 func splitTags(s string) []string {

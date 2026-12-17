@@ -56,10 +56,24 @@ type Client struct {
 }
 
 func NewClient(baseURL, token, device string) *Client {
-	cl := &Client{BaseURL: strings.TrimRight(baseURL, "/"), Device: device,
-		http: newHTTP(30 * time.Second)}
+	trimmed := strings.TrimRight(baseURL, "/")
+	cl := &Client{BaseURL: trimmed, Device: device,
+		http: newHTTPForURL(30*time.Second, trimmed)}
 	cl.SetToken(token)
 	return cl
+}
+
+// CloseIdleConnections 主动关闭该 Client 已持有的空闲连接（撤销或更新受信任证书后立即生效）。
+func (cl *Client) CloseIdleConnections() {
+	if cl == nil {
+		return
+	}
+	if cl.http != nil {
+		cl.http.CloseIdleConnections()
+	}
+	if cl.bulk != nil {
+		cl.bulk.CloseIdleConnections()
+	}
 }
 
 // SetToken 原子写票（空串拒绝：绝不许把在位票清成假登录态）。
@@ -103,6 +117,9 @@ func (cl *Client) do(method, path string, reqBody any, out any) error {
 		// 日志保留原始英文（排障要原文），上屏用中文。
 		hinted := netErrHint(err)
 		log.Printf("[sync] transport error: %v", err)
+		if errors.Is(hinted, ErrCertVerify) {
+			return hinted
+		}
 		if errors.Is(hinted, ErrNetworkUnreachable) {
 			return hinted
 		}
@@ -239,6 +256,12 @@ func netErrHint(err error) error {
 	if err == nil {
 		return nil
 	}
+	// 2.7.3-1：结构化证书校验错误原样保留 CertVerifyError，供登录链路弹证书风险提示、
+	// 供后台同步明确呈现「证书不受信任 / 证书已变更」，不混入普通网络故障。
+	var certErr *CertVerifyError
+	if errors.As(err, &certErr) {
+		return certErr
+	}
 	msg := err.Error()
 	lower := strings.ToLower(msg)
 
@@ -288,7 +311,7 @@ func netErrHint(err error) error {
 		strings.Contains(lower, "tls:"):
 		// 证书问题必须与"网络不通"分开：这是**地址配错了**（自签/域名不符），
 		// 让用户去查代理是浪费时间。
-		hint = "服务器证书校验失败。请确认地址与证书匹配（自签名证书需用 http:// 或改用有效证书）"
+		hint = "服务器证书校验失败。请确认地址与证书匹配（如为自签名证书，请在登录界面核对证书指纹并确认信任）"
 	case strings.Contains(lower, "http2"),
 		strings.Contains(lower, "stream error"),
 		strings.Contains(lower, "goaway"):
@@ -315,6 +338,10 @@ func netErrHint(err error) error {
 // 裹在里面 —— 实测 30s 握手超时会让用户对着白屏干等。现在把握手单独收敛到
 // 10s：**握手失败几乎一定是网络/代理问题，10s 足够区分"慢"与"不通"**。
 func newHTTP(totalTimeout time.Duration) *http.Client {
+	return newHTTPForURL(totalTimeout, "")
+}
+
+func newHTTPForURL(totalTimeout time.Duration, baseURL string) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSHandshakeTimeout = tlsHandshakeTimeout
 	tr.DialContext = (&net.Dialer{
@@ -325,6 +352,9 @@ func newHTTP(totalTimeout time.Duration) *http.Client {
 	// 让连接不会在"看似还活着"时复用坏连接（会表现为随机的 TLS/EOF 错）。
 	tr.IdleConnTimeout = 60 * time.Second
 	tr.ExpectContinueTimeout = 1 * time.Second
+	if tlsCfg := buildTLSConfigForURL(baseURL); tlsCfg != nil {
+		tr.TLSClientConfig = tlsCfg
+	}
 	return &http.Client{Timeout: totalTimeout, Transport: tr}
 }
 
@@ -340,7 +370,8 @@ const (
 // v21.151：识别 200 {totp_required}（2FA 账号）→ 显式 ErrTOTPRequired（带临时票）；
 // 200 但缺 access_token 属异常响应 → 显式报错（旧实现两者都静默空票，下游 401 被误报吊销）。
 func Login(baseURL, username, password string) (accessToken, refreshToken string, err error) {
-	cl := &Client{BaseURL: strings.TrimRight(baseURL, "/"), http: newHTTP(15 * time.Second),
+	trimmed := strings.TrimRight(baseURL, "/")
+	cl := &Client{BaseURL: trimmed, http: newHTTPForURL(15*time.Second, trimmed),
 		badCredsOn401: true}
 	var out struct {
 		AccessToken  string `json:"access_token"`
@@ -365,7 +396,8 @@ func Login(baseURL, username, password string) (accessToken, refreshToken string
 // VerifyTOTP 两步验证第二步（v21.151）：临时票 + 动态码（或恢复码）换正式 token 对。
 // 服务端契约见 handler/totp.go VerifyTOTP：400=验证码错误、400=验证已过期（临时票超时）、429=防爆破锁定。
 func VerifyTOTP(baseURL, totpToken, code string) (accessToken, refreshToken string, err error) {
-	cl := &Client{BaseURL: strings.TrimRight(baseURL, "/"), http: newHTTP(15 * time.Second),
+	trimmed := strings.TrimRight(baseURL, "/")
+	cl := &Client{BaseURL: trimmed, http: newHTTPForURL(15*time.Second, trimmed),
 		badCredsOn401: true}
 	var out struct {
 		AccessToken  string `json:"access_token"`
@@ -396,7 +428,8 @@ func Refresh(baseURL, refreshToken string) (accessToken, newRefresh string, err 
 // 关机时 `cancelShutdown()` 广播到不了它（且它本身不认 ctx）⇒ 关机要白等 15s。
 // 现在 ctx 一取消立即返回，换票进入秒级收敛。
 func RefreshCtx(ctx context.Context, baseURL, refreshToken string) (accessToken, newRefresh string, err error) {
-	cl := &Client{BaseURL: strings.TrimRight(baseURL, "/"), http: newHTTP(15 * time.Second)}
+	trimmed := strings.TrimRight(baseURL, "/")
+	cl := &Client{BaseURL: trimmed, http: newHTTPForURL(15*time.Second, trimmed)}
 	var out struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
@@ -522,6 +555,9 @@ func (cl *Client) UploadAttachment(filename, declaredSHA string, data []byte) er
 		// 日志保留原始英文（排障要原文），上屏用中文。
 		hinted := netErrHint(err)
 		log.Printf("[sync] transport error: %v", err)
+		if errors.Is(hinted, ErrCertVerify) {
+			return hinted
+		}
 		if errors.Is(hinted, ErrNetworkUnreachable) {
 			return hinted
 		}

@@ -27,13 +27,27 @@
   letter-spacing: -0.01em;
   color: var(--text-primary);
   margin: 0;
+  min-width: 0;
 }
 .notes-list-container .page-title .el-icon {
   color: #2563eb;
+  flex-shrink: 0;
 }
-.notes-list-container /* v21.89 文件夹下拉按钮：项目标准边框（10px 圆角 + var(--border-light)，
-   与页面搜索框/下拉控件一致；用户反馈 v21.87 胶囊 999px 样式不一致） */
-.nl-folder-trigger {
+.notes-list-container .page-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.notes-list-container .nl-filter-triggers {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.notes-list-container /* v21.89 文件夹下拉按钮 & v2.7.3-1 标签筛选下拉按钮：项目标准边框（10px 圆角 + var(--border-light)） */
+.nl-folder-trigger,
+.notes-list-container .nl-tag-trigger {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -45,16 +59,41 @@
   color: var(--text-secondary);
   font-size: 13px;
   max-width: 180px;
-  transition: border-color 0.2s, color 0.2s;
+  transition: border-color 0.2s, color 0.2s, background-color 0.2s;
 }
-.notes-list-container .nl-folder-trigger:hover {
+.notes-list-container .nl-folder-trigger:hover,
+.notes-list-container .nl-tag-trigger:hover {
   border-color: var(--primary-color);
   color: var(--primary-color);
+}
+.notes-list-container .nl-tag-trigger.active {
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+  background: var(--primary-tint, var(--bg-primary));
+}
+.notes-list-container .nl-tag-trigger.active .nl-folder-caret {
+  color: var(--primary-color);
+}
+.notes-list-container .nl-tag-svg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .notes-list-container .nl-folder-caret {
   color: var(--text-muted);
   font-size: 12px;
   flex-shrink: 0;
+}
+.nl-tag-menu-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nl-tag-menu-empty {
+  color: var(--text-muted);
+  font-size: 13px;
 }
 .notes-list-container /* 下拉项（Teleport 到 body，需全局选择器） */
 .nl-f-item {
@@ -86,6 +125,8 @@
   padding: 4px 12px;
   background: var(--bg-secondary);
   border-radius: var(--radius-sm);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .notes-list-container .header-right {
   display: flex;
@@ -362,15 +403,27 @@
   }
 .notes-list-container .header-left {
     justify-content: space-between;
-    gap: 12px; /* F-8：统一 12px（覆盖 PC 16px） */
-    flex-wrap: nowrap; /* F-7：标题/文件夹/数量保持一行均布，不换行 */
+    gap: 8px; /* v2.7.3-1：新增标签筛选按钮后收紧间距，确保 360px 窄屏 4 元素同行不溢出 */
+    flex-wrap: nowrap; /* F-7：标题/文件夹/标签/数量保持一行，不换行 */
+    min-width: 0;
   }
 .notes-list-container .page-title {
     font-size: 13px; /* F-7：与文件夹字体同大小（覆盖移动端 20px / PC 28px） */
     font-weight: 600;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+.notes-list-container .nl-filter-triggers {
+    gap: 6px;
+  }
+.notes-list-container .nl-folder-trigger,
+.notes-list-container .nl-tag-trigger {
+    padding: 6px 10px;
   }
 .notes-list-container .notes-count {
     font-size: 13px; /* F-7：与文件夹字体同大小（覆盖 PC 14px） */
+    padding: 4px 10px;
   }
 .notes-list-container .header-right {
     width: 100%;

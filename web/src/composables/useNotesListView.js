@@ -18,7 +18,7 @@ import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 import DOMPurify from 'dompurify'
 import { buildSkippedParts, joinSkipped, buildDesktopExportMessage, buildWebExportAllMessage } from '@/utils/exportSummary'
-import { importNoteFile } from '@/composables/useNoteImport'
+import { importNoteFile, importNoteNativeDesktop } from '@/composables/useNoteImport'
 import { exportNotePoster } from '@/utils/notePoster'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { exportNoteMD, exportNotesZip } from '@/api/local/desktopApi'
@@ -36,6 +36,9 @@ const router = useRouter()
 // 列表内容跟随 activeFolderId 过滤（后端 folder_id 参数 v21.86 已支持）。
 const folderStore = useFolderStore()
 const folderSecurity = useFolderSecurityStore()
+const tagStore = useTagStore()
+const activeTag = computed(() => tagStore.activeTag || '')
+const allTags = computed(() => tagStore.tags || [])
 const nlFolderLabel = computed(() => {
   if (folderStore.activeFolderId === 'all') return '全部笔记'
   if (typeof folderStore.activeFolderId === 'number') {
@@ -43,6 +46,17 @@ const nlFolderLabel = computed(() => {
   }
   return folderStore.activeFolder?.name || '我的笔记'
 })
+// v2.7.3-1：最左侧标题跟随当前筛选标签（与文件夹筛选互斥，展示为「[标签图标] 标签名」）
+const nlHeaderTitle = computed(() => activeTag.value || nlFolderLabel.value)
+
+let skipNextTagWatch = false
+
+function clearActiveTagForFolderSwitch() {
+  if (tagStore.activeTag) {
+    skipNextTagWatch = true
+    tagStore.clearActiveTag()
+  }
+}
 
 function handleFolderChange(cmd) {
   // v21.96 需求：拦截「新建文件夹」命令，弹出名称输入对话框
@@ -60,6 +74,7 @@ function handleFolderChange(cmd) {
     const f = folderStore.folders.find(x => x.id === cmd)
     if (f && folderStore.isFolderLocked(f)) {
       folderSecurity.openUnlock(f, () => {
+        clearActiveTagForFolderSwitch()
         folderStore.selectFolder(cmd)
         currentPage.value = 1
         loadNotes()
@@ -68,7 +83,36 @@ function handleFolderChange(cmd) {
       return
     }
   }
+  clearActiveTagForFolderSwitch()
   folderStore.selectFolder(cmd)
+  currentPage.value = 1
+  loadNotes()
+}
+
+// v2.7.3-1：移动端/列表页标签筛选；v2.7.3-2：拦截「新建标签」「管理标签」命令
+const newTagDialogVisible = ref(false)
+const manageTagsVisible = ref(false)
+
+function handleTagChange(cmd) {
+  if (cmd === '__new_tag__') {
+    newTagDialogVisible.value = true
+    return
+  }
+  if (cmd === '__manage_tags__') {
+    manageTagsVisible.value = true
+    return
+  }
+  const prev = tagStore.activeTag || ''
+  skipNextTagWatch = true
+  if (cmd === '__clear_tag__' || cmd === prev) {
+    tagStore.clearActiveTag()
+  } else if (typeof cmd === 'string' && cmd.trim()) {
+    tagStore.selectTag(cmd.trim())
+  }
+  if ((tagStore.activeTag || '') === prev) {
+    skipNextTagWatch = false
+    return
+  }
   currentPage.value = 1
   loadNotes()
 }
@@ -142,6 +186,7 @@ async function submitNewFolder() {
     newFolderDialogVisible.value = false
     newFolderParent.value = null
     // 创建成功后自动切换到新文件夹并刷新列表
+    clearActiveTagForFolderSwitch()
     folderStore.selectFolder(created.id)
     currentPage.value = 1
     loadNotes()
@@ -156,7 +201,6 @@ const loading = ref(false)
 const listError = ref('')
 const creating = ref(false)
 const searchQuery = ref('')
-const activeTag = ref('')
 const sortBy = ref('updated_at')
 const currentPage = ref(1)
 const pageSize = ref(24)
@@ -164,7 +208,6 @@ const pageSize = ref(24)
 const ALL_NOTES_CAP = 1000
 const allMode = ref(false)
 const total = ref(0)
-const allTags = ref([])
 const fileInput = ref(null)
 
 // v20.7 批量操作
@@ -192,6 +235,21 @@ watch(() => folderStore.activeFolderId, () => {
   loadNotes()
 })
 
+// v2.7.3-1：外部入口（如 PC 侧栏或顶栏 LOGO）变更选中标签时同步刷新列表
+watch(() => tagStore.activeTag, () => {
+  if (skipNextTagWatch) {
+    skipNextTagWatch = false
+    return
+  }
+  currentPage.value = 1
+  loadNotes()
+})
+
+// v2.7.3-1：标签重命名/删除后同步刷新列表
+watch(() => tagStore.tagRefreshTick, () => {
+  loadNotes()
+})
+
 // v2.3.0：文件夹加密/解密/解锁后刷新列表与标签
 watch(() => folderStore.notesRefreshTick, () => {
   loadNotes()
@@ -202,9 +260,12 @@ watch(() => folderStore.notesRefreshTick, () => {
 function baseListParams() {
   const params = { sort_by: sortBy.value }
   if (searchQuery.value) params.q = searchQuery.value
-  if (activeTag.value) params.tag = activeTag.value
-  // v21.89：文件夹过滤（'all' 时 listParam 为 undefined 不传 = 全部）
-  if (folderStore.listParam) params.folder_id = folderStore.listParam
+  // v2.7.3-1：标签筛选与文件夹筛选互斥（对齐 PC 端 2.7.2 全库可见笔记口径）
+  if (activeTag.value) {
+    params.tag = activeTag.value
+  } else if (folderStore.listParam) {
+    params.folder_id = folderStore.listParam
+  }
   return params
 }
 
@@ -272,8 +333,7 @@ function onToggleAll(next) {
 
 async function loadTags() {
   try {
-    const { data } = await api.get('/notes/tags')
-    allTags.value = data.tags || []
+    await tagStore.loadTags()
   } catch {}
 }
 
@@ -287,8 +347,8 @@ async function createNewNote() {
   if (creating.value) return // v21.107 P2-12：防双击重复创建
   creating.value = true
   try {
-    // v21.89：新建笔记归属当前选中文件夹（与主页行为一致；'all'/'default' 时 null = 默认"我的笔记"）
-    const fid = folderStore.listParam
+    // v21.89 / v2.7.3-1：新建笔记归属当前选中文件夹；处于标签筛选态时与 PC 端 2.7.2 一致落默认「我的笔记」且不预填标签
+    const fid = activeTag.value ? undefined : folderStore.listParam
     const payload = { title: '新笔记', content: '<p></p>', tags: '' }
     if (fid && fid !== 'default') payload.folder_id = Number(fid)
     const { data } = await createNote(payload)
@@ -302,6 +362,15 @@ async function createNewNote() {
   }
 }
 
+async function triggerImport() {
+  if (!IS_DESKTOP) {
+    fileInput.value?.click()
+    return
+  }
+  const data = await importNoteNativeDesktop(activeTag.value ? undefined : folderStore.listParam)
+  if (data) router.push({ path: '/', query: { note_id: data.id } })
+}
+
 async function handleImportFile(e) {
   const file = e.target.files?.[0]
   try {
@@ -310,7 +379,7 @@ async function handleImportFile(e) {
     //
     // ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：传入当前所在文件夹
     // `folderStore.listParam`（'all' 时为 undefined = 不指定文件夹）。
-    const data = await importNoteFile(file, folderStore.listParam)
+    const data = await importNoteFile(file, activeTag.value ? undefined : folderStore.listParam)
     if (data) router.push({ path: '/', query: { note_id: data.id } })
   } finally {
     if (fileInput.value) fileInput.value.value = ''
@@ -577,7 +646,7 @@ async function handleDragMoveCard(note, folderId) {
     message.success('笔记移动成功')
     await loadNotes()
     folderStore.loadFolders()
-    useTagStore().loadTags()
+    tagStore.loadTags()
   } catch (e) {
     message.error(e?.response?.data?.error || '移动失败')
   }
@@ -750,10 +819,11 @@ async function handleListPwdSubmit() {
 }
 
   return {
-    activeTag, allMode, batchDelete, batchExport, batchExporting, batchMode, createNewNote, creating, currentPage, debouncedSearch, deleteNoteItem, exportAll, exportSingle, exportingAll, fileInput, folderSecurity, folderStore, handleFolderChange, handleImportFile, isMobile, listError, loadNotes, loading, manageFoldersVisible, newFolderDialogVisible, newFolderLoading, newFolderName, newFolderParent, openNewFolderDialog, nlFolderLabel, notes, onPageChange, onToggleAll, openNote, pageSize, removeFolderConfirm, renameFolder, sanitizeHighlight, searchQuery, selectAll, selectedIds, showShortQueryHint, sortBy, submitNewFolder, toggleBatchMode, toggleSelect, total,
+    activeTag, allMode, allTags, batchDelete, batchExport, batchExporting, batchMode, createNewNote, creating, currentPage, debouncedSearch, deleteNoteItem, exportAll, exportSingle, exportingAll, fileInput, folderSecurity, folderStore, handleFolderChange, handleTagChange, triggerImport, handleImportFile, isMobile, listError, loadNotes, loading, manageFoldersVisible, newFolderDialogVisible, newFolderLoading, newFolderName, newFolderParent, openNewFolderDialog, nlFolderLabel, nlHeaderTitle, notes, onPageChange, onToggleAll, openNote, pageSize, removeFolderConfirm, renameFolder, sanitizeHighlight, searchQuery, selectAll, selectedIds, showShortQueryHint, sortBy, submitNewFolder, toggleBatchMode, toggleSelect, total,
     cardMenu, onCardMouseDown, onCardTouchStart, onCardTouchMove, onCardTouchEnd, onCardContextMenu, onCardClick, closeCardMenu, handleCardMenuCommand, isLastPinnedCard,
     listPickerVisible, listPickerTitle, listPickerLoading, listPickerNote, handleListFolderPick,
     listHistoryVisible, listHistoryNote, listShareVisible, listShareNote,
-    listPwdVisible, listPwdMode, listPwdTitle, listPwdInput, listPwdConfirm, listPwdLoading, handleListPwdSubmit
+    listPwdVisible, listPwdMode, listPwdTitle, listPwdInput, listPwdConfirm, listPwdLoading, handleListPwdSubmit,
+    newTagDialogVisible, manageTagsVisible
   }
 }

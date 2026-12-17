@@ -24,7 +24,15 @@ export function getTags() {
   return api.get('/notes/tags')
 }
 
-// v2.7.2 全局重命名 / 删除标签
+// v2.7.2 全局重命名 / 删除标签；v2.7.3 新建独立标签 / 调整排序
+export function createTag(name) {
+  return api.post('/notes/tags', { name })
+}
+
+export function moveTag(tag, position) {
+  return api.put('/notes/tags/move', { tag, position })
+}
+
 export function renameTag(oldTag, newTag) {
   return api.put('/notes/tags', { old_tag: oldTag, new_tag: newTag })
 }

@@ -275,7 +275,7 @@ func (w *Worker) applyResult(r syncspec.OpResult, b batch) (bool, error) {
 		if _, err := w.db.Exec(`UPDATE sync_outbox SET status='ACKED', updated_at=CURRENT_TIMESTAMP WHERE seq = ?`, seq); err != nil {
 			return false, err
 		}
-		if r.ServerVersion > 0 {
+		if r.ServerVersion > 0 && (etype == syncspec.EntityTypeFolder || etype == syncspec.EntityTypeNote) {
 			if etype == syncspec.EntityTypeFolder {
 				// FOLDER ACK：回写权威版本 + 后续 PENDING folder op 重定基（§50 同构）。
 				if _, err := w.db.Exec(`UPDATE note_folders SET version = ? WHERE sync_id = ? AND version < ?`,

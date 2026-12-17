@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { message } from '@/utils/message'
 import { insertNoteRespectingPin } from '@/utils/note'
 import api from '@/api/request'
+import { pickAndImportNote } from '@/api/local/desktopNativeFile'
 
 /**
  * isImportedNote — 导入接口返回体形状校验（纵深防御）。
@@ -56,6 +57,23 @@ export async function importNoteFile (file, folderId) {
     return data
   } catch (e) {
     message.error(e.response?.data?.error || '导入失败')
+    return null
+  }
+}
+
+export async function importNoteNativeDesktop (folderId) {
+  try {
+    const res = await pickAndImportNote(folderId)
+    if (!res || res.cancelled) return null
+    const data = res.note
+    if (!isImportedNote(data)) {
+      message.error('导入失败：未返回有效的笔记数据')
+      return null
+    }
+    message.success('导入成功')
+    return data
+  } catch (e) {
+    message.error(e?.response?.data?.error || e?.message || String(e) || '导入失败')
     return null
   }
 }

@@ -3,19 +3,22 @@
 // 2026-11-03 巨型 Vue 拆分 刀2：全部业务逻辑抽至 composables/useDesktopAccount.js
 // （零行为变化，本组件只做呈现；逻辑注释与三条硬规矩见该文件头）。
 import { useDesktopAccount } from '@/composables/useDesktopAccount'
+import TrustedCertsDialog from '@/components/TrustedCertsDialog.vue'
 
 const {
   busy, diagPath, st, paused, loading, loadError,
   form, formError, totp,
   loggedIn, accounting, needAttention, heldReason,
   autoBootTripped, autoBootCooldownSec, lastNetFailure, serverUrlRecovered,
-  urlCheck, urlCheckBlocked,
+  urlCheck, urlCheckBlocked, trustedCert, trustedCertSummary,
+  trustedCerts, trustedCertsVisible, trustedCertsLoading, revokingCertHost,
+  openTrustedCertsDialog, onRevokeCertByHost, onClearAllTrustedCerts,
   online, recoverable, reloginRequired, retryInSec, retryInMin,
   stateLine, stateLevel,
   runtimeSummary, runtimeSafeModeActive, runtimeSafeResetDone,
   deviceSummary, lastLoginText, lastRevalidateText, lastTotpText, totpStepLastText,
   updateInfo, updateError,
-  refresh, onLogin, onVerifyTotp, cancelTotp,
+  refresh, onLogin, onVerifyTotp, cancelTotp, onRevokeTrustedCert,
   onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics,
   onResetRenderSafeMode, onCheckUpdates, onOpenReleasePage
 } = useDesktopAccount()
@@ -106,6 +109,7 @@ const {
         <small v-if="lastRevalidateText">上次联网重验 {{ lastRevalidateText }}</small>
         <small v-if="lastTotpText">上次两步验证 {{ lastTotpText }}</small>
         <small v-if="deviceSummary">本机设备 {{ deviceSummary }}</small>
+        <small v-if="trustedCert">已信任自签证书：{{ trustedCertSummary }}</small>
         <small v-if="st.revalidate_due === true">距上次联网重验已超期，建议尽快登录确认</small>
         <!-- ⭐ v21.218：恢复态明确告知「无需重新登录」，避免用户反复重登 -->
         <small v-if="recoverable && !online">本机凭据完好，联网后会自动继续同步，无需重新登录</small>
@@ -131,6 +135,16 @@ const {
           @click="onRetryNow"
         >
           立即重试
+        </el-button>
+        <el-button
+          v-if="trustedCert"
+          size="small"
+          type="warning"
+          plain
+          :loading="busy === 'revoke-cert'"
+          @click="onRevokeTrustedCert"
+        >
+          撤销证书信任
         </el-button>
         <el-button
           size="small"
@@ -261,6 +275,13 @@ const {
           导出诊断包
         </el-button>
         <el-button
+          size="small"
+          plain
+          @click="openTrustedCertsDialog"
+        >
+          受信任证书{{ trustedCerts.length ? ` (${trustedCerts.length})` : '' }}
+        </el-button>
+        <el-button
           v-if="runtimeSafeModeActive && !runtimeSafeResetDone"
           size="small"
           plain
@@ -374,6 +395,16 @@ const {
         密码只在提交瞬间存在于内存，不写入本机存储；登录凭据以系统级加密（DPAPI）封存，仅本机本用户可解。
       </p>
     </section>
+
+    <TrustedCertsDialog
+      v-model="trustedCertsVisible"
+      :certs="trustedCerts"
+      :current-server-url="st.server_url || ''"
+      :loading="trustedCertsLoading"
+      :busy-host="revokingCertHost"
+      @revoke="onRevokeCertByHost"
+      @revoke-all="onClearAllTrustedCerts"
+    />
   </div>
 </template>
 

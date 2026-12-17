@@ -260,6 +260,25 @@ func AppendFolderOrderChange(tx *sql.Tx, userID int64, order []string, versions 
 	return seq, nil
 }
 
+// AppendTagCatalogChange 事务内产 TAG_CATALOG 集合级事件（v2.7.3：整批用户标签目录与排序）。
+func AppendTagCatalogChange(tx *sql.Tx, userID int64, entries []syncspec.TagCatalogEntry, deviceID string) (int64, error) {
+	seq, err := NextChangeSeq(tx)
+	if err != nil {
+		return 0, err
+	}
+	if entries == nil {
+		entries = []syncspec.TagCatalogEntry{}
+	}
+	b, err := json.Marshal(syncspec.TagCatalogPayload{Entries: entries})
+	if err != nil {
+		b = []byte(`{"entries":[]}`)
+	}
+	if err := AppendChange(tx, seq, userID, syncspec.EntityTypeTagCatalog, nil, "UPDATE", 0, string(b), deviceID); err != nil {
+		return 0, err
+	}
+	return seq, nil
+}
+
 // BumpNoteVersionTx 服务端语义版本推进（实体写后由事件产出方调用；单一实现供 app/sync 共用）。
 func BumpNoteVersionTx(tx *sql.Tx, noteID int64) (int64, error) {
 	if _, err := tx.Exec("UPDATE notes SET version = version + 1 WHERE id = ?", noteID); err != nil {

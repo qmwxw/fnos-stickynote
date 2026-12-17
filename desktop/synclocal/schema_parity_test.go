@@ -28,6 +28,7 @@ var requiredCols = map[string][]string{
 	"uploads":      {"filename", "user_id", "size", "status", "sha256"},
 	"note_uploads": {"note_id", "filename"},
 	"note_tags":    {"note_id", "tag"},
+	"user_tags":    {"id", "user_id", "name", "sort_order", "is_explicit", "created_at"},
 }
 
 func TestProductionSchemaCoversSyncSurface(t *testing.T) {

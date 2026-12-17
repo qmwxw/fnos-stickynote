@@ -8,14 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
-	"time"
-
-	"stickynote/crypto"
 	"stickynote/logger"
 	"stickynote/model"
 	"stickynote/webdav"
+	"strings"
+	"sync"
+	"time"
 )
 
 // 备份服务层（切片 2）：把切片 1 的本地产档引擎、webdav 传输、model 记录层编排成
@@ -60,137 +58,6 @@ func (m *Manager) IsRunning() bool {
 	return m.running
 }
 
-// DownloadArchive 从某备份的一个 VERIFIED 目标把归档 .snbak 全量取回（离线恢复/下载用）。
-// V1 全量入内存（受归档帽 256MB 约束）。返回字节 + 建议文件名。
-func (m *Manager) DownloadArchive(backupID string) ([]byte, string, error) {
-	targetID, remotePath, ok, err := model.GetPlacementForDownload(backupID)
-	if err != nil {
-		return nil, "", err
-	}
-	if !ok || remotePath == "" {
-		return nil, "", fmt.Errorf("未找到备份 %s 的可下载副本（可能尚未上传成功或已被轮转删除）", backupID)
-	}
-	t, err := model.GetBackupTarget(targetID)
-	if err != nil {
-		return nil, "", err
-	}
-	c, err := m.clientFor(t)
-	if err != nil {
-		return nil, "", err
-	}
-	data, err := c.Get(remotePath)
-	if err != nil {
-		return nil, "", mapWebDAVErr(err)
-	}
-	return data, backupID + ".snbak", nil
-}
-
-// VerifyRemote 从远端取回归档做完整自检（GCM+AAD+逐文件哈希+integrity），确认存储副本仍可信。
-func (m *Manager) VerifyRemote(backupID string) error {
-	data, _, err := m.DownloadArchive(backupID)
-	if err != nil {
-		return err
-	}
-	tmp := filepath.Join(m.env.tmpDir(), "verify-"+backupID+".snbak")
-	if err := os.MkdirAll(m.env.tmpDir(), 0700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	defer os.Remove(tmp)
-	if _, err := VerifyArchive(m.env, tmp); err != nil {
-		return err
-	}
-	return nil
-}
-
-// DiscoverRemote 扫描某目标远端目录，把已存在的历史归档（*.index.json + 对应 .snbak）
-// 登记进本地快照账本 + placement(VERIFIED)，使「快照与下载 / 校验 / 下载 / 在线恢复」在
-// **清空数据或换机重装后**仍能看到并接管历史备份。
-//
-// 语义：
-//   - 发现只需读明文 index + HEAD 归档尺寸，**不需要主密钥**；但之后校验/下载/恢复需已导入正确主密钥。
-//   - placement 记 VERIFIED 与 runJob 的 VERIFIED 同义（对象在位 + index 自洽），非"已解密"。
-//   - 已存在的本地快照不覆盖（保留更丰富的 stats/status）；只补登本目标 placement。
-//   - 孤儿 index（无对应 .snbak）或尺寸不符（损坏）→ 跳过。
-func (m *Manager) DiscoverRemote(targetID int64) (int, error) {
-	t, err := model.GetBackupTarget(targetID)
-	if err != nil {
-		return 0, err
-	}
-	c, err := m.clientFor(t)
-	if err != nil {
-		return 0, err
-	}
-	dir := normalizeDir(t.RemotePath)
-	names, err := c.ListNames(dir)
-	if err != nil {
-		return 0, mapWebDAVErr(err)
-	}
-	added := 0
-	for _, name := range names {
-		if !strings.HasSuffix(name, ".index.json") {
-			continue
-		}
-		idxBytes, gerr := c.Get(dir + name)
-		if gerr != nil {
-			continue
-		}
-		xi, perr := ParseExternalIndex(idxBytes)
-		if perr != nil || xi.BackupID == "" {
-			continue
-		}
-		arcRemote := dir + xi.BackupID + ".snbak"
-		size, exists, herr := c.Head(arcRemote)
-		if herr != nil || !exists {
-			continue // ORPHAN：有 index 无归档
-		}
-		if xi.ArchiveSizeBytes > 0 && size != xi.ArchiveSizeBytes {
-			continue // 尺寸不符：归档损坏/被截断
-		}
-		if ex, _ := model.SnapshotExists(xi.BackupID); !ex {
-			ct, _ := time.Parse(time.RFC3339, xi.CreatedAt)
-			_ = model.InsertBackupSnapshot(model.BackupSnapshot{
-				BackupID:      xi.BackupID,
-				CreatedAt:     ct,
-				Trigger:       "discovered",
-				ArchiveSha256: xi.ArchiveSha256,
-				SizeBytes:     xi.ArchiveSizeBytes,
-				AppVersion:    xi.AppVersion,
-				SchemaVersion: xi.SchemaVersion,
-				Status:        "DISCOVERED",
-			})
-			added++
-		}
-		_ = model.UpsertBackupPlacement(xi.BackupID, targetID, "VERIFIED", arcRemote, "")
-	}
-	return added, nil
-}
-
-// DiscoverAllEnabled 对所有启用目标做远端发现，返回新登记快照总数（单目标失败不影响其余）。
-func (m *Manager) DiscoverAllEnabled() (int, error) {
-	targets, err := model.ListBackupTargets()
-	if err != nil {
-		return 0, err
-	}
-	total := 0
-	var lastErr error
-	for _, t := range targets {
-		if !t.Enabled {
-			continue
-		}
-		n, derr := m.DiscoverRemote(t.ID)
-		if derr != nil {
-			lastErr = derr
-			logger.Error("backup discover target %d failed: %v", t.ID, derr)
-			continue
-		}
-		total += n
-	}
-	return total, lastErr
-}
-
 // ---- 互斥 ----
 
 func (m *Manager) tryBegin() bool {
@@ -219,44 +86,6 @@ func (m *Manager) Lock() error {
 }
 
 func (m *Manager) Unlock() { m.end() }
-
-// ---- 凭据加解密 ----
-
-func (m *Manager) credKey() ([]byte, error) {
-	mk, err := LoadOrCreateMasterKey(m.env.DataDir)
-	if err != nil {
-		return nil, err
-	}
-	return crypto.DeriveKey(mk, credentialKeyInfo)
-}
-
-// EncryptSecret 加密明文 WebDAV 密码（入库前调）。
-func (m *Manager) EncryptSecret(plain string) (string, error) {
-	if plain == "" {
-		return "", nil
-	}
-	k, err := m.credKey()
-	if err != nil {
-		return "", err
-	}
-	return crypto.EncryptRaw([]byte(plain), k)
-}
-
-// DecryptSecret 解密库里的密码密文（构造客户端时调）。
-func (m *Manager) DecryptSecret(enc string) (string, error) {
-	if enc == "" {
-		return "", nil
-	}
-	k, err := m.credKey()
-	if err != nil {
-		return "", err
-	}
-	b, err := crypto.DecryptRaw(enc, k)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
 
 // ---- 目标安全门控 + 客户端构造 ----
 
@@ -568,68 +397,6 @@ func (m *Manager) PruneTarget(targetID int64) (int, []string, error) {
 	return deleted, warnings, nil
 }
 
-// DeleteSnapshot 手动删除一份备份（用户点「删除备份」）。遍历该 backup_id 在**所有目标**
-// 上的放置，逐个删远端 .snbak + .index.json（尽力而为：单目标连不上/凭据失效不阻断其余，
-// 404 视作幂等成功），最后删本地快照行——placement 经 FK ON DELETE CASCADE 自动清空。
-//
-// 语义与边界：
-//   - 运行互斥：备份/恢复/密钥操作进行中禁止删除（避免与 upload/prune 竞争同一远端对象）。
-//   - 本地行必删：即使部分远端删除失败，本地快照行仍删除（用户明确要"从列表移除"）；
-//     删不掉的远端对象成为孤儿，下次「从远端发现」可重新登记（可接受，不静默吞错）。
-//   - 返回 (deletedRemote, warnings, err)：deletedRemote=成功删除远端归档的目标数，
-//     warnings=各目标失败原因（供 handler 透传前端提示），err=本地删行等致命错误。
-func (m *Manager) DeleteSnapshot(backupID string) (int, []string, error) {
-	if !m.tryBegin() {
-		return 0, nil, ErrAlreadyRunning
-	}
-	defer m.end()
-
-	placements, err := model.ListBackupPlacements(backupID)
-	if err != nil {
-		return 0, nil, err
-	}
-	deleted := 0
-	var warnings []string
-	for _, p := range placements {
-		t, gerr := model.GetBackupTarget(p.TargetID)
-		if gerr != nil {
-			// 目标行已不存在：远端对象无从定位，跳过（placement 随快照行级联清除）。
-			warnings = append(warnings, fmt.Sprintf("目标 #%d 已不存在，跳过其远端删除", p.TargetID))
-			continue
-		}
-		c, cerr := m.clientFor(t)
-		if cerr != nil {
-			warnings = append(warnings, fmt.Sprintf("目标「%s」连接失败：%v", t.Name, cerr))
-			continue
-		}
-		dir := normalizeDir(t.RemotePath)
-		arcRemote := dir + backupID + ".snbak"
-		idxRemote := dir + backupID + ".index.json"
-		aerr := c.Delete(arcRemote)
-		ierr := c.Delete(idxRemote)
-		// 404 = 对象本就不在，视作已删（幂等）。
-		aOK := aerr == nil || webdav.IsNotFound(aerr)
-		iOK := ierr == nil || webdav.IsNotFound(ierr)
-		if aOK && iOK {
-			deleted++
-			continue
-		}
-		msg := fmt.Sprintf("目标「%s」远端删除未完全成功：", t.Name)
-		if !aOK {
-			msg += fmt.Sprintf("归档(%v)；", aerr)
-		}
-		if !iOK {
-			msg += fmt.Sprintf("索引(%v)；", ierr)
-		}
-		warnings = append(warnings, msg)
-	}
-	// 本地行必删（placement 级联清空）。
-	if derr := model.DeleteBackupSnapshot(backupID); derr != nil {
-		return deleted, warnings, derr
-	}
-	return deleted, warnings, nil
-}
-
 // ---- 磁盘预检 ----
 
 func (m *Manager) preflightDisk() error {
@@ -643,110 +410,6 @@ func (m *Manager) preflightDisk() error {
 		SafetyMargin:   64 << 20,
 	}
 	return CheckDiskSpace(m.env.DataDir, req)
-}
-
-// ---- 主密钥四操作（全局互斥；备份运行中禁止）----
-
-// ExportKey 生成可下载的备份主密钥文本（含 instance_id/kid 供灾难定位）。
-func (m *Manager) ExportKey() (string, error) {
-	if !m.tryBegin() {
-		return "", ErrAlreadyRunning
-	}
-	defer m.end()
-	mk, err := LoadOrCreateMasterKey(m.env.DataDir)
-	if err != nil {
-		return "", err
-	}
-	inst, err := LoadOrCreateInstanceID(m.env.DataDir)
-	if err != nil {
-		return "", err
-	}
-	return ExportBundle(mk, inst), nil
-}
-
-// adoptMaster 用 newMaster 覆盖磁盘主密钥，并把所有已存的 WebDAV 目标凭据从旧主密钥
-// 派生的 credential-store 子密钥**重包**到新主密钥，避免换钥后目标密码解不开。
-// 调用方须已持运行锁（ImportKey / RegenerateKey 内部调用）。
-//
-// 真机教训：用户最自然的顺序是"建目标→测通→导入旧主密钥→发现历史备份"，而目标密码是
-// 用导入前的主密钥加密的；若换钥不重包凭据，之后 clientFor→DecryptSecret 会
-// "message authentication failed"，发现/备份/恢复全部连带失效。
-func (m *Manager) adoptMaster(newMaster []byte) error {
-	var oldCred []byte
-	if om, err := ReadMasterKey(m.env.DataDir); err == nil {
-		oldCred, err = crypto.DeriveKey(om, credentialKeyInfo)
-		if err != nil {
-			return err
-		}
-	}
-	newCred, err := crypto.DeriveKey(newMaster, credentialKeyInfo)
-	if err != nil {
-		return err
-	}
-	targets, err := model.ListBackupTargets()
-	if err != nil {
-		return err
-	}
-	for _, t := range targets {
-		if t.SecretEncrypted == "" {
-			continue
-		}
-		if oldCred == nil {
-			return fmt.Errorf("目标 %d 有已存凭据但本机无旧主密钥，无法重包（请重填 WebDAV 密码）", t.ID)
-		}
-		plain, derr := crypto.DecryptRaw(t.SecretEncrypted, oldCred)
-		if derr != nil {
-			return fmt.Errorf("重包目标 %d 凭据失败（旧主密钥解不开，可能已换过钥）: %w", t.ID, derr)
-		}
-		enc, e := crypto.EncryptRaw(plain, newCred)
-		if e != nil {
-			return e
-		}
-		t.SecretEncrypted = enc
-		if e := model.UpdateBackupTarget(t); e != nil {
-			return fmt.Errorf("更新目标 %d 失败: %w", t.ID, e)
-		}
-	}
-	return SetMasterKey(m.env.DataDir, newMaster)
-}
-
-// ImportKey 用导出的密钥文本覆盖当前主密钥/instance（同机重建或换盘后接管旧归档）。
-// 换钥同时重包已存目标凭据，保证导入后仍能连远端发现/下载/恢复。返回导入后的 kid。
-func (m *Manager) ImportKey(text string) (kid string, err error) {
-	if !m.tryBegin() {
-		return "", ErrAlreadyRunning
-	}
-	defer m.end()
-	mk, inst, err := ParseExportBundle(text)
-	if err != nil {
-		return "", err
-	}
-	if err := m.adoptMaster(mk); err != nil {
-		return "", err
-	}
-	if inst != "" {
-		if err := SetInstanceID(m.env.DataDir, inst); err != nil {
-			return "", err
-		}
-	}
-	return MasterKeyKid(mk), nil
-}
-
-// RegenerateKey 生成全新随机主密钥并回写（会令既有归档不可解）。换钥时同样重包目标凭据，
-// 保住已存目标可用。破坏性：仅在"明确要废弃历史归档"时使用。
-func (m *Manager) RegenerateKey() (kid string, err error) {
-	if !m.tryBegin() {
-		return "", ErrAlreadyRunning
-	}
-	defer m.end()
-	newKey, err := randomBytes(masterKeyLen)
-	if err != nil {
-		return "", err
-	}
-	if err := m.adoptMaster(newKey); err != nil {
-		return "", err
-	}
-	return MasterKeyKid(newKey), nil
 }
 
 // ---- 启动期崩溃扫描 ----

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getTags, renameTag, deleteTag } from '@/api/note'
+import { getTags, createTag, moveTag, renameTag, deleteTag } from '@/api/note'
 import { message } from '@/utils/message'
 
 /**
@@ -18,7 +18,8 @@ export const useTagStore = defineStore('tag', () => {
     try {
       const { data } = await getTags()
       const list = Array.isArray(data?.tags) ? data.tags : []
-      tags.value = [...list].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+      // v2.7.3：严格保留后端 user_tags.sort_order 顺序，不再强制前端按拼音重排
+      tags.value = [...list]
       loaded.value = true
       return tags.value
     } catch {
@@ -36,6 +37,49 @@ export const useTagStore = defineStore('tag', () => {
 
   function bumpTagRefresh() {
     tagRefreshTick.value++
+  }
+
+  async function createNewTag(name) {
+    const clean = (name || '').trim()
+    if (!clean) {
+      message.warning('标签名称不能为空')
+      return null
+    }
+    if (/[,，]/.test(clean)) {
+      message.warning('标签名称不能包含逗号')
+      return null
+    }
+    if (clean.length > 50) {
+      message.warning('标签名称不能超过 50 个字')
+      return null
+    }
+    try {
+      const { data } = await createTag(clean)
+      const created = data?.tag || clean
+      await loadTags()
+      message.success('标签创建成功')
+      return created
+    } catch (e) {
+      message.error(e?.response?.data?.error || '新建标签失败')
+      return null
+    }
+  }
+
+  async function moveTagTo(tag, position) {
+    const clean = (tag || '').trim()
+    if (!clean) return false
+    try {
+      const { data } = await moveTag(clean, position)
+      if (Array.isArray(data?.tags)) {
+        tags.value = [...data.tags]
+      } else {
+        await loadTags()
+      }
+      return true
+    } catch (e) {
+      message.error(e?.response?.data?.error || '调整标签排序失败')
+      return false
+    }
   }
 
   async function renameTagByName(oldTag, newTag) {
@@ -92,6 +136,8 @@ export const useTagStore = defineStore('tag', () => {
     selectTag,
     clearActiveTag,
     bumpTagRefresh,
+    createNewTag,
+    moveTagTo,
     renameTagByName,
     removeTagByName
   }

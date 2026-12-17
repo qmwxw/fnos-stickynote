@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"time"
 
+	"stickynote/model"
 	"stickynote/syncspec"
 )
 
@@ -432,6 +433,21 @@ func EnqueueFolderOrderOpTx(tx *sql.Tx) error {
 // EnqueueFolderOrderOpScopedTx 在同级文件夹排序事务内入队。
 func EnqueueFolderOrderOpScopedTx(tx *sql.Tx, parentID *int64) error {
 	return EnqueueFolderOrderOpScoped(tx, parentID)
+}
+
+// EnqueueTagCatalogOpTx 在标签目录/排序写事务内将完整 TAG_CATALOG 快照入队（v2.7.3）。
+func EnqueueTagCatalogOpTx(tx *sql.Tx, userID int64) error {
+	entries, err := model.ExportUserTagCatalogTx(tx, userID)
+	if err != nil {
+		return fmt.Errorf("export tag catalog: %w", err)
+	}
+	payload, err := json.Marshal(syncspec.TagCatalogPayload{Entries: entries})
+	if err != nil {
+		return fmt.Errorf("marshal tag catalog payload: %w", err)
+	}
+	_, err = tx.Exec(`INSERT INTO sync_outbox (op_id, entity_type, entity_sync_id, operation, base_version, payload)
+		VALUES (?, 'TAG_CATALOG', '', 'UPDATE', NULL, ?)`, randID(), string(payload))
+	return err
 }
 
 // addConflict 记一条冲突。entityType/operation 是处置面的前提（applyNoteChange/applyFolderChange

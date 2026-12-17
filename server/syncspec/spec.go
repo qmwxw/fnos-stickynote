@@ -46,6 +46,7 @@ const (
 	EntityTypeNote        = "NOTE"
 	EntityTypeFolder      = "FOLDER"
 	EntityTypeFolderOrder = "FOLDER_ORDER" // 集合级 op：entity_sync_id=NULL 视作单例键（ADR-002 R4）
+	EntityTypeTagCatalog  = "TAG_CATALOG"  // v2.7.3 集合级 op：用户标签目录与排序（entity_sync_id=NULL 单例键）
 )
 
 // ---- push ----
@@ -156,4 +157,16 @@ type FolderOrderPayload struct {
 	Order        []string           `json:"order"`
 	Bases        map[string]int64   `json:"bases,omitempty"`
 	Versions     []FolderVersionRef `json:"versions,omitempty"`
+}
+
+// ---- canonical tag catalog payload（v2.7.3 标签目录与排序）----
+
+type TagCatalogEntry struct {
+	Name       string `json:"name"`
+	SortOrder  int    `json:"sort_order"`
+	IsExplicit bool   `json:"is_explicit"`
+}
+
+type TagCatalogPayload struct {
+	Entries []TagCatalogEntry `json:"entries"`
 }

@@ -4,6 +4,16 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.3
+
+- Mobile tag filter & management: added a tag filter button (`TagFilterDropdown.vue`) next to the folder filter in `/notes-list` that syncs the left header title to `[tag icon] <tag>` (mutually exclusive with folder filter); added top-level "New Tag" and "Manage Tags" entries (`TagManageDialog.vue`) matching "Manage Folders" (move up/down, rename, delete).
+- Full tag lifecycle & cross-device sync: added the `user_tags` per-user catalog table (`POST /api/notes/tags`, `PUT /api/notes/tags/move`) supporting empty explicit tags and persistent custom ordering across PC/Web/Mobile while preserving locked-folder privacy; added sidebar `+ New Tag` button and 4-direction context menu sorting (`Move Up / Down / Top / Bottom`); synchronized across devices via `TAG_CATALOG` ops and Bootstrap snapshot projection.
+- Windows desktop self-signed HTTPS certificate trust & manager: added fail-closed TLS verification with explicit certificate risk dialog (showing host, exact error category, Subject/Issuer, validity, and SHA-256 fingerprint), per-host SHA-256 pinning persisted outside Bootstrap generations, automatic re-prompt on cert rotation, and a permanent "Trusted Certificates" manager modal (`TrustedCertsDialog.vue`) in Account & Device for viewing, revoking, or clearing all trusted certs.
+- Windows desktop crash fix: replaced HTML `<input type="file">` with native Wails `OpenFileDialog` (`PickAndImportNote`, `PickAndUploadImage`) to eliminate instant client crashes when closing file dialogs (Open / Cancel / ESC) under WebView2 Evergreen.
+- Global browser context menu guard: added `contextMenuGuard.js` across both Web and Windows desktop to suppress native browser right-click menus on blank areas, toolbars, and buttons while preserving all custom context menus and allowing native right-click on text inputs, non-table editor paragraphs, and active text selections.
+- Codebase maintainability (`TD-008 ~ TD-015` paid off): split all 8 oversized hotspot files (`sync_bindings.go`, `main.go`, `upgrade.go`, `bootstrap.go`, `worker.go`, `snapshot.go`, `manager.go`, `AppSidebar.vue`) below soft limits (`hotspot_lines.py` PASS with `FAIL=0, WARN=0`).
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.2
 
 - Pinned notes collapse toggle: `ListNotes` (FTS & non-FTS paths) returns exact `pinned_total`; when more than 5 notes are pinned in the workspace sidebar, the pinned section defaults to showing the first 5 with an "展开置顶（N）/ 收起置顶（N）" toggle that resets on folder/tag/search/page change.

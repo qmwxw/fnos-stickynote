@@ -2339,6 +2339,15 @@ def main():
         s, j_tags40, _, _ = req("GET", "/api/notes/tags", cookies=sca)
         tlist40 = (j_tags40 or {}).get("tags", []) or []
         check("40.7 删除后新烟标消失、保留烟标仍在", "新烟标" not in tlist40 and "保留烟标" in tlist40, str(tlist40))
+        # 2.7.3 新建独立标签 + 排序（POST /api/notes/tags + PUT /api/notes/tags/move）
+        s, j_ct, _, _ = req("POST", "/api/notes/tags", {"name": "空烟标"}, cookies=sca)
+        check("40.8 POST /api/notes/tags 新建独立标签成功 201", s == 201 and (j_ct or {}).get("tag") == "空烟标", f"status={s} {j_ct}")
+        s, _, _, _ = req("POST", "/api/notes/tags", {"name": "空烟标"}, cookies=sca)
+        check("40.9 同名重复新建返回 409", s == 409, f"status={s}")
+        s, j_mv, _, _ = req("PUT", "/api/notes/tags/move", {"tag": "空烟标", "position": "top"}, cookies=sca)
+        mv_tags = (j_mv or {}).get("tags") or []
+        check("40.10 PUT /api/notes/tags/move 置顶排序成功", s == 200 and len(mv_tags) >= 2 and mv_tags[0] == "空烟标", f"status={s} {j_mv}")
+        req("DELETE", "/api/notes/tags", {"tag": "空烟标"}, cookies=sca)
         req("DELETE", f"/api/notes/{n40_1}", cookies=sca)
         req("DELETE", f"/api/notes/{n40_2}", cookies=sca)
 

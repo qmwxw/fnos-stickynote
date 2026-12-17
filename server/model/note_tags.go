@@ -140,6 +140,9 @@ func RenameTagTx(tx *sql.Tx, userID int64, oldTag, newTag string, granted ...map
 		}
 		affected = append(affected, row.id)
 	}
+	if err := syncUserTagOnRenameTx(tx, userID, oldClean, newClean); err != nil {
+		return nil, err
+	}
 	return affected, nil
 }
 
@@ -174,6 +177,9 @@ func DeleteTagTx(tx *sql.Tx, userID int64, tag string, granted ...map[int64]stru
 			return nil, err
 		}
 		affected = append(affected, row.id)
+	}
+	if err := syncUserTagOnDeleteTx(tx, userID, clean); err != nil {
+		return nil, err
 	}
 	return affected, nil
 }

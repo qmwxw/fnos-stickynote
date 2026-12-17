@@ -231,6 +231,7 @@ import AppSidebar from '@/components/AppSidebar.vue'
 import AboutDialog from '@/components/AboutDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useFolderStore } from '@/stores/folder'
+import { useTagStore } from '@/stores/tag'
 import { useTheme } from '@/composables/useTheme'
 import { message } from '@/utils/message'
 import { showAbout } from '@/composables/useAbout' // v21.168：移动端「关于」入口
@@ -240,6 +241,7 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const folderStore = useFolderStore()
+const tagStore = useTagStore()
 const { isDark, toggleTheme } = useTheme()
 const config = useConfigStore() // F-6：页头应用标题读取全局 siteTitle，随高级设置即时更新
 
@@ -266,6 +268,7 @@ onUnmounted(() => {
 //          NotesView 使用（移动端文件夹栏整个移除），保留以免破坏 store 契约。
 // v21.208：移动端点击应用名改为进入「全部笔记」（原为「我的笔记」文件夹）。
 function goHome() {
+  tagStore.clearActiveTag()
   if (isMobile.value) {
     folderStore.selectFolder('all')
     router.push('/notes-list')

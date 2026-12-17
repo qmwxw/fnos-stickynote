@@ -36,6 +36,8 @@ const ERROR_RULES = [
   [/file type rejected/i, 400, 'FILE_TYPE_REJECTED', '不支持的文件类型'],
   [/invalid folder/i, 400, 'INVALID_FOLDER', '文件夹不存在'],
   [/invalid tag/i, 400, 'INVALID_TAG', '标签名称无效'],
+  [/tag already exists/i, 409, 'TAG_EXISTS', '标签已存在'],
+  [/tag not found/i, 404, 'TAG_NOT_FOUND', '标签不存在'],
   [/两次输入的密码不一致/, 400, 'PASSWORD_MISMATCH', '两次输入的密码不一致'],
   [/密码过长/, 400, 'PASSWORD_INVALID', '密码过长'],
   // 导入（ImportNote 绑定）：Go 侧中文文案直接面向用户
@@ -101,6 +103,16 @@ const ROUTES = [
     return { data: await svc().ListNotes(num(p.page, 1), num(p.page_size, 20), p.q || '', p.tag || '', p.sort_by || 'updated_at', normFolder(p.folder_id)) }
   }],
   ['GET', /^\/notes\/tags$/, async () => ({ data: { tags: await svc().ListTags() } })],
+  ['POST', /^\/notes\/tags$/, async (m, c) => {
+    const b = bodyOf(c)
+    const tag = await svc().CreateTag(b.name || '')
+    return { data: { message: '创建成功', tag }, status: 201 }
+  }],
+  ['PUT', /^\/notes\/tags\/move$/, async (m, c) => {
+    const b = bodyOf(c)
+    const tags = await svc().MoveTag(b.tag || '', b.position || '')
+    return { data: { message: '排序已更新', tags } }
+  }],
   ['PUT', /^\/notes\/tags$/, async (m, c) => {
     const b = bodyOf(c)
     const updated = await svc().RenameTag(b.old_tag || '', b.new_tag || '')

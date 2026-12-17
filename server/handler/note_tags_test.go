@@ -75,4 +75,47 @@ func TestTagRenameDeleteAndPinnedTotalHandlers(t *testing.T) {
 	if len(tags) != 1 || tags[0] != "保留" {
 		t.Fatalf("GetAllTags after delete = %v, want [保留]", tags)
 	}
+
+	// POST /api/notes/tags 新建独立标签（201 / 重复 409 / 非法 400）
+	cNew, wNew := newNoteContext("POST", "/api/notes/tags", `{"name":"项目"}`)
+	CreateTag(cNew)
+	if wNew.Code != http.StatusCreated {
+		t.Fatalf("CreateTag got %d: %s", wNew.Code, wNew.Body.String())
+	}
+	cDup, wDup := newNoteContext("POST", "/api/notes/tags", `{"name":"项目"}`)
+	CreateTag(cDup)
+	if wDup.Code != http.StatusConflict {
+		t.Fatalf("CreateTag dup got %d, want 409", wDup.Code)
+	}
+	cBadNew, wBadNew := newNoteContext("POST", "/api/notes/tags", `{"name":"a,b"}`)
+	CreateTag(cBadNew)
+	if wBadNew.Code != http.StatusBadRequest {
+		t.Fatalf("CreateTag invalid got %d, want 400", wBadNew.Code)
+	}
+
+	// PUT /api/notes/tags/move 调整顺序（200 / 不存在 404 / 非法位置 400）
+	cMove, wMove := newNoteContext("PUT", "/api/notes/tags/move", `{"tag":"项目","position":"top"}`)
+	MoveTag(cMove)
+	if wMove.Code != http.StatusOK {
+		t.Fatalf("MoveTag got %d: %s", wMove.Code, wMove.Body.String())
+	}
+	var moveResp struct {
+		Tags []string `json:"tags"`
+	}
+	if err := json.Unmarshal(wMove.Body.Bytes(), &moveResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(moveResp.Tags) != 2 || moveResp.Tags[0] != "项目" || moveResp.Tags[1] != "保留" {
+		t.Fatalf("MoveTag tags = %v, want [项目 保留]", moveResp.Tags)
+	}
+	cNF, wNF := newNoteContext("PUT", "/api/notes/tags/move", `{"tag":"不存在","position":"up"}`)
+	MoveTag(cNF)
+	if wNF.Code != http.StatusNotFound {
+		t.Fatalf("MoveTag missing got %d, want 404", wNF.Code)
+	}
+	cBadPos, wBadPos := newNoteContext("PUT", "/api/notes/tags/move", `{"tag":"项目","position":"sideways"}`)
+	MoveTag(cBadPos)
+	if wBadPos.Code != http.StatusBadRequest {
+		t.Fatalf("MoveTag bad position got %d, want 400", wBadPos.Code)
+	}
 }

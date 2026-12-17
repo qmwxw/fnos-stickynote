@@ -51,6 +51,16 @@
         v-if="!collapsed"
         class="sb-item-text"
       >标签</span>
+      <button
+        v-if="!collapsed"
+        type="button"
+        class="sb-add-btn"
+        title="新建标签"
+        aria-label="新建标签"
+        @click.stop="openCreateTagDialog"
+      >
+        <el-icon><Plus /></el-icon>
+      </button>
     </div>
 
     <div
@@ -58,7 +68,7 @@
       class="sb-tag-list"
     >
       <div
-        v-for="tag in tags"
+        v-for="(tag, idx) in tags"
         :key="tag"
         class="sb-tag-item"
         :class="{
@@ -67,7 +77,7 @@
         }"
         :title="tag"
         @click="$emit('select', tag)"
-        @contextmenu.prevent.stop="openTagContextMenu($event, tag)"
+        @contextmenu.prevent.stop="openTagContextMenu($event, tag, idx)"
       >
         <span class="sb-tag-name">{{ tag }}</span>
       </div>
@@ -84,6 +94,8 @@
       :x="tagCtx.x"
       :y="tagCtx.y"
       :tag="tagCtx.tag"
+      :index="tagCtx.index"
+      :total="tags.length"
       @close="closeTagContextMenu"
       @command="handleTagCmd"
     />
@@ -93,7 +105,7 @@
 <script setup>
 import { ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { CaretRight } from '@element-plus/icons-vue'
+import { CaretRight, Plus } from '@element-plus/icons-vue'
 import { useTagStore } from '@/stores/tag'
 import { message } from '@/utils/message'
 import TagContextMenu from '@/components/TagContextMenu.vue'
@@ -106,33 +118,52 @@ defineProps({
   activeTag: { type: String, default: '' }
 })
 
-defineEmits(['toggle-expand', 'expand-from-icon', 'select'])
+const emit = defineEmits(['toggle-expand', 'expand-from-icon', 'select', 'ensure-expanded'])
 
 const tagStore = useTagStore()
-const tagCtx = ref({ visible: false, x: 0, y: 0, tag: '' })
+const tagCtx = ref({ visible: false, x: 0, y: 0, tag: '', index: -1 })
 
-function openTagContextMenu(ev, tag) {
-  tagCtx.value = { visible: true, x: ev.clientX, y: ev.clientY, tag }
+function validateTagInput(v) {
+  const clean = (v || '').trim()
+  if (!clean) return '标签名称不能为空'
+  if (/[,，]/.test(clean)) return '标签名称不能包含逗号'
+  if (clean.length > 50) return '标签名称不能超过 50 个字'
+  return true
+}
+
+async function openCreateTagDialog() {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入标签名称', '新建标签', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '请输入标签名称',
+      inputValidator: validateTagInput
+    })
+    const created = await tagStore.createNewTag(value)
+    if (created) emit('ensure-expanded')
+  } catch { /* cancel */ }
+}
+
+function openTagContextMenu(ev, tag, index) {
+  tagCtx.value = { visible: true, x: ev.clientX, y: ev.clientY, tag, index }
 }
 
 function closeTagContextMenu() {
-  tagCtx.value = { visible: false, x: 0, y: 0, tag: '' }
+  tagCtx.value = { visible: false, x: 0, y: 0, tag: '', index: -1 }
 }
 
 async function handleTagCmd(cmd, tag) {
+  if (cmd === 'up' || cmd === 'down' || cmd === 'top' || cmd === 'bottom') {
+    await tagStore.moveTagTo(tag, cmd)
+    return
+  }
   if (cmd === 'rename') {
     try {
       const { value } = await ElMessageBox.prompt('请输入新的标签名称', '重命名标签', {
         inputValue: tag,
         confirmButtonText: '确定',
         cancelButtonText: '取消',
-        inputValidator: (v) => {
-          const clean = (v || '').trim()
-          if (!clean) return '标签名称不能为空'
-          if (/[,，]/.test(clean)) return '标签名称不能包含逗号'
-          if (clean.length > 50) return '标签名称不能超过 50 个字'
-          return true
-        }
+        inputValidator: validateTagInput
       })
       await tagStore.renameTagByName(tag, value)
     } catch { /* cancel */ }
@@ -192,6 +223,25 @@ async function handleTagCmd(cmd, tag) {
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 14px;
+}
+
+.sb-add-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sb-add-btn:hover {
+  background: var(--primary-color);
+  color: #fff;
 }
 
 :global(.app-sidebar.collapsed) .sb-tags-header {

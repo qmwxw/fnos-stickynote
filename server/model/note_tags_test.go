@@ -111,12 +111,12 @@ func TestTagSortRenameDeleteAndLockedFolderBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. GetAllTags 稳定排序 + 含加密笔记标签 + 排除锁定文件夹专属标签
+	// 1. GetAllTags 按 user_tags.sort_order 稳定排序（写入顺序 zeta → alpha → beta）+ 含加密笔记标签 + 排除锁定文件夹专属标签
 	tags, err := GetAllTags(uid)
 	if err != nil {
 		t.Fatalf("GetAllTags: %v", err)
 	}
-	wantTags := []string{"alpha", "beta", "zeta"}
+	wantTags := []string{"zeta", "alpha", "beta"}
 	if !reflect.DeepEqual(tags, wantTags) {
 		t.Fatalf("GetAllTags = %v, want %v", tags, wantTags)
 	}
@@ -180,5 +180,124 @@ func TestTagSortRenameDeleteAndLockedFolderBoundary(t *testing.T) {
 	}
 	if !reflect.DeepEqual(tagsAfter, []string{"zeta"}) {
 		t.Fatalf("GetAllTags after delete = %v, want [zeta]", tagsAfter)
+	}
+}
+
+func TestUserTagCreateMoveEmptyRenameDeleteAndCatalog(t *testing.T) {
+	uid := initTagsPinTestDB(t)
+
+	// 1. 新建 3 个独立空标签
+	for _, name := range []string{"工作", "学习", "生活"} {
+		tx, err := database.DB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := CreateTagTx(tx, uid, " "+name+" ")
+		if err != nil {
+			tx.Rollback()
+			t.Fatalf("CreateTagTx(%s): %v", name, err)
+		}
+		if got != name {
+			tx.Rollback()
+			t.Fatalf("CreateTagTx got %q, want %q", got, name)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 同名重复新建返回 ErrTagExists
+	txDup, _ := database.DB.Begin()
+	if _, err := CreateTagTx(txDup, uid, "工作"); !errors.Is(err, ErrTagExists) {
+		t.Fatalf("duplicate CreateTagTx err = %v, want ErrTagExists", err)
+	}
+	txDup.Rollback()
+
+	// 2. 排序：top / down / bottom / up
+	move := func(tag, pos string) []string {
+		tx, err := database.DB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := MoveTagTx(tx, uid, tag, pos)
+		if err != nil {
+			tx.Rollback()
+			t.Fatalf("MoveTagTx(%s, %s): %v", tag, pos, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := move("生活", "top"); !reflect.DeepEqual(got, []string{"生活", "工作", "学习"}) {
+		t.Fatalf("top got %v", got)
+	}
+	if got := move("生活", "down"); !reflect.DeepEqual(got, []string{"工作", "生活", "学习"}) {
+		t.Fatalf("down got %v", got)
+	}
+	if got := move("工作", "bottom"); !reflect.DeepEqual(got, []string{"生活", "学习", "工作"}) {
+		t.Fatalf("bottom got %v", got)
+	}
+	if got := move("工作", "up"); !reflect.DeepEqual(got, []string{"生活", "工作", "学习"}) {
+		t.Fatalf("up got %v", got)
+	}
+
+	// 不存在的标签返回 ErrTagNotFound
+	txNF, _ := database.DB.Begin()
+	if _, err := MoveTagTx(txNF, uid, "不存在", "up"); !errors.Is(err, ErrTagNotFound) {
+		t.Fatalf("MoveTagTx missing err = %v, want ErrTagNotFound", err)
+	}
+	txNF.Rollback()
+
+	// 3. 空显式标签支持重命名且保留排序位次
+	txRen, _ := database.DB.Begin()
+	if _, err := RenameTagTx(txRen, uid, "工作", "项目"); err != nil {
+		txRen.Rollback()
+		t.Fatalf("RenameTagTx empty tag: %v", err)
+	}
+	if err := txRen.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := GetAllTags(uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(tags, []string{"生活", "项目", "学习"}) {
+		t.Fatalf("after empty rename = %v, want [生活 项目 学习]", tags)
+	}
+
+	// 4. 空显式标签支持删除
+	txDel, _ := database.DB.Begin()
+	if _, err := DeleteTagTx(txDel, uid, "项目"); err != nil {
+		txDel.Rollback()
+		t.Fatalf("DeleteTagTx empty tag: %v", err)
+	}
+	if err := txDel.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tags, _ = GetAllTags(uid)
+	if !reflect.DeepEqual(tags, []string{"生活", "学习"}) {
+		t.Fatalf("after empty delete = %v, want [生活 学习]", tags)
+	}
+
+	// 5. Export + ApplyTagCatalogTx 往返一致
+	txExp, _ := database.DB.Begin()
+	entries, err := ExportUserTagCatalogTx(txExp, uid)
+	txExp.Rollback()
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("ExportUserTagCatalogTx = %v, %v", entries, err)
+	}
+	reversed := append(entries[1:], entries[0])
+	txApp, _ := database.DB.Begin()
+	if err := ApplyTagCatalogTx(txApp, uid, reversed); err != nil {
+		txApp.Rollback()
+		t.Fatal(err)
+	}
+	if err := txApp.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tags, _ = GetAllTags(uid)
+	if !reflect.DeepEqual(tags, []string{"学习", "生活"}) {
+		t.Fatalf("after ApplyTagCatalogTx = %v, want [学习 生活]", tags)
 	}
 }

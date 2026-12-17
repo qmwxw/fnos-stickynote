@@ -51,6 +51,17 @@ vi.mock('@/stores/folderSecurity', () => ({
   })
 }))
 
+vi.mock('@/stores/tag', () => ({
+  useTagStore: () => ({
+    tags: [],
+    activeTag: '',
+    tagRefreshTick: 0,
+    loadTags: vi.fn().mockResolvedValue([]),
+    selectTag: vi.fn(),
+    clearActiveTag: vi.fn()
+  })
+}))
+
 vi.mock('@/utils/message', () => ({
   message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() }
 }))

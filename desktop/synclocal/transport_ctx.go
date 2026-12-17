@@ -67,6 +67,10 @@ const (
 // 短首字节靠 `ResponseHeaderTimeout` 实现（它在收到响应头时解除），
 // 这样"开始下载"之后就不再受它约束 —— 正是分阶段语义。
 func newBulkHTTP() *http.Client {
+	return newBulkHTTPForURL("")
+}
+
+func newBulkHTTPForURL(baseURL string) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSHandshakeTimeout = tlsHandshakeTimeout // 10s
 	tr.DialContext = (&net.Dialer{
@@ -80,6 +84,9 @@ func newBulkHTTP() *http.Client {
 	// "空闲连接刚被服务端/代理静默掐断"的时刻，复用出一条半开连接 →
 	// 表现为随机的 TLS/EOF 错。留出 1.5 倍余量让连接自然老化而非周期撞车。
 	tr.IdleConnTimeout = 90 * time.Second
+	if tlsCfg := buildTLSConfigForURL(baseURL); tlsCfg != nil {
+		tr.TLSClientConfig = tlsCfg
+	}
 	return &http.Client{Timeout: bulkTotalTimeout, Transport: tr}
 }
 
@@ -90,7 +97,7 @@ func newBulkHTTP() *http.Client {
 // `Login`/`Refresh` 走临时 Client），所以只能惰性挂在 `*Client` 上。
 func (cl *Client) bulkClient() *http.Client {
 	cl.bulkOnce.Do(func() {
-		cl.bulk = newBulkHTTP()
+		cl.bulk = newBulkHTTPForURL(cl.BaseURL)
 	})
 	return cl.bulk
 }
@@ -124,6 +131,9 @@ func (cl *Client) doWithContext(ctx context.Context, method, path string, reqBod
 		}
 		hinted := netErrHint(err)
 		log.Printf("[sync] transport error: %v", err)
+		if errors.Is(hinted, ErrCertVerify) {
+			return hinted
+		}
 		if errors.Is(hinted, ErrNetworkUnreachable) {
 			return hinted
 		}

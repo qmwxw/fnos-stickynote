@@ -74,8 +74,8 @@ func Push(c *gin.Context) {
 	seen := map[string]bool{}
 	for _, op := range req.Ops {
 		key := op.EntityType + "|" + op.EntitySyncID
-		// ADR-002 R4：FOLDER_ORDER 空 entity_sync_id 视作单例键，同样参与批内判重。
-		if op.EntitySyncID != "" || op.EntityType == syncspec.EntityTypeFolderOrder {
+		// ADR-002 R4：FOLDER_ORDER / TAG_CATALOG 空 entity_sync_id 视作单例键，同样参与批内判重。
+		if op.EntitySyncID != "" || op.EntityType == syncspec.EntityTypeFolderOrder || op.EntityType == syncspec.EntityTypeTagCatalog {
 			if seen[key] {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "duplicate entity op in batch", "code": CodeBatchProtocol})
 				return
@@ -141,6 +141,9 @@ func applyOp(uid int64, deviceID string, op PushOp) OpResult {
 	case syncspec.EntityTypeFolder, syncspec.EntityTypeFolderOrder:
 		// P1 批次2：文件夹实体/集合级 op 独立事务路径（同一提交纪律，push_folder.go）。
 		return applyFolderTx(uid, deviceID, op, reqHash)
+	case syncspec.EntityTypeTagCatalog:
+		// v2.7.3：用户标签目录与排序集合级 op（push_tag.go）。
+		return applyTagCatalogTx(uid, deviceID, op, reqHash)
 	default:
 		res.Code = CodeUnsupported
 		res.Error = "unsupported entity type"
@@ -356,6 +359,9 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	if err := model.SyncNoteTagsTx(tx, id, p.Tags); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
+	if err := model.EnsureUserTagsForNoteTx(tx, uid, p.Tags); err != nil {
+		return 0, 0, "INTERNAL", err.Error()
+	}
 	if err := database.SyncNoteUploadsTx(tx, id, uid, content); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
@@ -434,6 +440,9 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 		return 0, rv, code, "base_version mismatch"
 	}
 	if err := model.SyncNoteTagsTx(tx, noteID, p.Tags); err != nil {
+		return 0, 0, "INTERNAL", err.Error()
+	}
+	if err := model.EnsureUserTagsForNoteTx(tx, uid, p.Tags); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
 	if err := database.SyncNoteUploadsTx(tx, noteID, uid, content); err != nil {

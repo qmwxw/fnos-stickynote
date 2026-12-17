@@ -16,106 +16,149 @@
   <div class="notes-list-container">
     <div class="notes-list-header">
       <div class="header-left">
-        <h1 class="page-title">
-          <el-icon><Document /></el-icon>
-          <!-- v21.208：标题跟随当前文件夹（点击顶栏应用名进入时为「全部笔记」） -->
-          <span>{{ nlFolderLabel }}</span>
-        </h1>
-        <!-- v21.89 文件夹选择（用户确认：移动端点 LOGO 跳此页，文件夹选项在标题旁）。
-             项目标准边框样式：10px 圆角 + var(--border-light)，与页面其他控件一致 -->
-        <el-dropdown
-          trigger="click"
-          class="nl-folder-dropdown"
-          @command="handleFolderChange"
+        <h1
+          class="page-title"
+          :title="nlHeaderTitle"
         >
-          <button
-            class="nl-folder-trigger"
-            :title="nlFolderLabel"
-            :aria-label="nlFolderLabel"
+          <el-icon
+            v-if="activeTag"
+            class="page-title-tag-icon"
           >
-            <el-icon><Folder /></el-icon>
-            <el-icon class="nl-folder-caret">
-              <ArrowDown />
-            </el-icon>
-          </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="all">
-                <!-- v21.97：图标对齐 PC 端侧栏（全部笔记=Files） -->
-                <el-icon class="nl-f-new-icon">
-                  <Files />
-                </el-icon>
-                <span class="nl-f-item">全部笔记</span>
-                <el-icon
-                  v-if="folderStore.activeFolderId === 'all'"
-                  class="nl-f-check"
-                >
-                  <Check />
-                </el-icon>
-              </el-dropdown-item>
-              <!-- v21.96 需求：移动端新建文件夹入口，菜单放置在「全部笔记」下方 -->
-              <el-dropdown-item
-                command="__new_folder__"
-                divided
-              >
-                <el-icon class="nl-f-new-icon">
-                  <Plus />
-                </el-icon>
-                <span class="nl-f-item">新建文件夹</span>
-              </el-dropdown-item>
-              <!-- v21.108 P2-10：移动端文件夹管理入口（此前只能新建，建错无法改名/删除/排序） -->
-              <el-dropdown-item
-                v-if="folderStore.folders.length"
-                command="__manage_folders__"
-              >
-                <el-icon class="nl-f-new-icon">
-                  <Setting />
-                </el-icon>
-                <span class="nl-f-item">管理文件夹</span>
-              </el-dropdown-item>
-              <el-dropdown-item command="default">
-                <!-- v21.97：图标对齐 PC 端侧栏（我的笔记=Document） -->
-                <el-icon class="nl-f-new-icon">
-                  <Document />
-                </el-icon>
-                <span class="nl-f-item">我的笔记</span>
-                <el-icon
-                  v-if="folderStore.activeFolderId === 'default'"
-                  class="nl-f-check"
-                >
-                  <Check />
-                </el-icon>
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-for="f in (folderStore.flattenedTreeFolders || folderStore.customFolders)"
-                :key="f.id"
-                :command="f.id"
-              >
-                <span
-                  class="nl-f-indent"
-                  :style="{ paddingLeft: (((f.depth || 1) - 1) * 14) + 'px' }"
-                >
-                  <FolderBranchIcon
-                    v-if="(f.depth || 1) > 1"
-                    class="nl-branch-mark"
-                  />
-                  <!-- v21.97：图标对齐 PC 端侧栏（自定义文件夹=Folder；v2.3.0 锁定=Lock） -->
+            <svg
+              viewBox="0 0 24 24"
+              width="1em"
+              height="1em"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
+              <circle
+                cx="7.25"
+                cy="7.25"
+                r="1.15"
+                fill="currentColor"
+                stroke="none"
+              />
+              <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
+            </svg>
+          </el-icon>
+          <el-icon v-else>
+            <Document />
+          </el-icon>
+          <!-- v21.208 / v2.7.3-1：标题跟随当前文件夹或当前筛选标签 -->
+          <span class="page-title-text">{{ nlHeaderTitle }}</span>
+        </h1>
+        <!-- v21.89 文件夹选择 + v2.7.3-1 标签筛选（紧邻文件夹右侧，风格一致） -->
+        <div class="nl-filter-triggers">
+          <el-dropdown
+            trigger="click"
+            class="nl-folder-dropdown"
+            @command="handleFolderChange"
+          >
+            <button
+              class="nl-folder-trigger"
+              :title="nlFolderLabel"
+              :aria-label="nlFolderLabel"
+            >
+              <el-icon><Folder /></el-icon>
+              <el-icon class="nl-folder-caret">
+                <ArrowDown />
+              </el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="all">
+                  <!-- v21.97：图标对齐 PC 端侧栏（全部笔记=Files） -->
                   <el-icon class="nl-f-new-icon">
-                    <Lock v-if="folderStore.isFolderLocked(f)" />
-                    <Folder v-else />
+                    <Files />
                   </el-icon>
-                  <span class="nl-f-item">{{ f.name }}</span>
-                </span>
-                <el-icon
-                  v-if="folderStore.activeFolderId === f.id"
-                  class="nl-f-check"
+                  <span class="nl-f-item">全部笔记</span>
+                  <el-icon
+                    v-if="!activeTag && folderStore.activeFolderId === 'all'"
+                    class="nl-f-check"
+                  >
+                    <Check />
+                  </el-icon>
+                </el-dropdown-item>
+                <!-- v21.96 需求：移动端新建文件夹入口，菜单放置在「全部笔记」下方 -->
+                <el-dropdown-item
+                  command="__new_folder__"
+                  divided
                 >
-                  <Check />
-                </el-icon>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+                  <el-icon class="nl-f-new-icon">
+                    <Plus />
+                  </el-icon>
+                  <span class="nl-f-item">新建文件夹</span>
+                </el-dropdown-item>
+                <!-- v21.108 P2-10：移动端文件夹管理入口（此前只能新建，建错无法改名/删除/排序） -->
+                <el-dropdown-item
+                  v-if="folderStore.folders.length"
+                  command="__manage_folders__"
+                >
+                  <el-icon class="nl-f-new-icon">
+                    <Setting />
+                  </el-icon>
+                  <span class="nl-f-item">管理文件夹</span>
+                </el-dropdown-item>
+                <el-dropdown-item command="default">
+                  <!-- v21.97：图标对齐 PC 端侧栏（我的笔记=Document） -->
+                  <el-icon class="nl-f-new-icon">
+                    <Document />
+                  </el-icon>
+                  <span class="nl-f-item">我的笔记</span>
+                  <el-icon
+                    v-if="!activeTag && folderStore.activeFolderId === 'default'"
+                    class="nl-f-check"
+                  >
+                    <Check />
+                  </el-icon>
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-for="f in (folderStore.flattenedTreeFolders || folderStore.customFolders)"
+                  :key="f.id"
+                  :command="f.id"
+                >
+                  <span
+                    class="nl-f-indent"
+                    :style="{ paddingLeft: (((f.depth || 1) - 1) * 14) + 'px' }"
+                  >
+                    <FolderBranchIcon
+                      v-if="(f.depth || 1) > 1"
+                      class="nl-branch-mark"
+                    />
+                    <!-- v21.97：图标对齐 PC 端侧栏（自定义文件夹=Folder；v2.3.0 锁定=Lock） -->
+                    <el-icon class="nl-f-new-icon">
+                      <Lock v-if="folderStore.isFolderLocked(f)" />
+                      <Folder v-else />
+                    </el-icon>
+                    <span class="nl-f-item">{{ f.name }}</span>
+                  </span>
+                  <el-icon
+                    v-if="!activeTag && folderStore.activeFolderId === f.id"
+                    class="nl-f-check"
+                  >
+                    <Check />
+                  </el-icon>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <TagFilterDropdown
+            :tags="allTags"
+            :active-tag="activeTag"
+            @select="handleTagChange"
+          />
+        </div>
+        <TagManageDialog
+          v-model:create-visible="newTagDialogVisible"
+          v-model:manage-visible="manageTagsVisible"
+          :tags="allTags"
+          :is-mobile="isMobile"
+        />
         <!-- v21.96 + v2.7.1 需求：移动端新建 1/2/3 级文件夹弹窗 -->
         <el-dialog
           v-model="newFolderDialogVisible"
@@ -255,7 +298,7 @@
         <el-button
           class="import-btn"
           :icon="Upload"
-          @click="$refs.fileInput.click()"
+          @click="triggerImport"
         >
           <span>导入</span>
         </el-button>
@@ -661,6 +704,8 @@ import NotePager from '@/components/NotePager.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
 import FolderBranchIcon from '@/components/FolderBranchIcon.vue'
+import TagFilterDropdown from '@/components/TagFilterDropdown.vue'
+import TagManageDialog from '@/components/TagManageDialog.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
 import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
@@ -671,6 +716,7 @@ import '@/styles/notes-list-view.css'
 const {
   activeTag,
   allMode,
+  allTags,
   batchDelete,
   batchExport,
   batchExporting,
@@ -687,6 +733,8 @@ const {
   folderSecurity,
   folderStore,
   handleFolderChange,
+  handleTagChange,
+  triggerImport,
   handleImportFile,
   isMobile,
   listError,
@@ -699,6 +747,7 @@ const {
   newFolderParent,
   openNewFolderDialog,
   nlFolderLabel,
+  nlHeaderTitle,
   notes,
   onPageChange,
   onToggleAll,
@@ -740,6 +789,8 @@ const {
   listPwdInput,
   listPwdConfirm,
   listPwdLoading,
-  handleListPwdSubmit
+  handleListPwdSubmit,
+  newTagDialogVisible,
+  manageTagsVisible
 } = useNotesListView()
 </script>

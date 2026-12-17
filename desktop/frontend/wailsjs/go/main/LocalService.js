@@ -30,6 +30,10 @@ export function CheckForUpdates() {
   return window['go']['main']['LocalService']['CheckForUpdates']();
 }
 
+export function ClearAllTrustedCerts() {
+  return window['go']['main']['LocalService']['ClearAllTrustedCerts']();
+}
+
 export function ConflictList(arg1, arg2, arg3) {
   return window['go']['main']['LocalService']['ConflictList'](arg1, arg2, arg3);
 }
@@ -56,6 +60,10 @@ export function CreateFolderInParent(arg1, arg2) {
 
 export function CreateNote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['LocalService']['CreateNote'](arg1, arg2, arg3, arg4);
+}
+
+export function CreateTag(arg1) {
+  return window['go']['main']['LocalService']['CreateTag'](arg1);
 }
 
 export function DecryptFolder(arg1, arg2) {
@@ -146,6 +154,10 @@ export function ListTrash(arg1, arg2) {
   return window['go']['main']['LocalService']['ListTrash'](arg1, arg2);
 }
 
+export function ListTrustedCerts() {
+  return window['go']['main']['LocalService']['ListTrustedCerts']();
+}
+
 export function LocalLogin() {
   return window['go']['main']['LocalService']['LocalLogin']();
 }
@@ -166,6 +178,10 @@ export function MoveNote(arg1, arg2) {
   return window['go']['main']['LocalService']['MoveNote'](arg1, arg2);
 }
 
+export function MoveTag(arg1, arg2) {
+  return window['go']['main']['LocalService']['MoveTag'](arg1, arg2);
+}
+
 export function NotifyResume() {
   return window['go']['main']['LocalService']['NotifyResume']();
 }
@@ -180,6 +196,14 @@ export function OutboxList(arg1, arg2, arg3) {
 
 export function PermanentDeleteNote(arg1) {
   return window['go']['main']['LocalService']['PermanentDeleteNote'](arg1);
+}
+
+export function PickAndImportNote(arg1) {
+  return window['go']['main']['LocalService']['PickAndImportNote'](arg1);
+}
+
+export function PickAndUploadImage() {
+  return window['go']['main']['LocalService']['PickAndUploadImage']();
 }
 
 export function PinNote(arg1, arg2) {
@@ -234,6 +258,10 @@ export function RevalidateNow() {
   return window['go']['main']['LocalService']['RevalidateNow']();
 }
 
+export function RevokeTrustedCert(arg1) {
+  return window['go']['main']['LocalService']['RevokeTrustedCert'](arg1);
+}
+
 export function RuntimeStatus() {
   return window['go']['main']['LocalService']['RuntimeStatus']();
 }
@@ -268,6 +296,10 @@ export function SyncStatus() {
 
 export function TrashStats() {
   return window['go']['main']['LocalService']['TrashStats']();
+}
+
+export function TrustServerCert(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['LocalService']['TrustServerCert'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
 export function UnlockFolder(arg1, arg2) {

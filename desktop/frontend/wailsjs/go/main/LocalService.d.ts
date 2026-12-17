@@ -19,6 +19,8 @@ export function BootstrapStatus():Promise<bootstrap.PhaseState>;
 
 export function CheckForUpdates():Promise<main.UpdateCheckResult>;
 
+export function ClearAllTrustedCerts():Promise<void>;
+
 export function ConflictList(arg1:boolean,arg2:number,arg3:number):Promise<main.ConflictPage>;
 
 export function ConflictResolve(arg1:number,arg2:string,arg3:boolean):Promise<synclocal.ResolveResult>;
@@ -32,6 +34,8 @@ export function CreateFolder(arg1:string):Promise<model.Folder>;
 export function CreateFolderInParent(arg1:string,arg2:any):Promise<model.Folder>;
 
 export function CreateNote(arg1:string,arg2:string,arg3:string,arg4:any):Promise<model.Note>;
+
+export function CreateTag(arg1:string):Promise<string>;
 
 export function DecryptFolder(arg1:number,arg2:string):Promise<number>;
 
@@ -77,6 +81,8 @@ export function ListTags():Promise<Array<string>>;
 
 export function ListTrash(arg1:number,arg2:number):Promise<model.NoteListResponse>;
 
+export function ListTrustedCerts():Promise<Array<synclocal.TrustedCertRecord>>;
+
 export function LocalLogin():Promise<Record<string, any>>;
 
 export function Logout():Promise<void>;
@@ -87,6 +93,8 @@ export function MoveFolder(arg1:number,arg2:string):Promise<void>;
 
 export function MoveNote(arg1:number,arg2:any):Promise<number>;
 
+export function MoveTag(arg1:string,arg2:string):Promise<Array<string>>;
+
 export function NotifyResume():Promise<Record<string, any>>;
 
 export function OpenReleasePage(arg1:string):Promise<void>;
@@ -94,6 +102,10 @@ export function OpenReleasePage(arg1:string):Promise<void>;
 export function OutboxList(arg1:string,arg2:number,arg3:number):Promise<main.OutboxPage>;
 
 export function PermanentDeleteNote(arg1:number):Promise<Record<string, any>>;
+
+export function PickAndImportNote(arg1:any):Promise<Record<string, any>>;
+
+export function PickAndUploadImage():Promise<Record<string, any>>;
 
 export function PinNote(arg1:number,arg2:boolean):Promise<Record<string, any>>;
 
@@ -121,6 +133,8 @@ export function RestoreNote(arg1:number):Promise<Record<string, any>>;
 
 export function RevalidateNow():Promise<Record<string, any>>;
 
+export function RevokeTrustedCert(arg1:string):Promise<void>;
+
 export function RuntimeStatus():Promise<Record<string, any>>;
 
 export function SetUnlockPIN(arg1:string):Promise<void>;
@@ -138,6 +152,8 @@ export function SyncScheduleStatus():Promise<Record<string, any>>;
 export function SyncStatus():Promise<Record<string, any>>;
 
 export function TrashStats():Promise<Record<string, any>>;
+
+export function TrustServerCert(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<void>;
 
 export function UnlockFolder(arg1:number,arg2:string):Promise<Record<string, any>>;
 

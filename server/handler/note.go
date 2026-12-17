@@ -285,6 +285,15 @@ func GetAllTags(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tags": tags})
 }
 
+type createTagRequest struct {
+	Name string `json:"name"`
+}
+
+type moveTagRequest struct {
+	Tag      string `json:"tag"`
+	Position string `json:"position"`
+}
+
 type renameTagRequest struct {
 	OldTag string `json:"old_tag"`
 	NewTag string `json:"new_tag"`
@@ -292,6 +301,61 @@ type renameTagRequest struct {
 
 type deleteTagRequest struct {
 	Tag string `json:"tag"`
+}
+
+// CreateTag POST /notes/tags — 新建独立标签（v2.7.3）。
+func CreateTag(c *gin.Context) {
+	var req createTagRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	userID, _ := c.Get("userID")
+	tag, err := app.NewServerNoteService(0).CreateTag(userID.(int64), req.Name, folderGrants(c))
+	if err != nil {
+		if errors.Is(err, model.ErrInvalidTag) {
+			msg := strings.TrimPrefix(err.Error(), model.ErrInvalidTag.Error()+": ")
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		}
+		if errors.Is(err, model.ErrTagExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": "标签已存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建标签失败"})
+		return
+	}
+	logger.AuditEvent("tag_create", c.GetString("username"), c.ClientIP(), "success", "tag="+tag)
+	c.JSON(http.StatusCreated, gin.H{"message": "创建成功", "tag": tag})
+}
+
+// MoveTag PUT /notes/tags/move — 调整标签排序位置（v2.7.3：up/down/top/bottom）。
+func MoveTag(c *gin.Context) {
+	var req moveTagRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	userID, _ := c.Get("userID")
+	tags, err := app.NewServerNoteService(0).MoveTag(userID.(int64), req.Tag, req.Position, folderGrants(c))
+	if err != nil {
+		if errors.Is(err, model.ErrInvalidTag) {
+			msg := strings.TrimPrefix(err.Error(), model.ErrInvalidTag.Error()+": ")
+			c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+			return
+		}
+		if errors.Is(err, model.ErrTagNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "标签不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "调整标签排序失败"})
+		return
+	}
+	if tags == nil {
+		tags = []string{}
+	}
+	logger.AuditEvent("tag_move", c.GetString("username"), c.ClientIP(), "success", "position="+req.Position)
+	c.JSON(http.StatusOK, gin.H{"message": "排序已更新", "tags": tags})
 }
 
 // RenameTag PUT /notes/tags — 全局重命名当前会话可见笔记中的指定标签（v2.7.2）。

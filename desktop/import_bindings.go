@@ -20,10 +20,17 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"stickynote/model"
 	"stickynote/notetext"
 )
+
+// openFileDialog 可注入：生产 = Wails 原生打开文件对话框；测试可替身，避免阻塞。
+var openFileDialog = wailsRuntime.OpenFileDialog
 
 // ErrImportEmpty 导入内容为空（0 字节文件）。
 var ErrImportEmpty = errors.New("导入文件为空")
@@ -91,4 +98,96 @@ func (l *LocalService) ImportNote(filename string, data []byte, folderID *int64)
 	// 落库：复用既有绑定（内置 §25 Outbox 入队；未登录零副作用）
 	// ⭐ v21.213：透传 folderID（导入应落在「用户当前所在文件夹」，见函数头定罪）。
 	return l.CreateNote(title, content, "", folderID)
+}
+
+// PickAndImportNote 2.7.3-2：桌面端原生文件选择对话框导入笔记（.md/.txt/.html/.htm）。
+//
+// 根因定罪（2026-12-17 诊断包 app-2026-12-17.log 实锤 5 次崩溃）：
+// WebView2 Evergreen 159.x 下网页 <input type="file"> 关闭模态框（无论确认/取消/ESC）
+// 会同步向 Wails 主窗口发送 WM_SETFOCUS → Frontend.onFocus → go-webview2 Chromium.Focus()
+// → ICoreWebView2Controller::MoveFocus 返回瞬态 COM 错误 → errorCallback 硬调 os.Exit(1) 强杀进程。
+// 改走 Go 侧 Wails 原生 OpenFileDialog（与 PortableImport 同架构）彻底绕开 WebView2 文件框重入，
+// 且省去大文件经 IPC 传输的额外内存开销。
+func (l *LocalService) PickAndImportNote(folderID *int64) (map[string]any, error) {
+	if l.ctx == nil {
+		return nil, errors.New("DESKTOP_RUNTIME_NOT_READY")
+	}
+	if err := l.ensureFolderUnlocked(folderID); err != nil {
+		return nil, err
+	}
+	inPath, err := openFileDialog(l.ctx, wailsRuntime.OpenDialogOptions{
+		Title: "导入笔记",
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "笔记文件 (*.md;*.txt;*.html;*.htm)", Pattern: "*.md;*.txt;*.html;*.htm"},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if inPath == "" {
+		return map[string]any{"cancelled": true}, nil
+	}
+	info, err := os.Stat(inPath)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取所选文件：%w", err)
+	}
+	if info.IsDir() {
+		return nil, errors.New("请选择单个笔记文件")
+	}
+	if info.Size() == 0 {
+		return nil, ErrImportEmpty
+	}
+	limit := desktopImportSizeLimit()
+	if info.Size() > limit {
+		return nil, fmt.Errorf("导入文件过大，上限 %dMB", limit/(1<<20))
+	}
+	data, err := os.ReadFile(inPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取导入文件失败：%w", err)
+	}
+	note, err := l.ImportNote(filepath.Base(inPath), data, folderID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"cancelled": false, "note": note}, nil
+}
+
+// PickAndUploadImage 2.7.3-2：桌面端编辑器原生文件选择对话框插入图片。
+// 同步消除 EditorToolbar <input type="file"> 在 WebView2 159.x 下的同类闪退隐患。
+func (l *LocalService) PickAndUploadImage() (map[string]any, error) {
+	if l.ctx == nil {
+		return nil, errors.New("DESKTOP_RUNTIME_NOT_READY")
+	}
+	inPath, err := openFileDialog(l.ctx, wailsRuntime.OpenDialogOptions{
+		Title: "选择要插入的图片",
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "图片文件 (*.png;*.jpg;*.jpeg;*.gif;*.webp)", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp"},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if inPath == "" {
+		return map[string]any{"cancelled": true}, nil
+	}
+	info, err := os.Stat(inPath)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取所选图片：%w", err)
+	}
+	if info.IsDir() || info.Size() == 0 {
+		return nil, errors.New("请选择有效的图片文件")
+	}
+	const maxImageBytes = 20 << 20 // 20MB 防误选超大文件打爆内存（UploadService 内部会再按配置上限复检）
+	if info.Size() > maxImageBytes {
+		return nil, errors.New("图片文件过大，上限 20MB")
+	}
+	data, err := os.ReadFile(inPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取图片失败：%w", err)
+	}
+	res, err := l.UploadBytes(filepath.Base(inPath), data)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"cancelled": false, "url": res.URL, "filename": res.Filename}, nil
 }

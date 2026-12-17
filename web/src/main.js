@@ -14,6 +14,7 @@ import { installDesktopResumeTrigger, installGlobalErrorHooks } from './api/loca
 import { installSpaRedirectRestore } from './api/local/spaRedirect'
 import { sanitizeLocalStorage } from './utils/storage'
 import { clearBootGuard, showBootFailure } from './utils/bootGuard'
+import { installContextMenuGuard } from './utils/contextMenuGuard'
 
 // v21.195 存量自愈（必须在任何 store/router 初始化之前）：
 // 旧版本会把字面量 "undefined" 写进 localStorage.user（JSON.stringify(undefined) 的
@@ -66,6 +67,9 @@ if (IS_DESKTOP) installDesktopResumeTrigger()
 // 双重整页重载是白屏取证轮锁定的竞态温床（真机实证：重载窗口与 bootstrap 并发时 DOM 空壳）。
 // 存量 sessionStorage 键在此一次性清理，防老版本残留误触发。
 sessionStorage.removeItem('sn_sync_refresh')
+
+// v2.7.3-3：Web 与桌面端统一屏蔽空白区浏览器原生右键菜单（仅放行输入框/编辑区非表格/划词选中文本）。
+installContextMenuGuard()
 
 // 桌面壳：还原被 302 兜下来的深链接（`/?_spa=%2Flogin` → 客户端导航回 /login）。
 // 必须在 mount 之后调用（router 已就绪）。整页重载到真实深链接会丢 Wails 绑定桥，
