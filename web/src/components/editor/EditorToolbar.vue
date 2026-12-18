@@ -19,7 +19,7 @@
     <!-- 撤销 / 恢复 -->
     <button
       class="tb-btn"
-      title="撤销"
+      title="撤销 (Ctrl+Z)"
       :disabled="!editor.can().undo()"
       @click="editor.chain().focus().undo().run()"
     >
@@ -30,7 +30,7 @@
     </button>
     <button
       class="tb-btn"
-      title="恢复"
+      title="恢复 (Ctrl+Y / Ctrl+Shift+Z)"
       :disabled="!editor.can().redo()"
       @click="editor.chain().focus().redo().run()"
     >
@@ -75,7 +75,7 @@
     >
       <button
         class="tb-btn tb-select"
-        title="段落样式"
+        title="段落样式 (Ctrl+Alt+0~3)"
       >
         <span class="tb-label">{{ blockLabel }}</span>
         <span
@@ -85,16 +85,28 @@
       </button>
       <template #dropdown>
         <el-dropdown-menu>
-          <el-dropdown-item command="paragraph">
+          <el-dropdown-item
+            command="paragraph"
+            title="正文 (Ctrl+Alt+0)"
+          >
             <span class="tb-check">{{ isParagraph ? '✓' : '' }}</span>正文
           </el-dropdown-item>
-          <el-dropdown-item command="h1">
+          <el-dropdown-item
+            command="h1"
+            title="标题 1 (Ctrl+Alt+1)"
+          >
             <span class="tb-check">{{ editor.isActive('heading', { level: 1 }) ? '✓' : '' }}</span>标题 1
           </el-dropdown-item>
-          <el-dropdown-item command="h2">
+          <el-dropdown-item
+            command="h2"
+            title="标题 2 (Ctrl+Alt+2)"
+          >
             <span class="tb-check">{{ editor.isActive('heading', { level: 2 }) ? '✓' : '' }}</span>标题 2
           </el-dropdown-item>
-          <el-dropdown-item command="h3">
+          <el-dropdown-item
+            command="h3"
+            title="标题 3 (Ctrl+Alt+3)"
+          >
             <span class="tb-check">{{ editor.isActive('heading', { level: 3 }) ? '✓' : '' }}</span>标题 3
           </el-dropdown-item>
         </el-dropdown-menu>
@@ -170,7 +182,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('bold') }"
-      title="粗体"
+      title="粗体 (Ctrl+B)"
       @mousedown.prevent
       @click="toggleInlineMark('bold')"
     >
@@ -182,7 +194,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('italic') }"
-      title="斜体"
+      title="斜体 (Ctrl+I)"
       @mousedown.prevent
       @click="toggleInlineMark('italic')"
     >
@@ -194,7 +206,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('underline') }"
-      title="下划线"
+      title="下划线 (Ctrl+U)"
       @mousedown.prevent
       @click="toggleInlineMark('underline')"
     >
@@ -206,7 +218,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('strike') }"
-      title="删除线"
+      title="删除线 (Ctrl+Shift+S)"
       @mousedown.prevent
       @click="toggleInlineMark('strike')"
     >
@@ -216,10 +228,10 @@
       />
     </button>
 
-    <!-- 文字颜色（保持既有取色器样式不变；v2.7.1-5 互斥 + 点击外部关闭） -->
+    <!-- 文字颜色（保持既有取色器样式不变；v2.7.1-5 互斥 + 点击外部关闭；v2.7.5-2 增加恢复默认颜色） -->
     <el-popover
       placement="bottom"
-      :width="280"
+      :width="296"
       trigger="click"
       popper-class="tb-color-popper"
       :visible="colorPopoverVisible"
@@ -244,14 +256,16 @@
       </template>
       <ColorPicker
         :model-value="textColor || '#000000'"
+        clear-label="默认颜色"
         @apply="(c) => { setColor(c); colorPopoverVisible = false }"
+        @clear="() => { clearColor(); colorPopoverVisible = false }"
       />
     </el-popover>
 
-    <!-- 背景颜色（参照为知笔记：与文字颜色同款取色器，高亮底色；v2.7.1-5 互斥 + 点击外部关闭） -->
+    <!-- 背景颜色（参照为知笔记：与文字颜色同款取色器，高亮底色；v2.7.1-5 互斥 + 点击外部关闭；v2.7.5-2 增加清除背景） -->
     <el-popover
       placement="bottom"
-      :width="280"
+      :width="296"
       trigger="click"
       popper-class="tb-color-popper"
       :visible="bgPopoverVisible"
@@ -276,7 +290,9 @@
       </template>
       <ColorPicker
         :model-value="bgColor || '#fde047'"
+        clear-label="清除背景"
         @apply="(c) => { setBgColor(c); bgPopoverVisible = false }"
+        @clear="() => { clearBgColor(); bgPopoverVisible = false }"
       />
     </el-popover>
 
@@ -286,7 +302,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('bulletList') }"
-      title="项目符号"
+      title="项目符号 (Ctrl+Shift+8)"
       @mousedown.prevent
       @click="toggleListOrQuote('bulletList')"
     >
@@ -298,7 +314,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('orderedList') }"
-      title="编号列表"
+      title="编号列表 (Ctrl+Shift+7)"
       @mousedown.prevent
       @click="toggleListOrQuote('orderedList')"
     >
@@ -310,7 +326,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('taskList') }"
-      title="插入清单"
+      title="插入清单 (Ctrl+Shift+9)"
       @mousedown.prevent
       @click="toggleListOrQuote('taskList')"
     >
@@ -337,7 +353,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('blockquote') }"
-      title="插入引用"
+      title="插入引用 (Ctrl+Shift+B)"
       @mousedown.prevent
       @click="toggleListOrQuote('blockquote')"
     >
@@ -360,7 +376,7 @@
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('codeBlock') }"
-      title="插入代码"
+      title="插入代码 (Ctrl+Alt+C)"
       @click="editor.chain().focus().toggleCodeBlock().run()"
     >
       <span
@@ -384,7 +400,7 @@
     <!-- 缩进 -->
     <button
       class="tb-btn"
-      title="增加缩进"
+      title="增加缩进 (Tab)"
       @click="indent"
     >
       <span
@@ -394,7 +410,7 @@
     </button>
     <button
       class="tb-btn"
-      title="减少缩进"
+      title="减少缩进 (Shift+Tab)"
       @click="outdent"
     >
       <span
@@ -411,7 +427,7 @@
     >
       <button
         class="tb-btn"
-        title="对齐方式"
+        title="对齐方式 (Ctrl+Shift+L/E/R)"
       >
         <span
           class="tb-ic"
@@ -424,13 +440,22 @@
       </button>
       <template #dropdown>
         <el-dropdown-menu>
-          <el-dropdown-item command="left">
+          <el-dropdown-item
+            command="left"
+            title="左对齐 (Ctrl+Shift+L)"
+          >
             <span class="tb-check">{{ editor.isActive({ textAlign: 'left' }) ? '✓' : '' }}</span>左对齐
           </el-dropdown-item>
-          <el-dropdown-item command="center">
+          <el-dropdown-item
+            command="center"
+            title="居中对齐 (Ctrl+Shift+E)"
+          >
             <span class="tb-check">{{ editor.isActive({ textAlign: 'center' }) ? '✓' : '' }}</span>居中对齐
           </el-dropdown-item>
-          <el-dropdown-item command="right">
+          <el-dropdown-item
+            command="right"
+            title="右对齐 (Ctrl+Shift+R)"
+          >
             <span class="tb-check">{{ editor.isActive({ textAlign: 'right' }) ? '✓' : '' }}</span>右对齐
           </el-dropdown-item>
         </el-dropdown-menu>
@@ -543,12 +568,12 @@
       </el-dropdown>
     </template>
 
-    <!-- v2.7.4 查找和替换按钮（置于编辑栏最后） -->
+    <!-- v2.7.4 查找和替换按钮 + v2.7.5-2 快捷键说明按钮（置于编辑栏最后） -->
     <span class="tb-sep" />
     <button
       class="tb-btn tb-search-btn"
       :class="{ active: searchOpen }"
-      title="查找和替换 (Ctrl+F)"
+      title="查找和替换 (Ctrl+F / Ctrl+H)"
       @mousedown.prevent
       @click="emit('toggle-search')"
     >
@@ -557,12 +582,25 @@
         v-html="IC.search"
       />
     </button>
+    <button
+      class="tb-btn tb-shortcuts-btn"
+      :class="{ active: shortcutsOpen }"
+      title="快捷键说明"
+      @mousedown.prevent
+      @click="emit('open-shortcuts')"
+    >
+      <span
+        class="tb-ic"
+        v-html="IC.keyboard"
+      />
+    </button>
 
-    <!-- B4-4c 阶段B-3：图片上传隐藏 file input（从 TiptapEditor.vue 迁入子组件） -->
+    <!-- B4-4c 阶段B-3 / v2.7.5：图片上传隐藏 file input（显式支持动图 gif/webp/apng 与多选） -->
     <input
       ref="imageInput"
       type="file"
-      accept="image/*"
+      accept=".png,.jpg,.jpeg,.gif,.webp,.apng,image/*"
+      multiple
       style="display:none"
       @change="handleImageSelect"
     >
@@ -594,10 +632,14 @@ const props = defineProps({
   searchOpen: {
     type: Boolean,
     default: false
+  },
+  shortcutsOpen: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['toggle-search'])
+const emit = defineEmits(['toggle-search', 'open-shortcuts'])
 
 const {
   painterActive, togglePainter, clearFormat, insertLink,
@@ -608,7 +650,7 @@ const {
   inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
   alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
   canMergeCells, canSplitCell, indent, outdent, tableOp,
-  setColor, setBgColor, insertTableWithSize,
+  setColor, clearColor, setBgColor, clearBgColor, insertTableWithSize,
   imageInput, triggerImageUpload, handleImageSelect
 } = useToolbarController(props)
 </script>

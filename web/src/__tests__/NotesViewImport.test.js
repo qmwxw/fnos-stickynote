@@ -188,6 +188,18 @@ describe('NotesView Web 导入功能与全仓模板 ref 绑定护栏', () => {
     expect(api.post).toHaveBeenCalledTimes(1)
     const secondForm = api.post.mock.calls[0][1]
     expect(secondForm.get('folder_id')).toBeNull()
+
+    // 3. v2.7.5：「我的笔记」视图（activeFolderId='default' / listParam='default'）不传 'default'，防止旧端 400
+    api.post.mockClear()
+    tagStore.activeTag = ''
+    folderStore.activeFolderId = 'default'
+    folderStore.listParam = 'default'
+    await inputWrapper.trigger('change')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenCalledTimes(1)
+    const thirdForm = api.post.mock.calls[0][1]
+    expect(thirdForm.get('folder_id')).toBeNull()
   })
 
   it('静态护栏：全仓所有 <script setup> 组件的模板静态 ref 均存在有效绑定', () => {

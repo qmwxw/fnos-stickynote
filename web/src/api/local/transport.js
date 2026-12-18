@@ -34,6 +34,8 @@ const ERROR_RULES = [
   [/already encrypted/i, 400, 'ALREADY_ENCRYPTED', '内容已加密'],
   [/not encrypted/i, 400, 'NOT_ENCRYPTED', '内容未加密'],
   [/file type rejected/i, 400, 'FILE_TYPE_REJECTED', '不支持的文件类型'],
+  [/image dimensions exceed limit/i, 400, 'IMAGE_TOO_LARGE_DIM', '图片分辨率过大（单边上限 8192px），已拒绝'],
+  [/corrupt or invalid image header/i, 400, 'IMAGE_CORRUPT', '图片文件已损坏或格式异常，已拒绝'],
   [/invalid folder/i, 400, 'INVALID_FOLDER', '文件夹不存在'],
   [/invalid tag/i, 400, 'INVALID_TAG', '标签名称无效'],
   [/tag already exists/i, 409, 'TAG_EXISTS', '标签已存在'],

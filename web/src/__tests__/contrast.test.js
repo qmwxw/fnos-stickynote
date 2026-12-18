@@ -14,20 +14,22 @@ describe('contrast 工具', () => {
     expect(contrastRatio({ r: 10, g: 10, b: 10 }, { r: 10, g: 10, b: 10 })).toBeCloseTo(1, 2)
   })
 
-  it('ensureContrast：暗底上的纯黑→提亮到对比≥4.5（无色相退化为中性亮色）', () => {
+  it('ensureContrast：暗底上的纯黑与中性深灰→高对比亮白（与默认暗色正文一致）', () => {
     const bg = '#1e293b'
-    const out = ensureContrast('#000000', bg, 4.5)
-    expect(out).toMatch(/^#[0-9a-f]{6}$/)
-    expect(contrastRatio(parseColor(out), parseColor(bg))).toBeGreaterThanOrEqual(4.5)
-    // 提亮：亮度上升
+    const out = ensureContrast('#000000', bg, 7.0)
+    expect(out).toBe('#f1f5f9')
+    expect(contrastRatio(parseColor(out), parseColor(bg))).toBeGreaterThanOrEqual(13)
+    const outGray = ensureContrast('#333333', bg, 7.0)
+    expect(outGray).toMatch(/^#[0-9a-f]{6}$/)
+    expect(contrastRatio(parseColor(outGray), parseColor(bg))).toBeGreaterThanOrEqual(10)
     expect(relativeLuminance(parseColor(out))).toBeGreaterThan(relativeLuminance({ r: 0, g: 0, b: 0 }))
   })
 
-  it('ensureContrast：深红→保色相(仍偏红)且对比≥4.5', () => {
+  it('ensureContrast：深红→保色相(仍偏红)且对比≥7.0（WCAG AAA）', () => {
     const bg = '#1e293b'
-    const out = ensureContrast('#8b1a1a', bg, 4.5)
+    const out = ensureContrast('#8b1a1a', bg, 7.0)
     expect(out).toMatch(/^#[0-9a-f]{6}$/)
-    expect(contrastRatio(parseColor(out), parseColor(bg))).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(parseColor(out), parseColor(bg))).toBeGreaterThanOrEqual(7.0)
     const c = parseColor(out)
     expect(c.r).toBeGreaterThan(c.g) && expect(c.r).toBeGreaterThan(c.b) // 仍以红为主分量
   })

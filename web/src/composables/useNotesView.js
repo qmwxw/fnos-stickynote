@@ -237,6 +237,34 @@ function onOutlineWheel(e) {
 const viewContentRef = ref(null)
 const notePreviewContentRef = ref(null)
 
+// ---- v2.7.5-2 阅读态 / 预览态页内查找 + 全局 Ctrl+F / Ctrl+H 接管 ----
+const viewSearchOpen = ref(false)
+const viewSearchBarRef = ref(null)
+const viewSearchTargetEl = computed(() => {
+  if (editMode.value && previewMode.value) return notePreviewContentRef.value
+  if (!editMode.value) return viewContentRef.value
+  return null
+})
+function closeViewSearch() {
+  viewSearchOpen.value = false
+}
+function handleGlobalFindKeydown(e) {
+  const mod = e.ctrlKey || e.metaKey
+  if (!mod || e.altKey) return
+  const k = (e.key || '').toLowerCase()
+  if (k !== 'f' && k !== 'h') return
+  if (!currentNote.value || isEncryptedLocked.value) return
+  if (pwdDialogVisible.value || historyDialogVisible.value || shareDialogVisible.value || tagDialogVisible.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (editMode.value && !previewMode.value) {
+    editorRef.value?.openSearchBar?.(k === 'h')
+    return
+  }
+  viewSearchOpen.value = true
+  nextTick(() => viewSearchBarRef.value?.focusInput?.())
+}
+
 // ---- 2.5.0 版本历史 ----
 const historyDialogVisible = ref(false)
 // ---- 2.6.0 分享链接 ----
@@ -792,6 +820,7 @@ onMounted(async () => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('keydown', handleGlobalFindKeydown, true)
   window.addEventListener('beforeunload', handleBeforeUnload)
   // v21.104（方案 C）：目标笔记与文件夹/列表/标签并行加载，消除「欢迎回来」空态闪现。
   // openingNote 初值已按 route.query.note_id 置位；此处并行发起，finally 统一收口防骨架屏卡死。
@@ -849,6 +878,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('resize', checkMobile)
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keydown', handleGlobalFindKeydown, true)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   if (stopAutoContrast) { stopAutoContrast(); stopAutoContrast = null }
   if (stopSyncRefresh) { stopSyncRefresh(); stopSyncRefresh = null }
@@ -988,9 +1018,14 @@ watch(() => folderStore.homeTick, async () => {
 })
 
 watch(() => currentNote.value?.id, () => {
+  viewSearchOpen.value = false
   resetOnNoteChange()
   outlineScrolling.value = false
   if (outlineScrollTimer) { clearTimeout(outlineScrollTimer); outlineScrollTimer = null }
+})
+
+watch([editMode, previewMode], () => {
+  viewSearchOpen.value = false
 })
 
   return {
@@ -1012,7 +1047,7 @@ watch(() => currentNote.value?.id, () => {
     historyDialogVisible, onHistoryRestored,
     shareDialogVisible,
     tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
-    viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
+    viewContentRef, notePreviewContentRef, viewSearchOpen, viewSearchBarRef, viewSearchTargetEl, closeViewSearch, noteHighlight, notePreviewText,
     createNewNote, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
     removeNote, handleViewAction, togglePinNote, exportNoteAsImage,
     noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,

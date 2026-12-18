@@ -4,6 +4,18 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.5
+
+- Animated image insertion end to end: click-insert, clipboard paste and drag-drop now accept GIF / animated WebP / APNG with all frames preserved (binary frame detection skips Canvas re-compression); Windows desktop adds native `CF_HDROP` / bitmap / text clipboard reading for locally copied animated files.
+- Embedded image extraction on import: Markdown and HTML imports unpack Base64 `data:image/*` images (static PNG/JPG/WebP and animated GIF/WebP/APNG) into `/uploads/` with SHA-256 de-duplication, rollback on failure and a post-extraction note-size check.
+- Image safety hardening: zero-re-encode `DecodeConfig` header validation plus a pure-Go WebP dimension check (max 8192 px per edge, 40 MP total) against pixel-bomb files, Base64 import caps with rollback, and a desktop symlink/size guard for dropped files.
+- Web import fix: importing from the "My Notes" view no longer fails with "invalid folder parameter" (`folder_id=default` is handled consistently on both frontend and backend).
+- Dark-mode contrast: black and neutral dark text colors map to the same near-white range as the default body text on dark backgrounds; chromatic dark text is lifted to WCAG AAA (7:1).
+- Color pickers: the text color picker gains a "Default color" button and the background picker a "Clear background" button beside Reset, removing only that attribute without touching other formatting.
+- Find & shortcuts: `Ctrl+F` / `Ctrl+H` are now taken over in reading and editing views (including when the title input is focused) with a custom find bar instead of the browser dialog; toolbar buttons show shortcut hints on hover; a new keyboard button opens a draggable, scrollbar-free shortcut reference panel that closes only via its close button.
+- Slash menu: the `/` menu no longer scrolls, flips above the caret near the page bottom and follows the caret while the editor scrolls (closing once the caret leaves the visible area).
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.4
 
 - Editor line height & edit/preview typography parity: added block-level line-height presets (`默认` = CSS `2.0`, `1.0` = CSS `1.2` to prevent CJK overlap, `1.5`, `2.5`) with Ctrl multi-selection batch apply and sanitized persistence (`line-height` 1.0–3.0); unified default `line-height: 2`, `font-size: 16px`, paragraph/list/heading margins, empty-paragraph height (`2em`), and task-list checkbox alignment across Edit, Preview, View, Share, and History surfaces.
@@ -11,7 +23,7 @@
 - Visual 8×10 table grid picker & cell merge/split: clicking the Insert Table button opens a visual 8×10 grid picker (`TableGridPicker.vue`, with-header checked by default); preserved multi-cell `CellSelection` on right-click and added "合并单元格" / "解除合并" in both `TableContextMenu.vue` (without Delete Table) and the toolbar Table dropdown, with `colspan`/`rowspan` sanitized and persisted end-to-end.
 - Editor non-table context menu & desktop clipboard bridge: added `EditorContextMenu.vue` / `useEditorContextMenu.js` with clipboard, inline formatting, block conversion, find & replace, and delete-block actions, preserving native right-click on images and `Shift+Right-Click`, plus native Wails `ReadClipboardText` paste on Windows desktop.
 - Web import bug fix & linear lock icons: fixed main workspace Web import button (`NotesView.vue` missing `fileInput` destructuring + tag-scope folder alignment); replaced remaining colored lock emojis (`🔒`) in encrypted note preview headers, All Notes cards, and Trash with a uniform linear SVG `LockIcon.vue`.
-- No breaking schema changes, no new runtime dependencies.
+- Established as the current baseline release (`2.7.4`); no breaking schema changes, no new runtime dependencies.
 
 ## 2.7.3
 

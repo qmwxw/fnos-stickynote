@@ -146,6 +146,12 @@ func SumUploadSizeByUser(userID int64) (int64, error) {
 	return total.Int64, err
 }
 
+// DeleteUploadByFilename 删除指定用户的单条上传归属记录（用于导入建笔记失败时事务回滚清理）。
+func DeleteUploadByFilename(filename string, userID int64) error {
+	_, err := database.DB.Exec("DELETE FROM uploads WHERE filename = ? AND user_id = ?", filename, userID)
+	return err
+}
+
 // GetUploadOwner 查询文件归属用户 ID（v20.8 审计修复），用于 ServeUpload 校验。
 // 返回 0 表示文件无归属记录。
 func GetUploadOwner(filename string) (int64, error) {

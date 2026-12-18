@@ -19,6 +19,24 @@ export namespace bootstrap {
 
 export namespace main {
 	
+	export class ClipboardPayload {
+	    kind: string;
+	    urls?: string[];
+	    text?: string;
+	    skipped_files?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipboardPayload(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.urls = source["urls"];
+	        this.text = source["text"];
+	        this.skipped_files = source["skipped_files"];
+	    }
+	}
 	export class ConflictCopyResult {
 	    note?: model.Note;
 	    folder_name: string;

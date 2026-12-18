@@ -68,13 +68,27 @@ function hslToRgb({ h, s, l }) {
 }
 
 // 若 fg 与 bg 对比已 ≥ min 或无法解析，返回 null（不改）；否则返回保色相提亮后的 #rrggbb。
+// v2.7.5-2：暗色背景下对纯黑/深灰（低饱和度无彩色）映射到主题亮白高对比区间（#f1f5f9 ~ #cbd5e1），
+// 消除纯黑字仅停在 4.5:1 中灰 (#8f8f8f) 与默认亮白字反差过大的阅读痛点。
 export function ensureContrast(fg, bg, min = 4.5) {
   const f = parseColor(fg), b = parseColor(bg)
   if (!f || !b) return null
-  if (contrastRatio(f, b) >= min) return null
+  const darkBg = relativeLuminance(b) < 0.5
   const { h, s, l } = rgbToHsl(f)
+
+  if (darkBg && s <= 0.12 && l <= 0.35) {
+    const t = Math.max(0, Math.min(1, l / 0.35))
+    const cand = {
+      r: 241 + (203 - 241) * t,
+      g: 245 + (213 - 245) * t,
+      b: 249 + (225 - 249) * t
+    }
+    if (contrastRatio(cand, b) >= min) return rgbToHex(cand)
+  }
+
+  if (contrastRatio(f, b) >= min) return null
   // 背景偏暗→提亮 L；背景偏亮→压暗 L。逐步逼近阈值。
-  const toward = relativeLuminance(b) < 0.5 ? 1 : 0
+  const toward = darkBg ? 1 : 0
   const step = toward === 1 ? 0.02 : -0.02
   let cur = l
   for (let i = 0; i <= 60; i++) {

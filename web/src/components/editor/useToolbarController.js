@@ -4,12 +4,11 @@
 // 历史修复点注释（v21.85/89/200/220 等）全部原样保留——改动前先读懂，别删。
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { message } from '@/utils/message'
-import api from '@/api/request'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { pickAndUploadImage } from '@/api/local/desktopNativeFile'
 import { IC } from './icons'
-import { FONTS, IMAGE_MAX_EDGE, IMAGE_SKIP_TYPES } from './constants'
-import { isMarkdownPaste } from './pasteMarkdown'
+import { FONTS } from './constants'
+import { uploadAndInsertImageFiles } from './imageUpload'
 import { getActiveLineHeight, resolveLineHeightPreset } from './lineHeight'
 import {
   hasMultiSelection,
@@ -132,10 +131,8 @@ onMounted(() => {
   try {
     editorDom = ed.view.dom
     editorDom.addEventListener('keydown', onKeydown)
-    // B4-4c 阶段B-3：粘贴监听（图片上传 + Markdown 转换）随上传逻辑迁入子组件
-    editorDom.addEventListener('paste', handlePaste)
   } catch {
-    // 极端情况下 view 未就绪：Esc/粘贴为增强项，事件订阅已生效，忽略
+    // 极端情况下 view 未就绪：Esc 为增强项，事件订阅已生效，忽略
   }
 })
 onBeforeUnmount(() => {
@@ -146,7 +143,6 @@ onBeforeUnmount(() => {
   }
   if (editorDom) {
     editorDom.removeEventListener('keydown', onKeydown)
-    editorDom.removeEventListener('paste', handlePaste)
     editorDom = null
   }
   if (painterTimer) { clearTimeout(painterTimer); painterTimer = null }
@@ -421,11 +417,25 @@ function setColor(color) {
   ed.chain().focus().setColor(color).run()
 }
 
+function clearColor() {
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiTextStyleAttr(ed, 'color', null)) return
+  ed.chain().focus().unsetColor().removeEmptyTextStyle().run()
+}
+
 function setBgColor(color) {
   const ed = props.editor
   if (!ed) return
   if (hasMultiSelection(ed.state) && applyMultiHighlight(ed, color || null)) return
   ed.chain().focus().setHighlight({ color }).run()
+}
+
+function clearBgColor() {
+  const ed = props.editor
+  if (!ed) return
+  if (hasMultiSelection(ed.state) && applyMultiHighlight(ed, null)) return
+  ed.chain().focus().unsetHighlight().run()
 }
 
 // v20.1 / v2.7.4: 插入表格（默认 3×3，支持可视化行列选择器传参）
@@ -460,95 +470,10 @@ async function triggerImageUpload() {
 }
 
 function handleImageSelect(event) {
-  const file = event.target.files[0]
-  if (file) {
-    uploadImage(file)
+  const files = event.target.files ? Array.from(event.target.files) : []
+  if (files.length) {
+    uploadAndInsertImageFiles(props.editor, files)
     event.target.value = ''
-  }
-}
-
-function handlePaste(event) {
-  const items = event.clipboardData?.items
-  if (!items) return
-
-  // v2.2.1（用户反馈 2b）：Markdown 文本转换已迁至 TiptapEditor 的
-  // editorProps.handlePaste（官方钩子，防双插）。此处仅兜底图片上传；
-  // 含 Markdown 文本的混合粘贴直接跳过，保持迁移前「Markdown 优先、图片忽略」语义，
-  // 也避免 Markdown 已被钩子插入后图片再叠加一份。
-  const text = event.clipboardData?.getData('text/plain')
-  if (text && isMarkdownPaste(text)) return
-
-  for (const item of items) {
-    if (item.type.indexOf('image') === 0) {
-      event.preventDefault()
-      const file = item.getAsFile()
-      if (file) {
-        uploadImage(file)
-      }
-      break
-    }
-  }
-}
-
-// 图片前端压缩：canvas 缩至最长边 1600px 再上传（手机原图一张几 MB，拖慢笔记加载）
-// 规则：jpeg/webp 按 q0.85 重编码，png 保格式（留透明通道），gif/svg 不动；
-//       压缩后反而更大则回退原图，保证不会变更糟。
-async function compressImage(file) {
-  if (!file || IMAGE_SKIP_TYPES.includes(file.type) || !file.type.startsWith('image/')) {
-    return file
-  }
-  try {
-    // imageOrientation: 'from-image' 按 EXIF 自动矫正手机照片方向
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    const { width, height } = bitmap
-    if (Math.max(width, height) <= IMAGE_MAX_EDGE && file.size < 200 * 1024) {
-      bitmap.close()
-      return file // 尺寸合格且小于 200KB，无需处理
-    }
-    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(width, height))
-    const w = Math.max(1, Math.round(width * scale))
-    const h = Math.max(1, Math.round(height * scale))
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    ctx.drawImage(bitmap, 0, 0, w, h)
-    bitmap.close()
-
-    const outType = file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, outType, 0.85))
-    if (!blob || blob.size >= file.size) {
-      return file // 编码失败或压缩后更大，回退原图
-    }
-    const ext = outType === 'image/png' ? '.png' : outType === 'image/webp' ? '.webp' : '.jpg'
-    const name = (file.name || 'image').replace(/\.[a-zA-Z0-9]+$/, '') + ext
-    return new File([blob], name, { type: outType })
-  } catch (e) {
-    console.warn('图片压缩失败，按原图上传:', e)
-    return file
-  }
-}
-
-async function uploadImage(file) {
-  const ed = props.editor
-  if (!ed) return
-  try {
-    const processed = await compressImage(file)
-    const formData = new FormData()
-    formData.append('file', processed)
-
-    const { data } = await api.post('/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
-    })
-
-    ed.chain().focus().insertContent(`<img src="${data.url}" alt="图片" />`).run()
-  } catch (error) {
-    // v21.107 P1-6：透传后端具体原因（存储配额满/格式不符/超大小限制等），
-    // 此前一律「图片上传失败，请重试」用户无法自助解决
-    message.errorOnce(error?.response?.data?.error || '图片上传失败，请重试')
-    console.error('Image upload error:', error)
   }
 }
 
@@ -561,7 +486,7 @@ async function uploadImage(file) {
     inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
     alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
     canMergeCells, canSplitCell, indent, outdent, tableOp,
-    setColor, setBgColor, insertTable, insertTableWithSize,
+    setColor, clearColor, setBgColor, clearBgColor, insertTable, insertTableWithSize,
     imageInput, triggerImageUpload, handleImageSelect
   }
 }

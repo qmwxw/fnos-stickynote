@@ -250,9 +250,10 @@ describe('v2.7.4 编辑器增强五项功能', () => {
     const w = mountEditor('<p>第一段正文</p><p>第二段正文</p>')
     await flushPromises()
 
-    // 工具栏最后一个按钮应为查找和替换按钮
+    // 工具栏末尾依次为查找和替换按钮、快捷键说明按钮（v2.7.5-2 新增快捷键按钮）
     const toolbarBtns = w.findAll('.editor-toolbar .tb-btn')
-    expect(toolbarBtns[toolbarBtns.length - 1].classes()).toContain('tb-search-btn')
+    expect(toolbarBtns[toolbarBtns.length - 2].classes()).toContain('tb-search-btn')
+    expect(toolbarBtns[toolbarBtns.length - 1].classes()).toContain('tb-shortcuts-btn')
 
     const firstP = w.element.querySelector('.ProseMirror p')
     // Shift + 右键不弹自绘菜单

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"stickynote/app"
 	"stickynote/logger"
 	"stickynote/model"
 )
@@ -63,20 +64,14 @@ func Upload(c *gin.Context) {
 		return
 	}
 
-	// 扩展名白名单（同时记录期望的 MIME，供下方交叉校验）
+	// 扩展名白名单（共享单一事实源 app.AllowedUploadExts）
 	ext := strings.ToLower(filepath.Ext(file.Filename))
-	allowedExts := map[string]string{
-		".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-		".gif": "image/gif", ".webp": "image/webp",
-	}
-	wantMIME, ok := allowedExts[ext]
-	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp 格式"})
+	if _, ok := app.AllowedUploadExts[ext]; !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp、apng 格式"})
 		return
 	}
 
-	// magic number 校验（v18）：读文件头嗅探真实类型，与扩展名交叉匹配，
-	// 防止伪装扩展名的可执行/脚本文件入库（nosniff 之外的纵深防御）。
+	// magic number + 零重编码尺寸头校验（防伪装脚本、截断文件与超高分辨率像素炸弹）
 	fh, err := file.Open()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "文件读取失败"})
@@ -84,10 +79,15 @@ func Upload(c *gin.Context) {
 	}
 	// defer 兜底：未来在本函数内新增提前 return 也不会泄漏句柄（v18.3）
 	defer fh.Close()
-	head := make([]byte, 512)
-	n, _ := fh.Read(head)
-	if gotMIME := http.DetectContentType(head[:n]); gotMIME != wantMIME {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝"})
+	if _, verr := app.ValidateImageStream(ext, fh); verr != nil {
+		switch {
+		case errors.Is(verr, app.ErrImageTooLargeDim):
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension)})
+		case errors.Is(verr, app.ErrImageCorrupt):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝"})
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝"})
+		}
 		return
 	}
 
@@ -162,6 +162,68 @@ func Upload(c *gin.Context) {
 		"url": "/uploads/" + filename,
 	})
 	logger.Info("Upload: saved as %s", filename)
+}
+
+// SaveUploadedImageBytes 将内存中已解码的图片字节按与 Upload 完全一致的安全链与配额落盘。
+// 供 Markdown/HTML 导入提取内嵌 Base64 图片复用（含动图 GIF/WebP/APNG）。
+func SaveUploadedImageBytes(userID int64, ext string, data []byte) (filename, url string, err error) {
+	if uploadDir == "" {
+		return "", "", errors.New("upload dir not configured")
+	}
+	maxMB := envInt("UPLOAD_MAX_MB", 30)
+	if maxMB > 0 && int64(len(data)) > int64(maxMB)*1024*1024 {
+		return "", "", fmt.Errorf("文件超过大小限制（%dMB）", maxMB)
+	}
+	ext = strings.ToLower(ext)
+	if _, err := app.ValidateImageBytes(ext, data); err != nil {
+		return "", "", err
+	}
+
+	mu := userUploadLock(userID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	limitMB := 1024
+	if v, cerr := model.GetConfig("max_storage_mb_per_user"); cerr == nil {
+		if n, perr := strconv.Atoi(strings.TrimSpace(v)); perr == nil && n >= 0 {
+			limitMB = n
+		}
+	}
+	if limitMB > 0 {
+		if used, uerr := model.SumUploadSizeByUser(userID); uerr == nil && used+int64(len(data)) > int64(limitMB)*1024*1024 {
+			return "", "", model.ErrQuotaExceeded
+		}
+	}
+
+	if err := os.MkdirAll(uploadDir, 0700); err != nil {
+		return "", "", err
+	}
+	filename = uuid.New().String() + ext
+	savePath := filepath.Join(uploadDir, filename)
+	if err := os.WriteFile(savePath, data, 0600); err != nil {
+		return "", "", err
+	}
+	sum := sha256.Sum256(data)
+	contentSHA := hex.EncodeToString(sum[:])
+	if err := model.RecordUploadHashed(filename, userID, int64(len(data)), contentSHA); err != nil {
+		_ = os.Remove(savePath)
+		return "", "", err
+	}
+	return filename, "/uploads/" + filename, nil
+}
+
+// RollbackUploadedFiles 在导入建笔记失败时清理本次已落盘的附件文件与 uploads 归属行，杜绝孤儿残留。
+func RollbackUploadedFiles(userID int64, filenames []string) {
+	for _, name := range filenames {
+		safe := filepath.Base(name)
+		if safe == "" || safe == "." || safe == ".." {
+			continue
+		}
+		if uploadDir != "" {
+			_ = os.Remove(filepath.Join(uploadDir, safe))
+		}
+		_ = model.DeleteUploadByFilename(safe, userID)
+	}
 }
 
 // ServeUpload 受保护的文件访问（v20.7），替代旧 /uploads 公开静态路由。

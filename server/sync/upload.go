@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"stickynote/app"
 	"stickynote/logger"
 	"stickynote/model"
 	"stickynote/syncspec"
@@ -43,10 +45,7 @@ var syncUploadLocks sync.Map // per-user 串行化（sync 通道内部竞态；�
 
 var syncFilenameRe = regexp.MustCompile(`^[0-9a-fA-F-]{36}\.[a-zA-Z0-9]{1,10}$`)
 
-var syncAllowedExts = map[string]string{
-	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-	".gif": "image/gif", ".webp": "image/webp",
-}
+var syncAllowedExts = app.AllowedUploadExts
 
 func syncUserLock(uid int64) *sync.Mutex {
 	v, _ := syncUploadLocks.LoadOrStore(uid, &sync.Mutex{})
@@ -81,9 +80,8 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	wantMIME, ok := syncAllowedExts[ext]
-	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp 格式", "code": syncspec.CodeBatchProtocol})
+	if _, ok := syncAllowedExts[ext]; !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp、apng 格式", "code": syncspec.CodeBatchProtocol})
 		return
 	}
 	maxMB := 30
@@ -149,10 +147,15 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	defer src.Close()
-	head := make([]byte, 512)
-	n, _ := src.Read(head)
-	if got := http.DetectContentType(head[:n]); got != wantMIME {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+	if _, verr := app.ValidateImageStream(ext, src); verr != nil {
+		switch {
+		case errors.Is(verr, app.ErrImageTooLargeDim):
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension), "code": syncspec.CodeBatchProtocol})
+		case errors.Is(verr, app.ErrImageCorrupt):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝", "code": syncspec.CodeBatchProtocol})
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+		}
 		return
 	}
 	// magic 嗅探消费了前 512B，重开全量流做哈希落盘。

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,11 +24,8 @@ import (
 
 var ErrFileTypeRejected = errors.New("file type rejected")
 
-// allowedExts 与 handler/upload.go 同一张表（改一处两处须同步——P2 收口后仅存此处）。
-var allowedExts = map[string]string{
-	".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-	".gif": "image/gif", ".webp": "image/webp",
-}
+// allowedExts 转发至共享单一事实源 AllowedUploadExts（见 image_validate.go）。
+var allowedExts = AllowedUploadExts
 
 type UploadService struct {
 	Dir       string // 附件目录（桌面 = profile uploads/；服务端注入 UPLOAD_DIR）
@@ -46,16 +42,8 @@ func (u *UploadService) SaveBytes(userID int64, originalName string, data []byte
 		return "", "", fmt.Errorf("文件超过大小限制（%dMB）", u.MaxFileMB)
 	}
 	ext := strings.ToLower(filepath.Ext(originalName))
-	wantMIME, ok := allowedExts[ext]
-	if !ok {
-		return "", "", ErrFileTypeRejected
-	}
-	n := len(data)
-	if n > 512 {
-		n = 512
-	}
-	if got := http.DetectContentType(data[:n]); got != wantMIME {
-		return "", "", ErrFileTypeRejected // 内容与扩展名不符（伪装文件纵深防御，同 Web）
+	if _, err := ValidateImageBytes(ext, data); err != nil {
+		return "", "", err
 	}
 	filename = uuid.New().String() + ext
 	if err := os.MkdirAll(u.Dir, 0700); err != nil {

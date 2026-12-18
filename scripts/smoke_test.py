@@ -856,8 +856,9 @@ def main():
         # 16.2 每用户存储总配额（uploads 表 SUM(size)）
         s, _, _, _ = req("PUT", "/api/configs/max_storage_mb_per_user", {"value": "1"}, cookies=sc)
         check("后台配置存储配额 1MB", s == 200, f"status={s}")
-        big = b"\xff\xd8\xff\xe0" + b"A" * (1100 * 1024)
-        s, j = upload_raw("quota.jpg", big, sc)
+        # v2.7.5：Upload 引入 DecodeConfig 尺寸头校验，配额测试使用合法 1x1 PNG 头 + 填充体
+        big = png_1px + b"A" * (1100 * 1024)
+        s, j = upload_raw("quota.png", big, sc)
         check("超配额上传被 403 拒绝", s == 403, f"status={s} {j}")
         req("PUT", "/api/configs/max_storage_mb_per_user", {"value": "1024"}, cookies=sc)  # 还原
         s, j = upload_raw("quota-ok.png", png_1px, sc)
@@ -1489,7 +1490,7 @@ def main():
               _seq1 == _seq0 + _trash_n, f"{_seq0}→{_seq1} trash={_trash_n}")
         _db3.close()
         # --- 24.10 P1 批次3（ADR-003 R2）：Web 上传落盘即算服务端权威 sha256 入库 ---
-        s, j = upload_raw("hashchk.png", bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10]) + b"smoke-hash-bytes" * 8, sc19x)
+        s, j = upload_raw("hashchk.png", png_1px + b"smoke-hash-bytes" * 8, sc19x)
         up_name = ((j or {}).get("url") or "").split("/")[-1]
         check("24.10 图片上传成功", s == 200 and up_name, f"status={s} {j}")
         import sqlite3 as _sqh
@@ -1749,7 +1750,7 @@ def main():
         print("== 27. v21.107 多入口一致性与文案透传（上传链路分级/恢复去向/public-config）==")
         s, _, sc27, _ = req("POST", "/api/auth/login", {"username": "smoketest", "password": "Passw0rd!2026"})
         check("27.0 登录成功", s == 200, f"status={s}")
-        png_head = b"\x89PNG\r\n\x1a\n"
+        png_head = png_1px
 
         # --- 27.1 P1-13 上传网关独立组：16~30MB 合法尺寸放行、>30MB 业务文案可达、超网关 413 有体 ---
         s27a, _ = upload_raw("big20.png", png_head + b"A" * (20 * 1024 * 1024), sc27)
@@ -2385,6 +2386,52 @@ def main():
         check("41.12 未认证 POST /api/users/:id/disable-totp → 401", s == 401, f"status={s}")
         s, _, _, _ = req("POST", "/api/users/999999/disable-totp", {}, cookies=sca)
         check("41.13 admin POST /api/users/999999/disable-totp 不存在 → 404", s == 404, f"status={s}")
+
+        print("== 42. v2.7.5 动图上传安全加固 + folder_id=default + Base64 静/动图导入 ==")
+        import base64 as _b64_42, struct as _st_42, re as _re_42
+        # 最小合法 2 帧动态 GIF89a + 1x1 PNG
+        gif_anim_42 = _b64_42.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+        png_1px_42 = _b64_42.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+        # 42.1 上传合法 GIF 动图 → 200 且原字节一致
+        s, j = upload_raw("anim.gif", gif_anim_42, sca)
+        check("42.1 POST /api/upload 上传合法 GIF → 200", s == 200 and ((j or {}).get("url") or "").endswith(".gif"), f"status={s} {j}")
+        if s == 200 and (j or {}).get("url"):
+            s_dl, _, _, raw_gif = req("GET", j["url"], cookies=sca, raw=True)
+            check("42.2 GET /uploads/*.gif 原字节完整返回", s_dl == 200 and raw_gif == gif_anim_42, f"status={s_dl} len={len(raw_gif or b'')}")
+        # 42.3 畸形像素炸弹 GIF（声明 9000x9000）→ 400 拒绝
+        gif_bomb = b"GIF89a" + _st_42.pack("<HH", 9000, 9000) + b"\x00\x00\x00;"
+        s, j = upload_raw("bomb.gif", gif_bomb, sca)
+        check("42.3 像素炸弹 GIF（9000x9000）被拒 400", s == 400, f"status={s} {j}")
+        # 42.4 POST /api/notes/import 带 folder_id=default + 内嵌 Base64 PNG/GIF → 201 且双图落盘 /uploads/
+        md_42 = (
+            "# v275内嵌动图导入\n\n"
+            f"![静图](data:image/png;base64,{_b64_42.b64encode(png_1px_42).decode()})\n\n"
+            f"![动图](data:image/gif;base64,{_b64_42.b64encode(gif_anim_42).decode()})\n"
+        ).encode("utf-8")
+        bd42 = "----smoke42boundary"
+        body42 = (
+            f"--{bd42}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\ndefault\r\n"
+            f"--{bd42}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"embedded.md\"\r\nContent-Type: text/markdown\r\n\r\n"
+        ).encode("utf-8") + md_42 + f"\r\n--{bd42}--\r\n".encode("utf-8")
+        c42 = http.client.HTTPConnection(BASE, timeout=15)
+        c42.request("POST", "/api/notes/import", body42, {
+            "Content-Type": f"multipart/form-data; boundary={bd42}",
+            "Cookie": "; ".join(f"{k}={v}" for k, v in sca.items()),
+        })
+        r42 = c42.getresponse()
+        raw42 = r42.read()
+        c42.close()
+        j42 = json.loads(raw42) if raw42 else {}
+        check("42.4 POST /api/notes/import folder_id=default + 内嵌静/动图 → 201",
+              r42.status == 201 and j42.get("folder_id") is None and j42.get("imported_images") == 2,
+              f"status={r42.status} body={raw42[:240]}")
+        html42 = j42.get("content") or ""
+        urls42 = _re_42.findall(r'src="(/uploads/[^"]+)"', html42)
+        check("42.5 导入正文含 /uploads/ 静图与 .gif 动图且无残留 data:image/",
+              len(urls42) == 2 and any(u.endswith(".gif") for u in urls42) and "data:image/" not in html42,
+              f"urls={urls42}")
+        if j42.get("id"):
+            req("DELETE", f"/api/notes/{j42['id']}", cookies=sca)
 
     finally:
         for k in ("LOGIN_LOCK_SECONDS",):

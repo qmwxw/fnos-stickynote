@@ -2,7 +2,10 @@ import { ref } from 'vue'
 import { TextSelection } from '@tiptap/pm/state'
 import { message } from '@/utils/message'
 import { IS_DESKTOP } from '@/api/local/transport'
-import { readDesktopClipboardText } from '@/api/local/desktopNativeFile'
+import { readDesktopClipboardText, readDesktopClipboardPayload } from '@/api/local/desktopNativeFile'
+import { inspectHtmlImages, MIME_TO_EXT } from '@/utils/imageDetect'
+import { uploadAndInsertImageFiles, pasteHtmlWithEmbeddedImages } from './imageUpload'
+import { isMarkdownPaste, mdToHtml } from './pasteMarkdown'
 import {
   hasMultiSelection,
   extractMultiSelectionText,
@@ -172,6 +175,84 @@ export function useEditorContextMenu (editor, onOpenSearch) {
           applyMultiDelete(ed.view)
         } else {
           ed.chain().focus().deleteSelection().run()
+        }
+        return
+      }
+      case 'paste': {
+        if (IS_DESKTOP) {
+          try {
+            const payload = await readDesktopClipboardPayload()
+            if (payload?.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
+              for (const url of payload.urls) {
+                ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
+              }
+              if (payload.skipped_files > 0) {
+                message.info(`已跳过 ${payload.skipped_files} 个不支持或超限的剪贴板文件`)
+              }
+              return
+            }
+            if (payload?.kind === 'text' && payload.text) {
+              if (isMarkdownPaste(payload.text)) {
+                const html = mdToHtml(payload.text)
+                ed.chain().focus().insertContent(html !== payload.text ? html : payload.text).run()
+              } else {
+                ed.chain().focus().insertContent(payload.text).run()
+              }
+              return
+            }
+            if (payload?.skipped_files > 0) {
+              message.warning('剪贴板文件格式不受支持或超出大小限制')
+              ed.commands.focus()
+              return
+            }
+            ed.commands.focus()
+            return
+          } catch { /* fallback below */ }
+        }
+        try {
+          if (navigator?.clipboard?.read) {
+            const clipItems = await navigator.clipboard.read()
+            let htmlStr = ''
+            const imgFiles = []
+            for (const item of clipItems) {
+              if (item.types.includes('text/html')) {
+                const blob = await item.getType('text/html')
+                htmlStr = await blob.text()
+              }
+              for (const t of ['image/gif', 'image/webp', 'image/apng', 'image/png', 'image/jpeg']) {
+                if (item.types.includes(t)) {
+                  const blob = await item.getType(t)
+                  const ext = MIME_TO_EXT[t] || '.png'
+                  imgFiles.push(new File([blob], `clipboard${ext}`, { type: t }))
+                  break
+                }
+              }
+            }
+            const htmlInfo = inspectHtmlImages(htmlStr)
+            if (htmlInfo.hasAnimatedDataImage && !imgFiles.some(f => f.type === 'image/gif')) {
+              await pasteHtmlWithEmbeddedImages(ed, htmlStr)
+              return
+            }
+            if (imgFiles.length > 0) {
+              await uploadAndInsertImageFiles(ed, imgFiles)
+              return
+            }
+            if (htmlInfo.hasDataImage) {
+              await pasteHtmlWithEmbeddedImages(ed, htmlStr)
+              return
+            }
+          }
+        } catch { /* fall back to plain text below */ }
+        const res = await readPlainClipboardText()
+        if (!res.ok) {
+          message.info('当前浏览环境限制直接读取剪贴板，请使用 Ctrl+V 粘贴')
+          ed.commands.focus()
+          return
+        }
+        if (res.text) {
+          ed.chain().focus().insertContent(res.text).run()
+        } else {
+          ed.commands.focus()
         }
         return
       }

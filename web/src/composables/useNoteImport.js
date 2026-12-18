@@ -42,7 +42,8 @@ export async function importNoteFile (file, folderId) {
   const formData = new FormData()
   formData.append('file', file)
   // folder_id 走独立表单字段（multipart body 放不了 JSON 字段；见 transport.folderOfForm）。
-  if (folderId !== undefined && folderId !== null && folderId !== '') {
+  // v2.7.5：'all'/'default' 语义为默认文件夹（不传 folder_id，与新建笔记口径及后端对齐）。
+  if (folderId !== undefined && folderId !== null && folderId !== '' && folderId !== 'all' && folderId !== 'default') {
     formData.append('folder_id', String(folderId))
   }
   try {
@@ -53,7 +54,12 @@ export async function importNoteFile (file, folderId) {
       message.error('导入失败：未返回有效的笔记数据')
       return null
     }
-    message.success('导入成功')
+    const skipped = Number(data.skipped_images || 0)
+    if (skipped > 0) {
+      message.warning(`导入成功（其中 ${skipped} 张异常或超限图片已跳过）`)
+    } else {
+      message.success('导入成功')
+    }
     return data
   } catch (e) {
     message.error(e.response?.data?.error || '导入失败')
@@ -70,7 +76,12 @@ export async function importNoteNativeDesktop (folderId) {
       message.error('导入失败：未返回有效的笔记数据')
       return null
     }
-    message.success('导入成功')
+    const skipped = Number(res.skipped_images || 0)
+    if (skipped > 0) {
+      message.warning(`导入成功（其中 ${skipped} 张异常或超限图片已跳过）`)
+    } else {
+      message.success('导入成功')
+    }
     return data
   } catch (e) {
     message.error(e?.response?.data?.error || e?.message || String(e) || '导入失败')

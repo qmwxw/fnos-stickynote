@@ -93,6 +93,14 @@
     <!-- 按钮 -->
     <div class="picker-footer">
       <el-button
+        v-if="clearLabel"
+        size="small"
+        class="picker-clear-btn"
+        @click="handleClear"
+      >
+        {{ clearLabel }}
+      </el-button>
+      <el-button
         size="small"
         @click="reset"
       >
@@ -114,9 +122,10 @@ import { ref, computed, watch, onMounted } from 'vue'
 
 const props = defineProps({
   modelValue: { type: String, default: '#000000' },
+  clearLabel: { type: String, default: '' }
 })
 
-const emit = defineEmits(['update:modelValue', 'apply'])
+const emit = defineEmits(['update:modelValue', 'apply', 'clear'])
 
 const hue = ref(0)
 const sat = ref(100)
@@ -261,6 +270,10 @@ function applyColor(c) { parseColor(c); confirm(c) }
 
 function reset() { hue.value = 0; sat.value = 100; val.value = 100; alpha.value = 100; hexInput.value = '#000000' }
 
+function handleClear() {
+  emit('clear')
+}
+
 function confirm(explicitColor) {
   const color = typeof explicitColor === 'string' && explicitColor ? explicitColor : curColor.value
   addRecent(color)
@@ -380,5 +393,6 @@ function rgbToHsv(r, g, b) {
   cursor: pointer; transition: transform .15s;
 }
 .recent-swatch:hover { transform: scale(1.2); }
-.picker-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-light, #e0e0e0); }
+.picker-footer { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-light, #e0e0e0); }
+.picker-clear-btn { margin-right: auto; }
 </style>

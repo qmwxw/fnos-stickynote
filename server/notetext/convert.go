@@ -41,16 +41,22 @@ func SizeLimitForConfig(maxNoteContentKB int) int64 {
 }
 
 // Convert 把「文件名 + 原始字节」转成可入库的 (标题, 已消毒 HTML 内容)。
-//
-// 这是**唯一**的导入转换入口：服务端 handler.ImportFile 与桌面
-// LocalService.ImportNote 都走它，保证在线/离线两条路径产出完全一致。
-// 配额判定、落库、事件产生（ChangeLog）由各自宿主负责，不在本函数内。
-//
-// 返回标题已做 sanitize（剥离控制字符）并按 MaxTitleRunes 截断。
+// 不做内嵌 Base64 图片解包（无落盘宿主时兼容旧调用与纯逻辑单测）。
 func Convert(filename string, raw []byte) (title string, htmlContent string, err error) {
+	res, err := ConvertWithImages(filename, raw, nil)
+	if err != nil {
+		return "", "", err
+	}
+	return res.Title, res.HTML, nil
+}
+
+// ConvertWithImages 把「文件名 + 原始字节」转成可入库内容；当提供 saver 时，
+// 在 HTML 白名单消毒前自动提取 Markdown/HTML 内嵌的 data:image/...;base64,... 图片
+// （含静图与 GIF/WebP/APNG 动图）并交由宿主落盘为 /uploads/<uuid>.<ext>。
+func ConvertWithImages(filename string, raw []byte, saver EmbeddedImageSaver) (ConvertResult, error) {
 	ext := ExtOf(filename)
 	if !AllowedExt(ext) {
-		return "", "", ErrUnsupportedExt
+		return ConvertResult{}, ErrUnsupportedExt
 	}
 
 	text := string(raw)
@@ -58,7 +64,7 @@ func Convert(filename string, raw []byte) (title string, htmlContent string, err
 	// v21.90 P0（M-02 审计核对）：导入标题与创建路径（note.go sanitizeNoteTitle）对齐——
 	// 此前 Markdown 首个 # 标题 / 原始文件名未经消毒直接入库，绕过 v21.79 标题 XSS 修复；
 	// 且标题不受 max=200 约束。现补消毒 + 200 字符截断。
-	title = Title(ExtractTitle(text, filename))
+	title := Title(ExtractTitle(text, filename))
 	if strings.TrimSpace(title) == "" {
 		title = Title(FallbackTitle)
 	}
@@ -66,13 +72,20 @@ func Convert(filename string, raw []byte) (title string, htmlContent string, err
 		title = string(runes[:MaxTitleRunes])
 	}
 
+	res := ConvertResult{Title: title}
 	switch ext {
 	case ".md":
-		htmlContent = Content(MarkdownToHTML(text))
+		rawHTML := MarkdownToHTML(text)
+		rawHTML, res.SavedFiles, res.SavedImages, res.SkippedImages = extractEmbeddedImages(rawHTML, saver)
+		res.HTML = Content(rawHTML)
 	case ".txt":
-		htmlContent = TextToHTML(text) // EscapeHTML 已转义，安全
+		res.HTML = TextToHTML(text) // EscapeHTML 已转义，安全
 	default: // .html / .htm
-		htmlContent = Content(text) // 复用站内统一策略
+		rawHTML, savedFiles, savedCnt, skippedCnt := extractEmbeddedImages(text, saver)
+		res.SavedFiles = savedFiles
+		res.SavedImages = savedCnt
+		res.SkippedImages = skippedCnt
+		res.HTML = Content(rawHTML) // 复用站内统一策略
 	}
-	return title, htmlContent, nil
+	return res, nil
 }

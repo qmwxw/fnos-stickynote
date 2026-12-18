@@ -23,9 +23,17 @@ import (
 // handler 侧保留 ImportFile 的传输层职责（multipart 解析、大小闸门、配额、落库事件）
 // 与同名薄封装，既有调用点与单测零改动。
 
+// importNoteResponse 在保留 model.Note 顶层全部字段完全兼容的前提下，透出内嵌图片统计。
+type importNoteResponse struct {
+	*model.Note
+	ImportedImages int `json:"imported_images,omitempty"`
+	SkippedImages  int `json:"skipped_images,omitempty"`
+}
+
 // ImportFile 导入文本文件（.md/.txt/.html/.htm）为笔记。
 func ImportFile(c *gin.Context) {
 	userID, _ := c.Get("userID")
+	uid := userID.(int64)
 
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
@@ -39,19 +47,30 @@ func ImportFile(c *gin.Context) {
 		return
 	}
 
-	// 大小限制：与 max_note_content_kb 一致（0=不限制）。
-	// v21.52 P3 审计修复：header.Size 是客户端声明值不可信，改用 io.LimitReader
-	// 硬限制实际读取量；v21.55：读取上限跟随前台【单篇笔记上限】配置（与动态中间件同源），
-	// 管理后台改配置后 ≤5s 生效，无需改代码。
-	maxKB := getMaxImportKB()
-	if maxKB > 0 && header.Size > int64(maxKB)*1024 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("文件过大，限制 %dKB（与单篇笔记上限一致）", maxKB)})
+	// v2.2.1：Web 端「导入落当前文件夹」；v2.7.5：显式兼容 "default"（与 ListNotes 及桌面端口径一致，
+	// 修复 Web 端在「我的笔记」视图导入报「无效的文件夹参数」），且前置校验避免非法请求产生多余磁盘 IO。
+	// 语义：缺失/空/"0"/"default" → nil（默认文件夹）；非数字/负数 → 400 fail-closed。
+	var folderID *int64
+	if v := strings.TrimSpace(c.Request.FormValue("folder_id")); v != "" {
+		if !strings.EqualFold(v, "default") {
+			n, ferr := strconv.ParseInt(v, 10, 64)
+			if ferr != nil || n < 0 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件夹参数"})
+				return
+			}
+			if n > 0 {
+				folderID = &n
+			}
+		}
+	}
+	if folderID != nil && folderRequiresUnlock(c, *folderID) {
+		respondFolderLocked(c)
 		return
 	}
 
-	// 动态导入上限：跟随 max_note_content_kb（X>0 → X 字节 + 余量；X=0 → 100MB 兜底），
-	// 与 middleware.DynamicMaxBodyLimit 同规则（导入文件本身 ≈ 内容大小，无需 JSON 转义余量，
-	// 直接用 X，X=0 时 100MB）。
+	// 动态传输上限：跟随 max_note_content_kb（范围 16MB~128MB，X=0 时 100MB）。
+	// v2.7.5：先按传输上限读取原始文件并解包内嵌 Base64 图片落盘，再对最终正文 HTML 校验 max_note_content_kb，
+	// 避免正文仅数 KB 但内嵌数 MB 静/动图的 Markdown 文档在解包前被误拒。
 	maxImportSize := importSizeLimit()
 	raw, err := io.ReadAll(io.LimitReader(file, maxImportSize+1))
 	if err != nil {
@@ -63,32 +82,25 @@ func ImportFile(c *gin.Context) {
 		return
 	}
 
-	// 转换与消毒全部委托 notetext（与桌面离线导入同一实现，产出逐字节一致）。
-	// 扩展名在上方已校验，此处 ErrUnsupportedExt 属理论不可达，仍按防御性分支处理。
-	title, htmlContent, cerr := notetext.Convert(header.Filename, raw)
+	// 转换、内嵌 Base64 图片解包落盘与白名单消毒全部委托 notetext（与桌面离线导入同实现）。
+	var saver notetext.EmbeddedImageSaver
+	if uploadDir != "" {
+		saver = func(ext string, data []byte) (string, string, error) {
+			fname, u, serr := SaveUploadedImageBytes(uid, ext, data)
+			return u, fname, serr
+		}
+	}
+	res, cerr := notetext.ConvertWithImages(header.Filename, raw, saver)
 	if cerr != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 .md / .txt / .html / .htm 文件"})
 		return
 	}
 
-	// v2.2.1：Web 端补齐「导入落当前文件夹」。v21.213 只修了桌面路径（当时前端
-	// FormData 已带 folder_id，但注释明言「Web 端 handler 忽略该字段」=本处一直
-	// 没接线），用户在 fnOS 网页导入恒落「我的笔记」。语义对齐 note.go CreateNote
-	// 与前端 transport.folderOfForm：缺失/空/"0" → nil（默认文件夹，老客户端零
-	// 影响）；非数字/负数 → 400 拒绝（fail-closed，防脏数据静默落错位置）。
-	var folderID *int64
-	if v := strings.TrimSpace(c.Request.FormValue("folder_id")); v != "" {
-		n, ferr := strconv.ParseInt(v, 10, 64)
-		if ferr != nil || n < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的文件夹参数"})
-			return
-		}
-		if n > 0 {
-			folderID = &n
-		}
-	}
-	if folderID != nil && folderRequiresUnlock(c, *folderID) {
-		respondFolderLocked(c)
+	// 解包后校验最终正文大小与 max_note_content_kb 一致（0=不限）；超限则回滚已写附件。
+	maxKB := getMaxImportKB()
+	if maxKB > 0 && len(res.HTML) > maxKB*1024 {
+		RollbackUploadedFiles(uid, res.SavedFiles)
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("正文内容过大，限制 %dKB（与单篇笔记上限一致）", maxKB)})
 		return
 	}
 
@@ -103,8 +115,9 @@ func ImportFile(c *gin.Context) {
 	// P2 批次1（§129 门禁）：导入也是建笔记——委托 app Facade 同产 ChangeLog CREATE 事件
 	// （否则导入的笔记永远进不了同步事件流，桌面端 pull 不可见）。
 	// v2.2.1：folderID 透传（归属校验在 app 层，ErrInvalidFolder 同 note.go 口径）。
-	note, err := app.NewServerNoteService(limit).CreateNote(userID.(int64), title, htmlContent, "", folderID)
+	note, err := app.NewServerNoteService(limit).CreateNote(uid, res.Title, res.HTML, "", folderID)
 	if err != nil {
+		RollbackUploadedFiles(uid, res.SavedFiles)
 		if errors.Is(err, model.ErrQuotaExceeded) {
 			c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("已达到笔记数量上限（%d 篇），请先清理不需要的笔记", limit)})
 			return
@@ -117,7 +130,11 @@ func ImportFile(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, note)
+	c.JSON(http.StatusCreated, importNoteResponse{
+		Note:           note,
+		ImportedImages: res.SavedImages,
+		SkippedImages:  res.SkippedImages,
+	})
 }
 
 // getMaxImportKB 读取 max_note_content_kb 配置，0 表示不限制。

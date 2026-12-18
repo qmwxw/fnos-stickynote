@@ -1,6 +1,7 @@
 <template>
   <Teleport to="body">
     <div
+      ref="menuRef"
       class="slash-menu"
       :style="{ top: top + 'px', left: left + 'px' }"
       role="listbox"
@@ -28,6 +29,8 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
+
 defineProps({
   items: { type: Array, default: () => [] },
   activeIndex: { type: Number, default: 0 },
@@ -35,6 +38,11 @@ defineProps({
   left: { type: Number, default: 0 }
 })
 defineEmits(['select', 'hover'])
+
+const menuRef = ref(null)
+defineExpose({
+  getHeight: () => menuRef.value?.offsetHeight || 0
+})
 </script>
 
 <style scoped>
@@ -42,9 +50,8 @@ defineEmits(['select', 'hover'])
   position: fixed;
   z-index: 3000;
   width: 208px;
-  max-height: 320px;
-  overflow-y: auto;
-  padding: 6px;
+  overflow: visible;
+  padding: 5px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e4e7ed);
   border-radius: 10px;
@@ -52,7 +59,7 @@ defineEmits(['select', 'hover'])
 }
 
 .slash-menu-title {
-  padding: 4px 8px 6px;
+  padding: 3px 8px 4px;
   font-size: 12px;
   color: var(--text-muted, #909399);
 }
@@ -62,12 +69,13 @@ defineEmits(['select', 'hover'])
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 7px 8px;
+  padding: 5px 8px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--text-primary, #303133);
   font-size: 13px;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
 }

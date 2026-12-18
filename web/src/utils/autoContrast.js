@@ -6,7 +6,8 @@ import { watch, nextTick } from 'vue'
 import { useTheme } from '@/composables/useTheme'
 import { ensureContrast, parseColor } from './contrast'
 
-const MIN_RATIO = 4.5
+// v2.7.5-2：暗色模式对比度阈值升级至 WCAG AAA 7.0:1（纯黑/深灰另直映至亮白 10~16:1），提升深色字体可读性。
+const MIN_RATIO = 7.0
 const FALLBACK_BG = '#1e293b'
 const SCOPES = ['.ProseMirror', '.note-preview-content', '.view-content']
 const STYLE_ID = 'sticky-auto-contrast-style'

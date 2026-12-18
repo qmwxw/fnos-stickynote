@@ -7,7 +7,9 @@
       :editor="editor"
       :tick="toolbarTick"
       :search-open="searchOpen"
+      :shortcuts-open="shortcutsOpen"
       @toggle-search="toggleSearchBar"
+      @open-shortcuts="shortcutsOpen = true"
     />
 
     <SearchReplaceBar
@@ -115,12 +117,18 @@
 
     <SlashMenu
       v-if="slashOpen"
+      ref="slashMenuRef"
       :items="slashItems"
       :active-index="slashIndex"
       :top="slashPos.top"
       :left="slashPos.left"
       @select="applySlashItem"
       @hover="slashIndex = $event"
+    />
+
+    <EditorShortcutsPanel
+      :visible="shortcutsOpen"
+      @close="shortcutsOpen = false"
     />
   </div>
 </template>
@@ -171,6 +179,7 @@ import SearchReplaceBar from './editor/SearchReplaceBar.vue'
 import SlashMenu from './editor/SlashMenu.vue'
 import TableContextMenu from './editor/TableContextMenu.vue'
 import EditorContextMenu from './editor/EditorContextMenu.vue'
+import EditorShortcutsPanel from './editor/EditorShortcutsPanel.vue'
 import { MultiSelection } from './editor/multiSelection'
 import { LineHeight, getActiveLineHeight } from './editor/lineHeight'
 import { SearchReplace, getSearchState } from './editor/searchReplace'
@@ -181,6 +190,14 @@ import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
 import { isMarkdownPaste, mdToHtml } from './editor/pasteMarkdown'
+import { IS_DESKTOP } from '@/api/local/transport'
+import { readDesktopClipboardPayload } from '@/api/local/desktopNativeFile'
+import { inspectHtmlImages } from '@/utils/imageDetect'
+import {
+  extractClipboardImageFiles,
+  uploadAndInsertImageFiles,
+  pasteHtmlWithEmbeddedImages
+} from './editor/imageUpload'
 // v2.2.2 R3（R2 缺陷修复）：清理 R2 列宽缺陷遗留的「表格前纯 > 段落」。
 // 只剥紧邻表格的纯 '>' 段落，真实正文不受影响；幂等（清理后再载入无变化）。
 import { stripLegacyColWidthArtifacts } from './editor/tableColWidth'
@@ -274,10 +291,11 @@ function computeToolbarSig() {
   return parts.join('|')
 }
 
-// ---- v2.7.4 查找和替换状态（Ctrl/Cmd+F 查找、Ctrl/Cmd+H 替换）----
+// ---- v2.7.4 查找和替换状态（Ctrl/Cmd+F 查找、Ctrl/Cmd+H 替换）+ v2.7.5-2 快捷键说明浮层 ----
 const searchOpen = ref(false)
 const searchShowReplace = ref(false)
 const searchBarRef = ref(null)
+const shortcutsOpen = ref(false)
 
 function openSearchBar(withReplace = false) {
   searchShowReplace.value = Boolean(withReplace)
@@ -319,19 +337,75 @@ function handleEditorKeyDown(_view, event) {
 
 const editor = useEditor({
   editorProps: {
-    // v2.2.1（用户反馈 2b：粘贴双插修复）——Markdown 文本粘贴的官方接管点。
-    // 旧实现挂在 EditorToolbar 的 DOM paste 监听上，PM 默认粘贴先执行、preventDefault
-    // 拦不住 → 纯文本与转换结果各插一份。本钩子在 PM 默认插入**之前**调用，返回
-    // true 即接管（阻止默认），由这里单份插入转换结果；未命中触发条件或转换无变化
-    // 时返回 false 放行默认粘贴。图片粘贴仍在 EditorToolbar 的 DOM 监听（PM 默认
-    // 不处理文件，无双插问题）。
-    handlePaste: (view, event) => {
-      const text = event.clipboardData?.getData('text/plain')
+    // v2.7.5 统一收口粘贴管线（消除工具栏 DOM paste 与 editorProps.handlePaste 双监听竞态）：
+    // 1. HTML 含内嵌动图（data:image/gif|webp|apng）且文件项无动图时优先提取 HTML 真动图（避免浏览器复制图片退化为静态 PNG）；
+    // 2. 剪贴板含图片/动图文件项（兼容空 MIME）直接走动图保护上传；
+    // 3. 桌面端若 WebView2 未暴露 CF_HDROP 文件流，回退 Wails ReadClipboardPayload 读取本地复制的动图文件；
+    // 4. HTML 含静态 data:image/ 内嵌图时先上传替换为 /uploads/... 再插入；
+    // 5. 纯 Markdown 文本沿用 v2.2.1 官方转换。
+    handlePaste: (_view, event) => {
+      const cd = event.clipboardData
+      if (!cd) return false
+      const text = cd.getData('text/plain') || ''
+      const html = cd.getData('text/html') || ''
+      const files = extractClipboardImageFiles(cd)
+      const htmlInfo = inspectHtmlImages(html)
+      const hasAnimatedFile = files.some(f => /^(image\/gif|image\/apng)$/i.test(f.type || '') || /\.(gif|apng)$/i.test(f.name || ''))
+
+      if (htmlInfo.hasAnimatedDataImage && !hasAnimatedFile) {
+        event.preventDefault()
+        pasteHtmlWithEmbeddedImages(editor.value, html)
+        return true
+      }
+      if (files.length > 0 && !(text && isMarkdownPaste(text))) {
+        event.preventDefault()
+        uploadAndInsertImageFiles(editor.value, files)
+        return true
+      }
+      if (IS_DESKTOP && !text && !html && files.length === 0) {
+        event.preventDefault()
+        readDesktopClipboardPayload().then((payload) => {
+          const ed = editor.value
+          if (!ed || !payload) return
+          if (payload.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
+            for (const url of payload.urls) {
+              ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
+            }
+          } else if (payload.kind === 'text' && payload.text) {
+            if (isMarkdownPaste(payload.text)) {
+              const converted = mdToHtml(payload.text)
+              ed.chain().focus().insertContent(converted !== payload.text ? converted : payload.text).run()
+            } else {
+              ed.chain().focus().insertContent(payload.text).run()
+            }
+          }
+        }).catch(() => { /* ignore fallback error */ })
+        return true
+      }
+      if (htmlInfo.hasDataImage) {
+        event.preventDefault()
+        pasteHtmlWithEmbeddedImages(editor.value, html)
+        return true
+      }
       if (!text || !isMarkdownPaste(text)) return false
-      const html = mdToHtml(text)
-      if (html === text) return false
+      const converted = mdToHtml(text)
+      if (converted === text) return false
       event.preventDefault()
-      editor.value?.chain().focus().insertContent(html).run()
+      editor.value?.chain().focus().insertContent(converted).run()
+      return true
+    },
+    handleDrop: (view, event, _slice, moved) => {
+      if (moved) return false
+      const files = extractClipboardImageFiles(event.dataTransfer)
+      if (!files.length) return false
+      event.preventDefault()
+      try {
+        const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        if (coords && typeof coords.pos === 'number') {
+          editor.value?.commands.setTextSelection(coords.pos)
+        }
+      } catch { /* fallback to current selection */ }
+      uploadAndInsertImageFiles(editor.value, files)
       return true
     },
     handleKeyDown: (view, event) => handleEditorKeyDown(view, event)
@@ -432,7 +506,9 @@ const editor = useEditor({
   }
 })
 
-// ---- 2.4.0 斜杠命令（逻辑外提至 useSlashMenu.js）----
+// ---- 2.4.0 斜杠命令（逻辑外提至 useSlashMenu.js；v2.7.5-2 接入滚动容器与菜单实测高度）----
+const editorScrollRef = ref(null)
+const slashMenuRef = ref(null)
 const {
   slashOpen,
   slashIndex,
@@ -442,10 +518,9 @@ const {
   updateSlashState,
   applySlashItem,
   handleSlashKeyDown
-} = useSlashMenu(editor)
+} = useSlashMenu(editor, editorScrollRef, () => slashMenuRef.value?.getHeight?.() || 0)
 
 // ---- v2.7.2 表格悬停交界线 + 号与表内右键编辑菜单（逻辑外提至 useTableInteractions.js）----
-const editorScrollRef = ref(null)
 const {
   tablePlus,
   tableCtx,
@@ -488,8 +563,9 @@ function handleContentContextMenu(e) {
 }
 
 // v21.85：flushContent 供父组件在保存/切换/预览等关键路径强制同步内容；
+// v2.7.5-2：openSearchBar / closeSearchBar 供 NotesView 全局 Ctrl+F/H 接管调用；
 // editor 暴露供组件测试断言（生产代码不应直接使用）
-defineExpose({ flushContent, editor })
+defineExpose({ flushContent, editor, openSearchBar, closeSearchBar })
 
 watch(() => props.modelValue, (newValue) => {
   const ed = editor.value

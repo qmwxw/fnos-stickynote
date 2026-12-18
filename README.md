@@ -30,7 +30,7 @@
 - **部署足够简单**：飞牛应用中心安装 fpk，或用 Docker、单个二进制启动。没有 Redis、没有消息队列、没有外部数据库。
 - **长期运行取向**：Go + 纯 Go SQLite，`CGO_ENABLED=0`，常驻资源占用低，适合 NAS 7×24 小时运行。
 
-> 项目已持续迭代至 **2.7.1**（现行基线，2026-12-15 确立；上一基线 2.6.8 转只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
+> 项目已持续迭代至 **2.7.5**（现行基线 2.7.4，2026-12-18 确立；上一基线 2.7.1 转历史只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
 
 ## 功能一览
 
@@ -54,7 +54,9 @@
 ### 写作：从一句话到长文档
 
 - **25 项排版能力**：标题、加粗、斜体、下划线、删除线、引用、代码块、有序/无序列表、任务清单、文字颜色、背景颜色、字体字号（8 款字体 / 12–32px）、格式刷、清除格式、对齐、0–5 级缩进、图片、表格（行列增删与删表 7 项菜单，列宽拖拽全链持久化）、链接、分割线、撤销/恢复；代码块内显式锁定等宽字体。
-- **斜杠命令**：段首输入 `/` 唤起插入菜单，可插入标题、列表、任务清单、引用、代码块、表格、分割线；支持关键词过滤、方向键选择、回车执行、Esc 关闭。
+- **斜杠命令**：段首输入 `/` 唤起插入菜单，可插入标题、列表、任务清单、引用、代码块、表格、分割线；支持关键词过滤、方向键选择、回车执行、Esc 关闭；菜单完整展示无滚动条，页面底部自动上翻并随滚动同步定位。
+- **动图与内嵌图片**：点击插入、剪贴板粘贴、拖拽均支持 GIF / 动态 WebP / APNG 并完整保留动画；导入 Markdown / HTML 时自动提取内嵌 Base64 图片（含动图）转存为本地附件，并带分辨率与异常回滚保护。
+- **查找替换与快捷键**：阅读态与编辑态均可用 `Ctrl+F` / `Ctrl+H` 唤起页内查找（编辑态支持替换）；编辑栏按钮悬停显示快捷键，并提供可拖拽的快捷键说明浮层。
 - **自动保存**：停止输入 3 秒自动保存（串行队列 + 编辑修订防覆盖），也可 `Ctrl+S` 立即保存。阅读态与编辑态分离，零改动切换不误置顶。
 - **导入导出**：Markdown / HTML / TXT 导入自动转为富文本，表格与任务清单保留；单篇导出 Markdown（图片自动 base64 内嵌），批量导出 ZIP，一键导出清晰长图 PNG（超长分窗编码）。
 
@@ -146,14 +148,14 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.7.1
+  davyang/sticky-note:2.7.5
 ```
 
 仓库内也提供 `docker-compose.yaml`，可通过 `STICKY_NOTE_VERSION` 指定版本。
 
 注意事项：
 
-- 生产环境建议指定明确版本 tag（如 `2.7.1`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
+- 生产环境建议指定明确版本 tag（如 `2.7.5`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
 - 数据全部在 `/app/data`（SQLite、附件、`.jwt_secret`），备份该目录即可；
 - 容器内使用纯 TCP 直连模式，fnOS unix socket 网关模式仅适用于 fpk 部署；
 - 升级时执行 `docker compose pull && docker compose up -d`，数据卷兼容。
@@ -164,7 +166,7 @@ docker run -d --name sticky-note \
 
 ```bash
 make build          # 构建当前平台单二进制到 release/<version>/sticky-note
-./release/2.7.1/sticky-note
+./release/2.7.5/sticky-note
 # 访问 http://localhost:13389（首个注册用户自动成为管理员）
 ```
 
@@ -209,7 +211,7 @@ make build-fpk      # fnOS fpk 包
 | 暴力破解 | IP / 用户名 / 账号三层限流，内存 + SQLite 持久化 |
 | 附件 | 魔数校验；UUID 重命名；生命周期状态机；删除宽限恢复 |
 | 备份 | `.snbak` 全程加密；逐文件哈希；恢复前完整性自检；凭据加密存储 |
-| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.7.1 live `npm audit` 0 漏洞，Go 双端基线清零陈旧项）；SBOM 交付 |
+| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.7.5 live `npm audit` 0 漏洞，Go 双端基线清零陈旧项）；SBOM 交付 |
 
 项目已完成 4 轮第三方独立安全审计闭环，并对历史审计项建立了漏洞基线台账。安全设计遵循 Fail-Closed：非法状态、损坏备份、不可信附件一律拒绝，而不是放行。
 
@@ -248,15 +250,15 @@ flowchart LR
 
 ## 质量保障
 
-2.7.1 交付实测（2026-12-15；现行基线）：
+2.7.5 交付实测（2026-12-18）：
 
 | 门禁 | 结果 |
 |---|---|
-| Go 单测 | 服务端 `19 / 19` 包 + 桌面 `7 / 7` 包全绿（CI 含全量 `-race` 与覆盖率门禁）；`gofmt / vet 0` |
-| 前端单元测试 | Vitest `543 / 543`（65 个文件）；`ESLint 0 · Stylelint 0` |
-| 全栈集成三套件 | 冒烟 `460 / 460`、迁移 `25 / 25`、边界 `28 / 28` |
-| 真机验收 | fnOS 测试机保留数据重装、统一网关 `app.sock` 与 TCP `:13389` 双通道、桌面轻量绿色版实机自愈与核心功能通过 |
-| 桌面发布门禁 | 轻量绿色版 ~7.7 MB（`exe -version=2.7.1`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标与零 TCP 监听断言全绿 |
+| Go 单测 | 服务端 `18 / 18` 有测包（22 包全编）+ 桌面 `7 / 7` 包全绿（CI 含全量 `-race` 与覆盖率门禁）；`gofmt / vet 0` |
+| 前端单元测试 | Vitest `602 / 602`（76 个文件）；`ESLint 0 · Stylelint 0` |
+| 全栈集成与 E2E | 冒烟 `509 / 509`、迁移 `35 / 35`、边界 `36 / 36`、Playwright E2E `195 / 195`（§1–§54） |
+| 真机验收 | fnOS 服务端保留数据重装、统一网关 `app.sock` 与 TCP `:13389` 双通道、Windows ~7.9 MB 轻量桌面版实机自愈与核心功能通过 |
+| 桌面发布门禁 | 轻量绿色版 ~7.9 MB（`exe -version=2.7.5`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标与零 TCP 监听断言全绿 |
 | 依赖与安全 | Go 74 个模块 / npm 直接依赖 44 项；live `npm audit` 0 漏洞，Go 双端 `govulncheck` 基线全量复查清零陈旧项 |
 
 持续集成还会执行：`go test -race`、11 包覆盖率门禁、ESLint & Stylelint 零告警、`govulncheck` / `npm audit` 基线差分、Playwright E2E、`check_secrets` 凭据扫描、VERSION 与 fpk manifest 一致性校验、fpk 结构与版本字面量校验。

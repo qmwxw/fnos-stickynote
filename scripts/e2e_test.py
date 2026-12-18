@@ -2082,12 +2082,14 @@ def main():
               return { lh: cs.lineHeight, mt: cs.marginTop, mb: cs.marginBottom, fs: cs.fontSize };
             }""")
 
-            # 1) 查找替换按钮位于编辑栏最后
-            last_btn_is_search = page.evaluate("""() => {
+            # 1) 查找替换按钮与快捷键说明按钮位于编辑栏末尾（2.7.5-2 在查找替换后新增快捷键按钮）
+            last_btns_ok = page.evaluate("""() => {
               const btns = document.querySelectorAll('.editor-toolbar .tb-btn');
-              return btns.length > 0 && btns[btns.length - 1].classList.contains('tb-search-btn');
+              return btns.length >= 2
+                && btns[btns.length - 2].classList.contains('tb-search-btn')
+                && btns[btns.length - 1].classList.contains('tb-shortcuts-btn');
             }""")
-            t("§52.1 编辑栏最后一个按钮为查找和替换按钮", bool(last_btn_is_search))
+            t("§52.1 编辑栏末尾依次为查找和替换按钮与快捷键说明按钮", bool(last_btns_ok))
 
             # 2) 行距预设为 默认 / 1.0 / 1.5 / 2.5，选 1.0 实际写入 1.2 且工具栏提示『行距：1.0』
             page.locator('.ProseMirror p').first.click()
@@ -2207,6 +2209,276 @@ def main():
               page.locator('.ProseMirror table td[colspan="2"]').count() == 0 and page.locator('.ProseMirror table td').count() == 3)
         except Exception as ex:
             t(f"§52 2.7.4 编辑器增强闭环异常: {ex}", False)
+
+        # ---- §53 2.7.5 Web「我的笔记」导入带内嵌静/动图 Markdown + 编辑器插入动图 GIF ----
+        print("\n[§53] 2.7.5 我的笔记导入内嵌静/动图 + 编辑器插入 GIF 动图")
+        try:
+            import base64 as _b64_53
+            gif_53 = _b64_53.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+            png_53 = _b64_53.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+            md_53 = (
+                "# E2E动图导入验证\n\n"
+                f"![静图](data:image/png;base64,{_b64_53.b64encode(png_53).decode()})\n\n"
+                f"![动图](data:image/gif;base64,{_b64_53.b64encode(gif_53).decode()})\n"
+            )
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            page.wait_for_selector('.sb-folder-default', timeout=15000)
+            # 切入「我的笔记」（activeFolderId='default'），验证此前报错「无效的文件夹参数」已根治
+            page.locator('.sb-folder-default').click()
+            wait(400)
+            with page.expect_file_chooser(timeout=10000) as fc53:
+                page.locator('.notes-sidebar .import-btn').click()
+            fc53.value.set_files({
+                "name": "e2e-embedded-gif.md",
+                "mimeType": "text/markdown",
+                "buffer": md_53.encode("utf-8"),
+            })
+            wait(1200)
+            imgs53 = page.evaluate("""() => {
+              const imgs = Array.from(document.querySelectorAll('.view-content img'));
+              return imgs.map(i => ({ src: i.getAttribute('src') || '', ok: i.complete && i.naturalWidth > 0 }));
+            }""")
+            t(f"§53.1 「我的笔记」导入含 Base64 静/动图 md 成功且双图正常加载（{imgs53}）",
+              len(imgs53) == 2 and all(x["ok"] for x in imgs53) and any(x["src"].endswith(".gif") for x in imgs53),
+              imgs53)
+
+            # 进入编辑态，验证点击图片按钮插入 GIF 动图 + 右键菜单新增「粘贴」项
+            page.locator('.view-header .el-button', has_text="编辑").first.click()
+            page.wait_for_selector('.ProseMirror', timeout=10000)
+            with page.expect_file_chooser(timeout=10000) as fc53_img:
+                page.locator('.editor-toolbar button[title="插入图片"]').click()
+            fc53_img.value.set_files({
+                "name": "demo-anim.gif",
+                "mimeType": "image/gif",
+                "buffer": gif_53,
+            })
+            wait(1000)
+            ed_gifs = page.evaluate("""() => Array.from(document.querySelectorAll('.ProseMirror img')).map(i => i.getAttribute('src') || '')""")
+            t(f"§53.2 编辑器点击插入 GIF 动图成功生成 /uploads/*.gif（{ed_gifs}）",
+              sum(1 for u in ed_gifs if u.endswith(".gif") and "/uploads/" in u) >= 2, ed_gifs)
+
+            # 右键正文验证「粘贴」菜单项在位
+            page.locator('.ProseMirror p').first.click(button="right")
+            page.wait_for_selector('.sn-editor-ctx-menu', timeout=5000)
+            has_paste_item = page.locator('.sn-editor-ctx-menu .sn-ctx-item .sn-ec-label', has_text="粘贴").count() >= 2
+            t("§53.3 编辑器自绘右键菜单包含「粘贴」与「粘贴为纯文本」双项", has_paste_item)
+            page.keyboard.press("Escape")
+        except Exception as ex:
+            t(f"§53 2.7.5 动图插入与导入 E2E 异常: {ex}", False)
+
+        # ---- §54 2.7.5-2 暗色对比度 + 取色恢复/清除 + 全局 Ctrl+F/H + /菜单无滚动随动 + 快捷键提示与可拖浮层 ----
+        print("\n[§54] 2.7.5-2 编辑器交互增强闭环验证")
+        try:
+            filler_54 = "".join(f"<p>填充段落 {i}</p>" for i in range(1, 32))
+            body_54 = (
+                '<p><span style="color: #000000">纯黑对比样本</span> '
+                '<mark data-color="#fde047" style="background-color: #fde047"><strong>高亮加粗样本</strong></mark> '
+                '查找目标Alpha与第二处Alpha</p>'
+                + filler_54
+                + '<p></p>'
+            )
+            r54 = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-2752-交互增强", "content": body_54}),
+                headers={"Content-Type": "application/json"},
+            )
+            n54_id = r54.json()["id"]
+
+            # 1) 暗色模式下 #000000 计算对比度 >= 12:1（接近默认白色字体）
+            page.evaluate("localStorage.setItem('theme','dark')")
+            page.goto(f"{http_base}/?note_id={n54_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content', timeout=15000)
+            wait(500)
+            dark_ratio = page.evaluate("""() => {
+              const span = [...document.querySelectorAll('.view-content span')].find(s => s.textContent.includes('纯黑对比样本'));
+              if (!span) return { ratio: 0, color: '' };
+              const parse = (s) => (s.match(/\\d+/g) || [0,0,0]).slice(0,3).map(Number);
+              const lum = ([r,g,b]) => [r,g,b].map(v => { v /= 255; return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); })
+                .reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+              const fg = getComputedStyle(span).color;
+              let el = document.querySelector('.view-content');
+              let bg = 'rgb(30, 41, 59)';
+              while (el) {
+                const c = getComputedStyle(el).backgroundColor;
+                if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') { bg = c; break; }
+                el = el.parentElement;
+              }
+              const l1 = lum(parse(fg)), l2 = lum(parse(bg));
+              return { color: fg, bg, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) };
+            }""")
+            t(f"§54.1 暗色模式下纯黑字对比度>=12:1（{dark_ratio}）", dark_ratio.get("ratio", 0) >= 12.0, dark_ratio)
+
+            # 恢复亮色模式，验证阅读态全局 Ctrl+F 唤起自定义只读查找条
+            page.evaluate("localStorage.setItem('theme','light')")
+            page.goto(f"{http_base}/?note_id={n54_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content', timeout=15000)
+            wait(400)
+            page.keyboard.press("Control+f")
+            page.wait_for_selector('.sn-view-search-bar', timeout=5000)
+            page.locator('.sn-view-search-bar input[aria-label="查找内容"]').fill("Alpha")
+            wait(300)
+            vs_count = page.locator('.sn-view-search-bar .sn-sb-count').inner_text().strip()
+            vs_marks = page.locator('.view-content mark.sn-view-search-match').count()
+            t(f"§54.2 阅读态 Ctrl+F 唤起只读查找条并高亮命中（{vs_count}, marks={vs_marks}）",
+              vs_count == "1 / 2" and vs_marks == 2, (vs_count, vs_marks))
+            page.keyboard.press("Escape")
+            wait(200)
+
+            # 3) 进入编辑态，验证标题框聚焦时按 Ctrl+H 仍唤起编辑查找替换条
+            page.goto(f"{http_base}/?note_id={n54_id}&edit=1", wait_until="networkidle")
+            page.wait_for_selector('.ProseMirror', timeout=15000)
+            wait(300)
+            page.locator('.title-input').click()
+            page.keyboard.press("Control+h")
+            page.wait_for_selector('.sn-search-bar input[aria-label="替换为"]', timeout=5000)
+            t("§54.3 编辑态标题框聚焦按 Ctrl+H 接管弹出查找替换悬浮条", True)
+            page.locator('.sn-search-bar button[aria-label="关闭查找替换"]').click()
+            wait(200)
+
+            # 4) 文字颜色「默认颜色」与背景颜色「清除背景」按钮精准恢复且保留粗体
+            page.evaluate("""() => {
+              const p = document.querySelector('.ProseMirror p');
+              const range = document.createRange();
+              range.selectNodeContents(p);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }""")
+            wait(200)
+            page.click('button[title="文字颜色"]')
+            wait(250)
+            page.locator('.tb-color-popper:visible .picker-clear-btn', has_text="默认颜色").click()
+            wait(250)
+            page.click('button[title="背景颜色"]')
+            wait(250)
+            page.locator('.tb-color-popper:visible .picker-clear-btn', has_text="清除背景").click()
+            wait(300)
+            cleared_info = page.evaluate("""() => {
+              const html = document.querySelector('.ProseMirror p')?.innerHTML || '';
+              return { html, hasColor: /color:/i.test(html), hasMark: /<mark/i.test(html), hasStrong: /<strong>/i.test(html) };
+            }""")
+            t(f"§54.4 取色器「默认颜色」「清除背景」精准去除前/背景色且保留粗体（{cleared_info}）",
+              not cleared_info["hasColor"] and not cleared_info["hasMark"] and cleared_info["hasStrong"],
+              cleared_info)
+
+            # 5) 编辑器底部输入 / ：无滚动条 + 向上翻转不遮挡 + 滚动时随动定位与滚出收起
+            page.evaluate("""() => {
+              const sc = document.querySelector('.tiptap-editor .editor-content');
+              if (sc) sc.scrollTop = sc.scrollHeight;
+            }""")
+            wait(250)
+            page.locator('.ProseMirror p').last.click()
+            wait(150)
+            page.keyboard.type("/")
+            page.wait_for_selector('.slash-menu', timeout=5000)
+            wait(200)
+            slash_box = page.evaluate("""() => {
+              const m = document.querySelector('.slash-menu');
+              if (!m) return null;
+              const r = m.getBoundingClientRect();
+              return {
+                top: r.top, bottom: r.bottom, vh: window.innerHeight,
+                scrollH: m.scrollHeight, clientH: m.clientHeight,
+                items: m.querySelectorAll('.slash-menu-item').length
+              };
+            }""")
+            t(f"§54.5 底部输入 / 完整显示全部菜单无滚动条且不被底部遮挡（{slash_box}）",
+              bool(slash_box)
+              and slash_box["items"] >= 10
+              and slash_box["scrollH"] <= slash_box["clientH"] + 2
+              and slash_box["bottom"] <= slash_box["vh"] - 4,
+              slash_box)
+            # 向上大幅滚动真实滚动容器，光标滚出可视区后 / 菜单自动收起；再在中部段落验证滚动随动
+            page.evaluate("""() => {
+              const sc = document.querySelector('.tiptap-editor .editor-content');
+              if (sc) sc.scrollTop = Math.max(0, sc.scrollTop - 260);
+            }""")
+            wait(250)
+            closed_on_out = page.locator('.slash-menu').count() == 0
+            # 在第 6 段（可视区中部）清空后输入 / ，向下滚动 60px 验证菜单随光标同步移动
+            page.evaluate("""() => {
+              const sc = document.querySelector('.tiptap-editor .editor-content');
+              if (sc) sc.scrollTop = 0;
+            }""")
+            wait(150)
+            mid_p = page.locator('.ProseMirror p').nth(6)
+            mid_p.click(click_count=3)
+            page.keyboard.press("Backspace")
+            page.keyboard.type("/")
+            page.wait_for_selector('.slash-menu', timeout=5000)
+            wait(150)
+            mid_before = page.evaluate("() => document.querySelector('.slash-menu')?.getBoundingClientRect().top ?? -1")
+            page.evaluate("""() => {
+              const sc = document.querySelector('.tiptap-editor .editor-content');
+              if (sc) sc.scrollTop += 60;
+            }""")
+            wait(250)
+            mid_after = page.evaluate("() => document.querySelector('.slash-menu')?.getBoundingClientRect().top ?? -1")
+            t(f"§54.6 滚动编辑区时 / 菜单随光标同步移动且滚出自动收起（closedOut={closed_on_out}, midTop {mid_before:.0f}->{mid_after:.0f}）",
+              closed_on_out and mid_before > 0 and mid_after > 0 and abs((mid_before - mid_after) - 60) <= 25,
+              (closed_on_out, mid_before, mid_after))
+            page.keyboard.press("Escape")
+            wait(150)
+
+            # 6) 工具栏快捷键提示与可拖拽右键风格快捷键说明浮层
+            tb_titles = page.evaluate("""() => ({
+              undo: document.querySelector('.editor-toolbar button[title*="撤销"]')?.getAttribute('title') || '',
+              bold: document.querySelector('.editor-toolbar button[title*="粗体"]')?.getAttribute('title') || '',
+              search: document.querySelector('.editor-toolbar .tb-search-btn')?.getAttribute('title') || ''
+            })""")
+            t(f"§54.7 编辑栏常用按钮包含快捷键提示（{tb_titles}）",
+              "Ctrl+Z" in tb_titles["undo"] and "Ctrl+B" in tb_titles["bold"] and "Ctrl+H" in tb_titles["search"],
+              tb_titles)
+
+            page.locator('.editor-toolbar .tb-shortcuts-btn').click()
+            page.wait_for_selector('.sn-shortcuts-panel', timeout=5000)
+            wait(200)
+            sp_info = page.evaluate("""() => {
+              const p = document.querySelector('.sn-shortcuts-panel');
+              const r = p.getBoundingClientRect();
+              const h = p.querySelector('.sn-sp-header').getBoundingClientRect();
+              return {
+                hasCtxCls: p.classList.contains('sn-ctx-menu'),
+                scrollH: p.scrollHeight, clientH: p.clientHeight,
+                rows: p.querySelectorAll('.sn-sp-row').length,
+                left: r.left, top: r.top,
+                hx: h.left + h.width / 2, hy: h.top + h.height / 2
+              };
+            }""")
+            t(f"§54.8 快捷键弹窗沿用右键菜单风格且无滚动条单列展示（{sp_info}）",
+              sp_info["hasCtxCls"] and sp_info["rows"] >= 18 and sp_info["scrollH"] <= sp_info["clientH"] + 2,
+              sp_info)
+
+            # 鼠标拖拽标题栏
+            page.mouse.move(sp_info["hx"], sp_info["hy"])
+            page.mouse.down()
+            page.mouse.move(sp_info["hx"] - 140, sp_info["hy"] + 50, steps=6)
+            page.mouse.up()
+            wait(150)
+            dragged_pos = page.evaluate("""() => {
+              const r = document.querySelector('.sn-shortcuts-panel').getBoundingClientRect();
+              return { left: r.left, top: r.top };
+            }""")
+            t(f"§54.9 鼠标拖拽可自由移动快捷键弹窗（from=({sp_info['left']:.0f},{sp_info['top']:.0f}) to={dragged_pos}）",
+              abs(dragged_pos["left"] - sp_info["left"]) > 60 and abs(dragged_pos["top"] - sp_info["top"]) > 20,
+              dragged_pos)
+
+            # 点击面板外部区域与按 Esc 均不得关闭，仅点 X 按钮关闭
+            page.locator('.title-input').click()
+            page.keyboard.press("Escape")
+            wait(200)
+            still_open = page.locator('.sn-shortcuts-panel').count() == 1
+            page.locator('.sn-shortcuts-panel .sn-sp-close').click()
+            wait(200)
+            closed_after_x = page.locator('.sn-shortcuts-panel').count() == 0
+            t("§54.10 快捷键弹窗仅手动点击 X 关闭（点击外部/Esc 保持开启）", still_open and closed_after_x)
+        except Exception as ex:
+            t(f"§54 2.7.5-2 编辑器交互增强异常: {ex}", False)
+        finally:
+            try:
+                page.evaluate("localStorage.setItem('theme','light')")
+            except Exception:
+                pass
 
         # 清理 §47/§48 文件夹
         for fid_clean in ([drag48_fid] if drag48_fid else []) + f47_ids:

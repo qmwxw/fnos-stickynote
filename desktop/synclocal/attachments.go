@@ -52,6 +52,12 @@ func MarkAttachmentLocal(db *sql.DB, filename, sha string, size int64) error {
 	return err
 }
 
+// DeleteAttachmentJournal 删除指定附件的本地账本行（导入建笔记失败回滚时清理）。
+func DeleteAttachmentJournal(db *sql.DB, filename string) error {
+	_, err := db.Exec(`DELETE FROM sync_attachment_journal WHERE filename = ?`, filename)
+	return err
+}
+
 // attachmentJournalStatus 查账本状态（不存在返回空串）。
 func attachmentJournalStatus(db *sql.DB, filename, sha string) string {
 	var st, stored string

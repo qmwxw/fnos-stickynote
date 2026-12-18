@@ -25,6 +25,8 @@ import (
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"stickynote-desktop/synclocal"
+	"stickynote/database"
 	"stickynote/model"
 	"stickynote/notetext"
 )
@@ -60,25 +62,59 @@ func desktopImportSizeLimit() int64 {
 // 后果：无论用户在哪个文件夹点导入，笔记一律落到「我的笔记」（folder_id=NULL）。
 // 修法：签名加 folderID 并透传；nil 仍表示"我的笔记"，与 CreateNote 语义一致。
 // 旧调用点（测试/无文件夹导入）传 nil 即可，**零破坏**。
-func (l *LocalService) ImportNote(filename string, data []byte, folderID *int64) (*model.Note, error) {
+func (l *LocalService) rollbackDesktopUploads(filenames []string) {
+	for _, name := range filenames {
+		safe := filepath.Base(name)
+		if safe == "" || safe == "." || safe == ".." {
+			continue
+		}
+		if l.uploader != nil && l.uploader.Dir != "" {
+			_ = os.Remove(filepath.Join(l.uploader.Dir, safe))
+		}
+		_ = model.DeleteUploadByFilename(safe, l.userID)
+		if database.DB != nil {
+			_ = synclocal.DeleteAttachmentJournal(database.DB, safe)
+		}
+	}
+}
+
+func (l *LocalService) importNoteWithStats(filename string, data []byte, folderID *int64) (*model.Note, int, int, error) {
 	if err := l.ensureFolderUnlocked(folderID); err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
 	if len(data) == 0 {
-		return nil, ErrImportEmpty
+		return nil, 0, 0, ErrImportEmpty
 	}
 	if !notetext.AllowedExt(notetext.ExtOf(filename)) {
-		return nil, errors.New("仅支持 .md / .txt / .html / .htm 文件")
+		return nil, 0, 0, errors.New("仅支持 .md / .txt / .html / .htm 文件")
 	}
 	limit := desktopImportSizeLimit()
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("导入文件过大，上限 %dMB", limit/(1<<20))
+		return nil, 0, 0, fmt.Errorf("导入文件过大，上限 %dMB", limit/(1<<20))
 	}
 
-	// 转换 + 消毒（与在线导入同一实现）
-	title, content, err := notetext.Convert(filename, data)
+	// 转换 + 内嵌 Base64 静/动图提取落盘（复用 UploadBytes 同步写 uploads 表与本地上传账本）+ 白名单消毒
+	var saver notetext.EmbeddedImageSaver
+	if l.uploader != nil {
+		saver = func(ext string, imgBytes []byte) (string, string, error) {
+			res, serr := l.UploadBytes("embedded"+ext, imgBytes)
+			if serr != nil {
+				return "", "", serr
+			}
+			return res.URL, res.Filename, nil
+		}
+	}
+	conv, err := notetext.ConvertWithImages(filename, data, saver)
 	if err != nil {
-		return nil, err
+		return nil, 0, 0, err
+	}
+
+	// 解包后校验最终正文大小（与服务端 ImportFile 对齐，防大 Base64 图触发正文上限误杀）
+	if v, cerr := model.GetConfig("max_note_content_kb"); cerr == nil {
+		if maxKB, ok := atoiAllow0(v); ok && maxKB > 0 && len(conv.HTML) > maxKB*1024 {
+			l.rollbackDesktopUploads(conv.SavedFiles)
+			return nil, 0, 0, fmt.Errorf("正文内容过大，限制 %dKB（与单篇笔记上限一致）", maxKB)
+		}
 	}
 
 	// 配额（与 GetQuota / 在线导入同口径：max_notes_per_user，0 = 不限）
@@ -91,13 +127,24 @@ func (l *LocalService) ImportNote(filename string, data []byte, folderID *int64)
 	if limitNotes > 0 {
 		cnt, cerr := model.CountActiveNotes(l.userID)
 		if cerr == nil && cnt >= limitNotes {
-			return nil, fmt.Errorf("已达到笔记数量上限（%d 篇），请先清理不需要的笔记", limitNotes)
+			l.rollbackDesktopUploads(conv.SavedFiles)
+			return nil, 0, 0, fmt.Errorf("已达到笔记数量上限（%d 篇），请先清理不需要的笔记", limitNotes)
 		}
 	}
 
 	// 落库：复用既有绑定（内置 §25 Outbox 入队；未登录零副作用）
 	// ⭐ v21.213：透传 folderID（导入应落在「用户当前所在文件夹」，见函数头定罪）。
-	return l.CreateNote(title, content, "", folderID)
+	note, err := l.CreateNote(conv.Title, conv.HTML, "", folderID)
+	if err != nil {
+		l.rollbackDesktopUploads(conv.SavedFiles)
+		return nil, 0, 0, err
+	}
+	return note, conv.SavedImages, conv.SkippedImages, nil
+}
+
+func (l *LocalService) ImportNote(filename string, data []byte, folderID *int64) (*model.Note, error) {
+	note, _, _, err := l.importNoteWithStats(filename, data, folderID)
+	return note, err
 }
 
 // PickAndImportNote 2.7.3-2：桌面端原生文件选择对话框导入笔记（.md/.txt/.html/.htm）。
@@ -145,11 +192,16 @@ func (l *LocalService) PickAndImportNote(folderID *int64) (map[string]any, error
 	if err != nil {
 		return nil, fmt.Errorf("读取导入文件失败：%w", err)
 	}
-	note, err := l.ImportNote(filepath.Base(inPath), data, folderID)
+	note, importedImgs, skippedImgs, err := l.importNoteWithStats(filepath.Base(inPath), data, folderID)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"cancelled": false, "note": note}, nil
+	return map[string]any{
+		"cancelled":       false,
+		"note":            note,
+		"imported_images": importedImgs,
+		"skipped_images":  skippedImgs,
+	}, nil
 }
 
 // PickAndUploadImage 2.7.3-2：桌面端编辑器原生文件选择对话框插入图片。
@@ -161,7 +213,7 @@ func (l *LocalService) PickAndUploadImage() (map[string]any, error) {
 	inPath, err := openFileDialog(l.ctx, wailsRuntime.OpenDialogOptions{
 		Title: "选择要插入的图片",
 		Filters: []wailsRuntime.FileFilter{
-			{DisplayName: "图片文件 (*.png;*.jpg;*.jpeg;*.gif;*.webp)", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp"},
+			{DisplayName: "图片文件 (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.apng)", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.apng"},
 		},
 	})
 	if err != nil {
@@ -177,9 +229,12 @@ func (l *LocalService) PickAndUploadImage() (map[string]any, error) {
 	if info.IsDir() || info.Size() == 0 {
 		return nil, errors.New("请选择有效的图片文件")
 	}
-	const maxImageBytes = 20 << 20 // 20MB 防误选超大文件打爆内存（UploadService 内部会再按配置上限复检）
-	if info.Size() > maxImageBytes {
-		return nil, errors.New("图片文件过大，上限 20MB")
+	maxMB := 30
+	if l.uploader != nil && l.uploader.MaxFileMB > 0 {
+		maxMB = l.uploader.MaxFileMB
+	}
+	if info.Size() > int64(maxMB)*1024*1024 {
+		return nil, fmt.Errorf("图片文件过大，上限 %dMB", maxMB)
 	}
 	data, err := os.ReadFile(inPath)
 	if err != nil {

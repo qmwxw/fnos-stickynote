@@ -37,3 +37,11 @@ export async function readDesktopClipboardText () {
   }
   return svc.ReadClipboardText()
 }
+
+export async function readDesktopClipboardPayload () {
+  const svc = bridge()
+  if (!svc || typeof svc.ReadClipboardPayload !== 'function') {
+    throw new Error('DESKTOP_BRIDGE_UNAVAILABLE')
+  }
+  return svc.ReadClipboardPayload()
+}

@@ -383,7 +383,7 @@ export function useAutoSave(currentNote, currentTagInput, isDirty, applySavedToL
   }
 
   function handleKeydown(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 's') {
       e.preventDefault()
       saveNote(true)
     }

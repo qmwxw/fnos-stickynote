@@ -2,14 +2,23 @@ package handler
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"stickynote/database"
 	"stickynote/model"
 )
 
@@ -86,6 +95,19 @@ func TestImportFile_Folder(t *testing.T) {
 		}
 	})
 
+	t.Run("回针·v2.7.5 folder_id=default归一化为默认", func(t *testing.T) {
+		for _, val := range []string{"default", "DEFAULT"} {
+			c, w := newImportCtx(u.ID, val)
+			ImportFile(c)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("folder_id=%q 应 201, got %d body=%s", val, w.Code, w.Body.String())
+			}
+			if note := importNoteBody(w); note.FolderID != nil {
+				t.Fatalf("folder_id=%q 应归一化为默认文件夹, got %v", val, note.FolderID)
+			}
+		}
+	})
+
 	t.Run("反向·非法值拒绝400", func(t *testing.T) {
 		for _, bad := range []string{"abc", "-1", "1.5"} {
 			c, w := newImportCtx(u.ID, bad)
@@ -112,4 +134,102 @@ func TestImportFile_Folder(t *testing.T) {
 			t.Fatalf("不存在文件夹应 400, got %d body=%s", w2.Code, w2.Body.String())
 		}
 	})
+}
+
+func newImportRawCtx(userID int64, filename string, content []byte, folderID string) (*gin.Context, *httptest.ResponseRecorder) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("file", filename)
+	_, _ = fw.Write(content)
+	if folderID != "" {
+		_ = mw.WriteField("folder_id", folderID)
+	}
+	_ = mw.Close()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/api/notes/import", &buf)
+	c.Request.Header.Set("Content-Type", mw.FormDataContentType())
+	c.Set("userID", userID)
+	return c, w
+}
+
+func TestImportFile_EmbeddedBase64ImagesAndRollback(t *testing.T) {
+	cleanup := setupNoteDB(t)
+	defer cleanup()
+	u, _ := model.RegisterUser("imp_b64", "Passw0rd!2026", "q", "a")
+
+	dir := t.TempDir()
+	oldDir := uploadDir
+	SetUploadDir(dir)
+	defer SetUploadDir(oldDir)
+
+	// 构造真实 PNG 与两帧动态 GIF
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	pal := color.Palette{color.Black, color.White}
+	f1 := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+	f2 := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+	f2.SetColorIndex(0, 0, 1)
+	var gifBuf bytes.Buffer
+	_ = gif.EncodeAll(&gifBuf, &gif.GIF{Image: []*image.Paletted{f1, f2}, Delay: []int{10, 10}})
+
+	md := "# 带图文档\n\n![静图](data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBuf.Bytes()) +
+		")\n\n![动图](data:image/gif;base64," + base64.StdEncoding.EncodeToString(gifBuf.Bytes()) + ")\n"
+
+	// 设置 max_note_content_kb = 1KB（故意小于含 Base64 的原始 md，但大于解包后的 HTML）验证不被误杀
+	_, _ = database.DB.Exec("INSERT OR REPLACE INTO configs (key, value) VALUES ('max_note_content_kb', '1')")
+
+	c, w := newImportRawCtx(u.ID, "with_imgs.md", []byte(md), "default")
+	ImportFile(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("带内嵌图 md 导入应 201, got %d body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		model.Note
+		ImportedImages int `json:"imported_images"`
+		SkippedImages  int `json:"skipped_images"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.ImportedImages != 2 || resp.SkippedImages != 0 {
+		t.Fatalf("want imported_images=2 skipped_images=0, got %d/%d", resp.ImportedImages, resp.SkippedImages)
+	}
+	if !strings.Contains(resp.Content, "/uploads/") || strings.Contains(resp.Content, "data:image/") {
+		t.Fatalf("HTML 应含 /uploads/ 且不含 data:image/: %s", resp.Content)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Fatalf("uploadDir 应有 2 个图片文件, got %d", len(entries))
+	}
+	// 验证 GIF 原字节完整未破坏
+	foundGIF := false
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".gif" {
+			b, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+			if !bytes.Equal(b, gifBuf.Bytes()) {
+				t.Fatalf("落盘 GIF 字节与原始动图不一致")
+			}
+			foundGIF = true
+		}
+	}
+	if !foundGIF {
+		t.Fatal("未找到落盘的 .gif 文件")
+	}
+
+	// 反向回滚测试：设笔记配额上限 = 1（当前已有 1 篇），再导入带图文档应 403 且不留孤儿文件
+	_, _ = database.DB.Exec("INSERT OR REPLACE INTO configs (key, value) VALUES ('max_notes_per_user', '1')")
+	c2, w2 := newImportRawCtx(u.ID, "rollback.md", []byte(md), "")
+	ImportFile(c2)
+	if w2.Code != http.StatusForbidden {
+		t.Fatalf("超配额应 403, got %d body=%s", w2.Code, w2.Body.String())
+	}
+	entries2, _ := os.ReadDir(dir)
+	if len(entries2) != 2 {
+		t.Fatalf("建笔记失败必须回滚删文件（应维持 2 个）, got %d", len(entries2))
+	}
+	if cnt, _ := model.CountUploadsByUser(u.ID); cnt != 2 {
+		t.Fatalf("建笔记失败必须回滚 uploads 归属行（应维持 2 条）, got %d", cnt)
+	}
 }

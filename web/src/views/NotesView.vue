@@ -599,6 +599,14 @@
     :loading="tagSaving"
     @confirm="handleTagDialogConfirm"
   />
+  <!-- v2.7.5-2 阅读态 / 编辑内预览态只读查找条（Ctrl+F / Ctrl+H 全局接管） -->
+  <ViewSearchBar
+    ref="viewSearchBarRef"
+    :visible="viewSearchOpen"
+    :target-el="viewSearchTargetEl"
+    :content-key="editMode && previewMode ? previewSanitizedContent : sanitizedContent"
+    @close="closeViewSearch"
+  />
   <!-- v2.7.1-2 PC 端笔记列表右键 & 预览页三个点统一操作菜单 -->
   <NoteContextMenu
     :visible="noteCtx.visible"
@@ -633,6 +641,7 @@ import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
 import NoteTagDialog from '@/components/NoteTagDialog.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
+import ViewSearchBar from '@/components/ViewSearchBar.vue'
 import { useNotesView } from '@/composables/useNotesView'
 
 // 2.6.4：滚动提示指令——滚动时给容器加 is-scrolling（滚动条淡显），停止 3 秒后移除（隐藏）。
@@ -669,7 +678,7 @@ const {
   saveStatus, markDirty, syncBaselineContent,
   sanitizedContent, previewSanitizedContent,
   noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
-  viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
+  viewContentRef, notePreviewContentRef, viewSearchOpen, viewSearchBarRef, viewSearchTargetEl, closeViewSearch, noteHighlight, notePreviewText,
   createNewNote, fileInput, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   showPasswordDialog,
   noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,

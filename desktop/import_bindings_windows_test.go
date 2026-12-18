@@ -3,13 +3,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"stickynote/database"
 	"stickynote/model"
 )
 
@@ -95,5 +99,50 @@ func TestPickAndUploadImageCancelAndPNG(t *testing.T) {
 	}
 	if res2["cancelled"] != false || res2["url"] == "" {
 		t.Fatalf("unexpected image upload result: %#v", res2)
+	}
+
+	// v2.7.5：原生选图支持动态 GIF 且字节零失真
+	gifBytes := makeDesktopAnimGIF(t)
+	gifPath := filepath.Join(t.TempDir(), "anim.gif")
+	if err := os.WriteFile(gifPath, gifBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stubOpenDialog(t, gifPath, nil)
+	res3, err := ls.PickAndUploadImage()
+	if err != nil || res3["cancelled"] != false || !strings.HasSuffix(res3["url"].(string), ".gif") {
+		t.Fatalf("PickAndUploadImage gif failed: %#v err=%v", res3, err)
+	}
+	saved, err := os.ReadFile(filepath.Join(ls.uploader.Dir, res3["filename"].(string)))
+	if err != nil || !bytes.Equal(saved, gifBytes) {
+		t.Fatalf("uploaded gif bytes corrupted")
+	}
+}
+
+func TestPickAndImportNote_EmbeddedBase64Images(t *testing.T) {
+	ls, _ := bootWithLogin(t)
+	ls.ctx = context.Background()
+
+	gifBytes := makeDesktopAnimGIF(t)
+	md := "# 桌面带图导入\n\n![动图](data:image/gif;base64," + base64.StdEncoding.EncodeToString(gifBytes) + ")\n"
+	mdPath := filepath.Join(t.TempDir(), "with-gif.md")
+	if err := os.WriteFile(mdPath, []byte(md), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stubOpenDialog(t, mdPath, nil)
+	res, err := ls.PickAndImportNote(nil)
+	if err != nil {
+		t.Fatalf("PickAndImportNote with embedded gif: %v", err)
+	}
+	if res["imported_images"] != 1 || res["skipped_images"] != 0 {
+		t.Fatalf("unexpected image stats: %#v", res)
+	}
+	n := res["note"].(*model.Note)
+	if !strings.Contains(n.Content, "/uploads/") || !strings.Contains(n.Content, ".gif") {
+		t.Fatalf("imported note should reference /uploads/*.gif, got: %s", n.Content)
+	}
+	// 确认已写入 sync_attachment_journal（供同步预传）
+	var jcnt int
+	if err := database.DB.QueryRow("SELECT COUNT(*) FROM sync_attachment_journal WHERE status = 'LOCAL'").Scan(&jcnt); err != nil || jcnt != 1 {
+		t.Fatalf("sync_attachment_journal should have 1 LOCAL row, got cnt=%d err=%v", jcnt, err)
 	}
 }

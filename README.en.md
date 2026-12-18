@@ -30,7 +30,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
 - **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
 
-> Maintained up to **2.7.1** (current baseline established 2026-12-15; previous baseline 2.6.8 read-only); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
+> Maintained up to **2.7.5** (current baseline 2.7.4 established 2026-12-18; previous baseline 2.7.1 read-only); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
 
 ## Features
 
@@ -54,7 +54,9 @@ English · [简体中文](README.md)
 ### Writing
 
 - 25 formatting actions: headings, bold, italic, underline, strikethrough, quotes, code blocks, ordered/unordered lists, task lists, text color, background color, fonts (8) and sizes (12–32px), format painter, clear formatting, alignment, 0–5 indentation, images, tables (7 row/column/table operations with persisted column widths), links, dividers, undo/redo. Code blocks explicitly lock monospace fonts.
-- Slash commands: type `/` at the start of a paragraph to insert blocks, filter by keyword, navigate with arrow keys, confirm with Enter, close with Esc.
+- Slash commands: type `/` at the start of a paragraph to insert blocks, filter by keyword, navigate with arrow keys, confirm with Enter, close with Esc; the menu shows every item without a scrollbar, flips above the caret near the page bottom and follows the caret while scrolling.
+- Animated & embedded images: click-insert, clipboard paste and drag-drop keep GIF / animated WebP / APNG frames intact; Markdown / HTML import extracts embedded Base64 images (including animated ones) into local attachments with resolution and rollback guards.
+- Find & shortcuts: `Ctrl+F` / `Ctrl+H` open in-page find in both reading and editing views (replace in edit mode); toolbar buttons show their shortcuts on hover, plus a draggable shortcut reference panel.
 - Autosave after 3 seconds of inactivity (serial queue with edit revision protection), or `Ctrl+S`. Reading and editing modes are separate; switching without edits does not bump timestamps.
 - Markdown/HTML/TXT import with tables and task lists preserved; single-note Markdown export (with images embedded as base64), batch ZIP export, and windowed long-image PNG export.
 
@@ -145,10 +147,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.7.1
+  davyang/sticky-note:2.7.5
 ```
 
-For production, pin a specific release tag (such as `2.7.1`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.7.5`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -156,7 +158,7 @@ Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.7.1/sticky-note
+./release/2.7.5/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 
@@ -201,7 +203,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite |
 | Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.1; Go `govulncheck` baselines refreshed); SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.5; Go `govulncheck` baselines refreshed); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -227,15 +229,15 @@ flowchart LR
 
 ## Quality
 
-Latest release verification (2.7.1, 2026-12-15; current baseline):
+Latest release verification (2.7.5, 2026-12-18):
 
 | Gate | Result |
 |---|---|
-| Go tests | server 19 / 19 packages + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
-| Frontend unit tests | Vitest 543 / 543 (65 files); ESLint 0 · Stylelint 0 |
-| Integration suites | Smoke 460 / 460, migration 25 / 25, edge 28 / 28 |
-| Real-device check | fnOS install/gateway/TCP dual listeners and Windows slim desktop client verified |
-| Desktop release gate | Slim portable zip ~7.7 MB (`exe -version=2.7.1`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
+| Go tests | server 18 / 18 test packages (22 built) + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
+| Frontend unit tests | Vitest 602 / 602 (76 files); ESLint 0 · Stylelint 0 |
+| Integration & E2E suites | Smoke 509 / 509, migration 35 / 35, edge 36 / 36, Playwright E2E 195 / 195 (§1–§54) |
+| Real-device fnOS check | Data-preserving upgrade, `app.sock` gateway + TCP `:13389` dual listeners, and slim Windows desktop client verified |
+| Desktop release gate | Slim portable zip ~7.9 MB (`exe -version=2.7.5`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
 | Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities, Go `govulncheck` baselines refreshed |
 
 CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.

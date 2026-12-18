@@ -40,4 +40,19 @@ describe('ColorPicker 组件渲染', () => {
     expect(applies[1][0]).toBe('#C00000')
     wrapper.unmount()
   })
+
+  it('传入 clearLabel 时在重置按钮左侧渲染清除/恢复按钮并触发 clear 事件', async () => {
+    const wrapper = mount(ColorPicker, {
+      props: { modelValue: '#C00000', clearLabel: '默认颜色' }
+    })
+    const clearBtn = wrapper.find('.picker-clear-btn')
+    expect(clearBtn.exists()).toBe(true)
+    expect(clearBtn.text()).toBe('默认颜色')
+    const footerChildren = wrapper.findAll('.picker-footer > *')
+    expect(footerChildren[0].classes()).toContain('picker-clear-btn')
+    expect(footerChildren[1].text()).toBe('重置')
+    await clearBtn.trigger('click')
+    expect(wrapper.emitted('clear')).toBeTruthy()
+    wrapper.unmount()
+  })
 })

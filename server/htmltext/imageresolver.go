@@ -13,6 +13,7 @@ import (
 // mdImageMIME 上传图片扩展名 → data URI MIME（放行常见位图与 svg）
 var mdImageMIME = map[string]string{
 	".png":  "image/png",
+	".apng": "image/png",
 	".jpg":  "image/jpeg",
 	".jpeg": "image/jpeg",
 	".gif":  "image/gif",
