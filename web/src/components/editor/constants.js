@@ -16,6 +16,14 @@ export const FONTS = [
 ]
 export const FONT_SIZES = ['', '12px', '14px', '16px', '18px', '20px', '24px', '28px', '32px']
 
+// v2.7.4-2 行距预设档位：默认即 CSS 2.0；「1.0」档实际写入 1.2 消除中文贴边重叠
+export const LINE_HEIGHTS = [
+  { label: '默认', value: '' },
+  { label: '1.0', value: '1.2' },
+  { label: '1.5', value: '1.5' },
+  { label: '2.5', value: '2.5' }
+]
+
 // 内容回流防抖（v21.85）：窗口内合并、超过 max wait 强制发出
 export const EMIT_DEBOUNCE = 250
 export const EMIT_MAX_WAIT = 2000

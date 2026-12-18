@@ -6,15 +6,28 @@
     <EditorToolbar
       :editor="editor"
       :tick="toolbarTick"
+      :search-open="searchOpen"
+      @toggle-search="toggleSearchBar"
+    />
+
+    <SearchReplaceBar
+      ref="searchBarRef"
+      :editor="editor"
+      :visible="searchOpen"
+      :show-replace="searchShowReplace"
+      :scroll-host="editorScrollRef"
+      :tick="toolbarTick"
+      @close="closeSearchBar"
     />
 
     <div
       ref="editorScrollRef"
       class="editor-content"
+      @mousedown.capture="onEditorMouseDown"
       @mousemove="onEditorMouseMove"
       @mouseleave="hideTablePlus"
       @scroll.passive="hideTablePlus"
-      @contextmenu="onEditorContextMenu"
+      @contextmenu="handleContentContextMenu"
     >
       <editor-content :editor="editor" />
 
@@ -90,6 +103,16 @@
       @command="handleTableCtxCommand"
     />
 
+    <EditorContextMenu
+      :visible="editorCtx.visible"
+      :x="editorCtx.x"
+      :y="editorCtx.y"
+      :has-selection="editorCtx.hasSelection"
+      :marks="editorCtx.marks"
+      @close="closeEditorContextMenu"
+      @command="handleEditorCtxCommand"
+    />
+
     <SlashMenu
       v-if="slashOpen"
       :items="slashItems"
@@ -114,7 +137,7 @@
 //   ② useEditor 生命周期胶水 + 内容回流（scheduleEmit/flushContent）+ toolbarTick 驱动留本组件；
 //   ③ 与 NotesView 的弹框组件化联动（另立项）。
 import { useEditor, EditorContent } from '@tiptap/vue-3'
-import { watch, ref, computed } from 'vue'
+import { watch, ref } from 'vue'
 import StarterKit from '@tiptap/starter-kit'
 // v21.109 tiptap 3.x 迁移：Placeholder 并入 @tiptap/extensions（命名导入；本项目仅用 placeholder 文本，
 // 被移除的 considerAnyAsEmpty 选项未使用）
@@ -144,11 +167,16 @@ import { StickyTable, PctTableView } from './editor/tablePctView'
 import { TablePctResize } from './editor/tablePctResize'
 import { lowlight } from 'lowlight/lib/common.js'
 import EditorToolbar from './editor/EditorToolbar.vue'
+import SearchReplaceBar from './editor/SearchReplaceBar.vue'
 import SlashMenu from './editor/SlashMenu.vue'
 import TableContextMenu from './editor/TableContextMenu.vue'
-import { filterSlashItems } from './editor/slashItems'
+import EditorContextMenu from './editor/EditorContextMenu.vue'
 import { MultiSelection } from './editor/multiSelection'
+import { LineHeight, getActiveLineHeight } from './editor/lineHeight'
+import { SearchReplace, getSearchState } from './editor/searchReplace'
+import { useSlashMenu } from './editor/useSlashMenu'
 import { useTableInteractions } from './editor/useTableInteractions'
+import { useEditorContextMenu } from './editor/useEditorContextMenu'
 import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
@@ -236,105 +264,55 @@ function computeToolbarSig() {
   const ts = ed.getAttributes('textStyle')
   parts.push(ts.color || '', ts.fontFamily || '', ts.fontSize || '')
   parts.push(ed.getAttributes('highlight').color || '')
+  parts.push(getActiveLineHeight(ed))
+  parts.push(ed.can().mergeCells() ? 1 : 0)
+  parts.push(ed.can().splitCell() ? 1 : 0)
+  const sr = getSearchState(ed)
+  parts.push(sr.matches.length, sr.activeIndex, sr.invalidRegex ? 1 : 0)
   parts.push(ed.can().undo() ? 1 : 0)
   parts.push(ed.can().redo() ? 1 : 0)
   return parts.join('|')
 }
 
-// ---- v21.113：自定义 TaskItem——修复移动端勾选清单后自动弹软键盘并跳页顶 ----
-// 根因：官方 @tiptap/extension-list 3.31.3 TaskItem 的 checkbox change 处理器
-// 显式调用 editor.chain().focus()（dist/task-item/index.js:259）。触屏设备上
-// 聚焦 contenteditable → 弹出软键盘，且浏览器把视口滚动到编辑器初始选区
-// （文档开头）→ 页面跳顶。docmost 项目同源缺陷（issue #2225）同修法。
-// 本覆写与官方 nodeView 逐行同构（schema/parseHTML/renderHTML/快捷键完全
-// 继承官方），唯一行为差异：触屏设备勾选时跳过 focus()，桌面端不变。
-// ⚠️ 升级 Tiptap 时须对照官方 task-item nodeView 复核本覆写（交付说明挂账）。
+// ---- v2.7.4 查找和替换状态（Ctrl/Cmd+F 查找、Ctrl/Cmd+H 替换）----
+const searchOpen = ref(false)
+const searchShowReplace = ref(false)
+const searchBarRef = ref(null)
 
-// ---- 2.4.0 斜杠命令：段首输入 / 唤起插入菜单（纯前端，无新增依赖）----
-const slashOpen = ref(false)
-const slashQuery = ref('')
-const slashIndex = ref(0)
-const slashRange = ref({ from: 0, to: 0 })
-const slashPos = ref({ top: 0, left: 0 })
-const slashItems = computed(() => filterSlashItems(slashQuery.value))
-
-function closeSlash() {
-  slashOpen.value = false
-  slashQuery.value = ''
-  slashIndex.value = 0
+function openSearchBar(withReplace = false) {
+  searchShowReplace.value = Boolean(withReplace)
+  if (searchOpen.value) {
+    searchBarRef.value?.focusFind(true)
+    return
+  }
+  searchOpen.value = true
 }
 
-function caretMenuPos(ed, pos) {
-  try {
-    const coords = ed.view.coordsAtPos(pos)
-    return {
-      top: Math.max(8, coords.bottom + 6),
-      left: Math.max(8, Math.min(coords.left, window.innerWidth - 224))
+function closeSearchBar() {
+  searchOpen.value = false
+  searchShowReplace.value = false
+}
+
+function toggleSearchBar() {
+  if (searchOpen.value) closeSearchBar()
+  else openSearchBar(false)
+}
+
+function handleEditorKeyDown(_view, event) {
+  if (handleSlashKeyDown(event)) return true
+  const mod = event.ctrlKey || event.metaKey
+  if (mod && !event.altKey) {
+    const k = (event.key || '').toLowerCase()
+    if (k === 'f') {
+      event.preventDefault()
+      openSearchBar(false)
+      return true
     }
-  } catch {
-    return { top: 80, left: 80 }
-  }
-}
-
-function updateSlashState() {
-  const ed = editor.value
-  if (!ed) return
-  const { $from, empty } = ed.state.selection
-  if (!empty || $from.parent.type.name !== 'paragraph') {
-    closeSlash()
-    return
-  }
-  const text = $from.parent.textContent
-  if (!text.startsWith('/') || text.length > 21) {
-    closeSlash()
-    return
-  }
-  const query = text.slice(1)
-  if (/\s/.test(query) || filterSlashItems(query).length === 0) {
-    closeSlash()
-    return
-  }
-  slashQuery.value = query
-  slashRange.value = { from: $from.start(), to: $from.pos }
-  slashIndex.value = 0
-  slashPos.value = caretMenuPos(ed, $from.pos)
-  slashOpen.value = true
-}
-
-function applySlashItem(item) {
-  const ed = editor.value
-  if (!ed || !item) return
-  const { from, to } = slashRange.value
-  closeSlash()
-  let chain = ed.chain().focus()
-  if (to > from) chain = chain.deleteRange({ from, to })
-  item.run(chain).run()
-}
-
-function handleSlashKeyDown(event) {
-  if (!slashOpen.value) return false
-  const items = slashItems.value
-  if (event.key === 'ArrowDown') {
-    slashIndex.value = (slashIndex.value + 1) % items.length
-    event.preventDefault()
-    return true
-  }
-  if (event.key === 'ArrowUp') {
-    slashIndex.value = (slashIndex.value - 1 + items.length) % items.length
-    event.preventDefault()
-    return true
-  }
-  if (event.key === 'Enter') {
-    const item = items[slashIndex.value]
-    if (!item) return false
-    event.preventDefault()
-    applySlashItem(item)
-    return true
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeSlash()
-    return true
+    if (k === 'h') {
+      event.preventDefault()
+      openSearchBar(true)
+      return true
+    }
   }
   return false
 }
@@ -356,7 +334,7 @@ const editor = useEditor({
       editor.value?.chain().focus().insertContent(html).run()
       return true
     },
-    handleKeyDown: (_view, event) => handleSlashKeyDown(event)
+    handleKeyDown: (view, event) => handleEditorKeyDown(view, event)
   },
   extensions: [
     // v21.109 tiptap 3.x：StarterKit 默认内置 Link/Underline/ListKeymap——本项目对
@@ -397,6 +375,9 @@ const editor = useEditor({
     CodeBlockCopy,
     // v2.7.2：Ctrl 多选文本与批量格式化/删除/拼接复制扩展
     MultiSelection,
+    // v2.7.4：段落/标题行距与自研查找替换装饰器
+    LineHeight,
+    SearchReplace,
     StickyTable.configure({
       resizable: true,
       View: PctTableView,
@@ -445,9 +426,23 @@ const editor = useEditor({
     flushContent()
     cancelPendingEmit()
     closeSlash()
+    closeSearchBar()
+    closeEditorContextMenu()
     clearTableCtxHighlight()
   }
 })
+
+// ---- 2.4.0 斜杠命令（逻辑外提至 useSlashMenu.js）----
+const {
+  slashOpen,
+  slashIndex,
+  slashPos,
+  slashItems,
+  closeSlash,
+  updateSlashState,
+  applySlashItem,
+  handleSlashKeyDown
+} = useSlashMenu(editor)
 
 // ---- v2.7.2 表格悬停交界线 + 号与表内右键编辑菜单（逻辑外提至 useTableInteractions.js）----
 const editorScrollRef = ref(null)
@@ -457,12 +452,40 @@ const {
   hideTablePlus,
   clearTableCtxHighlight,
   closeTableContextMenu,
+  onEditorMouseDown,
   onEditorMouseMove,
   onTablePlusAddCol,
   onTablePlusAddRow,
   onEditorContextMenu,
   handleTableCtxCommand
 } = useTableInteractions(editor, editorScrollRef)
+
+// ---- v2.7.4 非表格编辑区自绘右键菜单（逻辑外提至 useEditorContextMenu.js）----
+const {
+  editorCtx,
+  openEditorContextMenu,
+  closeEditorContextMenu,
+  handleEditorCtxCommand
+} = useEditorContextMenu(editor, () => openSearchBar(false))
+
+// v2.7.4 编辑区右键四路分流：Shift+右键/图片放行原生 → 表格走 TableContextMenu → 非表格正文走 EditorContextMenu
+function handleContentContextMenu(e) {
+  if (e.shiftKey) return
+  const target = e.target
+  if (!(target instanceof Element)) return
+  if ((target.tagName || '').toUpperCase() === 'IMG') return
+  if (target.closest('.ProseMirror table td, .ProseMirror table th')) {
+    closeEditorContextMenu()
+    onEditorContextMenu(e)
+    return
+  }
+  if (!target.closest('.ProseMirror')) return
+  e.preventDefault()
+  e.stopPropagation()
+  hideTablePlus()
+  closeTableContextMenu()
+  openEditorContextMenu(e)
+}
 
 // v21.85：flushContent 供父组件在保存/切换/预览等关键路径强制同步内容；
 // editor 暴露供组件测试断言（生产代码不应直接使用）
@@ -484,315 +507,4 @@ watch(() => props.modelValue, (newValue) => {
 
 </script>
 
-<style scoped>
-.tiptap-editor {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-/* v21.125：工具栏（含颜色按钮/下拉弹层动画）样式已随组件迁入 EditorToolbar.vue 自有 scoped，
-   修复 v21.121~123 拆分后父组件 scoped 样式对子组件内部元素失效导致的工具栏损毁 */
-
-.editor-content {
-  position: relative;
-  flex: 1;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  padding: 24px 32px;
-}
-
-/* v2.7.2：Ctrl 多选文本持久高亮 */
-.editor-content :deep(.pm-multi-selection) {
-  background: rgba(37, 99, 235, 0.24);
-  border-radius: 2px;
-}
-
-html[data-theme='dark'] .editor-content :deep(.pm-multi-selection) {
-  background: rgba(96, 165, 250, 0.32);
-}
-
-/* v2.7.2：表内右键选中单元格高亮框（对齐 Joplin 图 3） */
-.editor-content :deep(table td.sn-table-ctx-cell),
-.editor-content :deep(table th.sn-table-ctx-cell) {
-  box-shadow: inset 0 0 0 2px var(--text-secondary, #475569);
-  background: rgba(148, 163, 184, 0.14);
-}
-
-/* v2.7.2：表格悬停交界线快速增列/增行圆形 + 按钮 */
-.table-plus-btn {
-  position: absolute;
-  z-index: 30;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--border-color, #d1d5db);
-  background: var(--bg-primary, #ffffff);
-  color: var(--text-secondary, #475569);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
-  transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.12s;
-}
-
-.table-plus-btn:hover {
-  background: var(--primary-color, #2563eb);
-  border-color: var(--primary-color, #2563eb);
-  color: #ffffff;
-  transform: translate(-50%, -50%) scale(1.08);
-}
-
-.editor-content :deep(.ProseMirror) {
-  outline: none;
-  min-height: 100%;
-  /* v21.179：移除 v21.207 引入的正文限宽（max-width:720px）——与预览侧口径统一。
-     v21.169 修「宽屏正文只占左半」时只移除了预览侧（notes-view.css），编辑侧漏改，
-     用户 218 内测实机复现（编辑态右侧大片留白）。本项目是笔记应用而非阅读器，
-     内容区应占满可用宽度 —— 勿再对正文引入 max-width。 */
-}
-
-.editor-content :deep(.ProseMirror p.is-editor-empty:first-child::before) {
-  color: var(--text-muted);
-  float: left;
-  height: 0;
-  pointer-events: none;
-  content: attr(data-placeholder);
-}
-
-/* v20.1 代码块语法高亮（GitHub 风格）
-   v21.220：position:relative 供 .code-copy-btn（复制按钮）absolute 钉右上角 */
-.editor-content :deep(pre) {
-  position: relative;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  overflow-x: auto;
-  font-family: var(--font-code);
-  font-size: var(--font-code-size, 13px);
-  line-height: 1.5;
-}
-.editor-content :deep(pre code) {
-  background: none;
-  padding: 0;
-  color: var(--text-primary);
-  /* 行内 code 规则给了 0.9em，块内代码保持代码块字号 */
-  font-size: inherit;
-}
-/* v2.2.2 R6：行内代码与代码块同字体栈（此前继承正文字体，与预览/长图不一致） */
-.editor-content :deep(code) {
-  font-family: var(--font-code);
-  font-size: 0.9em;
-}
-html[data-theme='dark'] .editor-content :deep(pre) {
-  background: #1e1e2e;
-}
-html[data-theme='dark'] .editor-content :deep(pre code) {
-  color: #cdd6f4;
-}
-
-/* v20.1 表格样式 */
-.editor-content :deep(table) {
-  border-collapse: collapse;
-  margin: 12px 0;
-  width: 100%;
-}
-.editor-content :deep(th),
-.editor-content :deep(td) {
-  border: 1px solid var(--border-color);
-  padding: 8px 12px;
-  text-align: left;
-  min-width: 60px;
-}
-.editor-content :deep(th) {
-  background: var(--bg-secondary);
-  font-weight: 600;
-}
-.editor-content :deep(.selectedCell) {
-  background: var(--primary-color);
-  opacity: 0.1;
-}
-/* v2.2.2 表格列宽拖拽把手：Table.configure({resizable:true}) 早已开启，但缺样式导致
-   把手不可见（prosemirror-tables 官方口径：cell 相对定位 + 把手绝对定位 + col-resize 光标）；
-   超宽表格经 .tableWrapper 横向滚动，与预览态行为一致 */
-.editor-content :deep(.tableWrapper) {
-  overflow-x: auto;
-}
-.editor-content :deep(table td),
-.editor-content :deep(table th) {
-  position: relative;
-}
-.editor-content :deep(.column-resize-handle) {
-  position: absolute;
-  top: 0;
-  bottom: -1px;
-  right: -3px;
-  width: 6px;
-  background: var(--primary-color);
-  border-radius: 2px;
-  pointer-events: none;
-  z-index: 20;
-}
-.editor-content :deep(.resize-cursor) {
-  cursor: col-resize;
-}
-
-.editor-content :deep(.ProseMirror p) {
-  margin: 0.5em 0;
-  line-height: 1.7;
-}
-
-.editor-content :deep(.ProseMirror h1) {
-  font-size: 2em;
-  margin: 0.67em 0;
-  font-weight: 600;
-}
-
-.editor-content :deep(.ProseMirror h2) {
-  font-size: 1.5em;
-  margin: 0.83em 0;
-  font-weight: 600;
-}
-
-.editor-content :deep(.ProseMirror h3) {
-  font-size: 1.17em;
-  margin: 1em 0;
-  font-weight: 600;
-}
-
-.editor-content :deep(.ProseMirror ul),
-.editor-content :deep(.ProseMirror ol) {
-  padding-left: 1.5em;
-  margin: 0.5em 0;
-}
-
-.editor-content :deep(.ProseMirror li) {
-  margin: 0.25em 0;
-}
-
-/* v21.82 任务清单（插入清单） */
-.editor-content :deep(ul[data-type='taskList']) {
-  list-style: none;
-  padding-left: 0.4em;
-}
-.editor-content :deep(ul[data-type='taskList'] li) {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0.3em 0;
-}
-/* v21.83 对齐修复：label 高度=首行行高并内部居中，
-   复选框中线与首行文字中线重合（旧写死 margin-top:3px 视觉偏上） */
-.editor-content :deep(ul[data-type='taskList'] li > label) {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  height: 1.7em;
-  user-select: none;
-}
-.editor-content :deep(ul[data-type='taskList'] li > div) {
-  flex: 1 1 auto;
-}
-.editor-content :deep(ul[data-type='taskList'] li > div > p:first-child) {
-  margin-top: 0;
-}
-.editor-content :deep(ul[data-type='taskList'] li > div > p:last-child) {
-  margin-bottom: 0;
-}
-.editor-content :deep(ul[data-type='taskList'] input[type='checkbox']) {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--primary-color);
-  cursor: pointer;
-}
-
-/* v21.82 背景颜色（highlight） */
-.editor-content :deep(mark) {
-  border-radius: var(--radius-xs);
-  padding: 0 2px;
-}
-
-.editor-content :deep(.ProseMirror blockquote) {
-  /* v21.207：与预览一致——2px 蓝色左条，无底色块 */
-  border-left: 2px solid var(--primary-color);
-  margin: 1em 0;
-  color: var(--text-secondary);
-  padding: 2px 0 2px 14px;
-}
-
-.editor-content :deep(.ProseMirror hr) {
-  border: none;
-  border-top: 1px solid var(--border-color);
-  margin: 2em 0;
-}
-
-.editor-content :deep(.ProseMirror a) {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: currentColor;
-}
-/* 彩色链接：下划线跟随内层文字元素的真实文字色（a 外层时其 currentColor 只是主题前景） */
-.editor-content :deep(.ProseMirror a > *) {
-  text-decoration: underline;
-  text-decoration-color: currentColor;
-}
-
-.editor-content :deep(.ProseMirror img) {
-  max-width: 100%;
-  max-height: 90vh;
-  height: auto;
-  display: block;
-  border-radius: var(--radius-lg);
-  object-fit: contain;
-}
-
-/* 图片缩放手柄：右下角圆点，hover 或选中图片时显示 */
-/* width: fit-content 让容器收缩贴合图片宽度，手柄跟随图片右缘（v16.6 修复：原为 block 撑满整行导致手柄跑到编辑栏最右边） */
-.editor-content :deep(.image-resizer) {
-  position: relative;
-  display: block;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.editor-content :deep(.image-resize-handle) {
-  position: absolute;
-  right: -6px;
-  bottom: -6px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--primary-color);
-  border: 2px solid #ffffff;
-  cursor: nwse-resize;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  z-index: 10;
-  touch-action: none;
-}
-
-.editor-content :deep(.image-resizer:hover) .image-resize-handle,
-.editor-content :deep(.image-resizer.ProseMirror-selectednode) .image-resize-handle {
-  opacity: 0.95;
-}
-
-/* 窄屏：工具栏不换行，横向滚动 */
-@media (max-width: 640px) {
-  .editor-content {
-    padding: 16px;
-  }
-
-  .editor-content :deep(.image-resize-handle) {
-    width: 20px;
-    height: 20px;
-    right: -8px;
-    bottom: -8px;
-    opacity: 0.95;
-  }
-}
-</style>
+<style src="@/styles/tiptap-editor.css" scoped></style>

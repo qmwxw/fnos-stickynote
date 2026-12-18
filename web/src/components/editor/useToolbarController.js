@@ -10,6 +10,7 @@ import { pickAndUploadImage } from '@/api/local/desktopNativeFile'
 import { IC } from './icons'
 import { FONTS, IMAGE_MAX_EDGE, IMAGE_SKIP_TYPES } from './constants'
 import { isMarkdownPaste } from './pasteMarkdown'
+import { getActiveLineHeight, resolveLineHeightPreset } from './lineHeight'
 import {
   hasMultiSelection,
   applyMultiToggleMark,
@@ -20,6 +21,7 @@ import {
   applyMultiBlockType,
   applyMultiTextAlign,
   applyMultiIndent,
+  applyMultiLineHeight,
   applyMultiListOrQuote
 } from './multiSelection'
 
@@ -277,6 +279,24 @@ const alignIcon = computed(() => {
   return IC.alignLeft
 })
 
+const activeLineHeightPreset = computed(() => {
+  trackToolbar()
+  return resolveLineHeightPreset(getActiveLineHeight(props.editor))
+})
+
+const currentLineHeight = computed(() => activeLineHeightPreset.value.value)
+const lineHeightLabel = computed(() => (currentLineHeight.value ? activeLineHeightPreset.value.label : ''))
+
+const canMergeCells = computed(() => {
+  trackToolbar()
+  return Boolean(props.editor?.can().mergeCells())
+})
+
+const canSplitCell = computed(() => {
+  trackToolbar()
+  return Boolean(props.editor?.can().splitCell())
+})
+
 // ---- 工具栏命令 ----
 function toggleInlineMark(markName) {
   const ed = props.editor
@@ -341,6 +361,15 @@ function applyAlign(align) {
   ed.chain().focus().setTextAlign(align).run()
 }
 
+function applyLineHeight(val) {
+  const ed = props.editor
+  if (!ed) return
+  const next = val || null
+  if (hasMultiSelection(ed.state) && applyMultiLineHeight(ed, next)) return
+  if (next) ed.chain().focus().setLineHeight(next).run()
+  else ed.chain().focus().unsetLineHeight().run()
+}
+
 function indent() {
   const ed = props.editor
   if (!ed) return
@@ -376,6 +405,8 @@ function tableOp(cmd) {
     case 'rowAfter': chain.addRowAfter().run(); break
     case 'colBefore': chain.addColumnBefore().run(); break
     case 'colAfter': chain.addColumnAfter().run(); break
+    case 'mergeCells': ed.chain().mergeCells().focus().run(); break
+    case 'splitCell': ed.chain().splitCell().focus().run(); break
     case 'deleteRow': chain.deleteRow().run(); break
     case 'deleteCol': chain.deleteColumn().run(); break
     case 'deleteTable': chain.deleteTable().run(); break
@@ -397,9 +428,15 @@ function setBgColor(color) {
   ed.chain().focus().setHighlight({ color }).run()
 }
 
-// v20.1: 插入 3 行 3 列表格
-function insertTable() {
-  props.editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+// v20.1 / v2.7.4: 插入表格（默认 3×3，支持可视化行列选择器传参）
+function insertTable(rows = 3, cols = 3, withHeaderRow = true) {
+  const r = Math.max(1, Math.min(20, Number(rows) || 3))
+  const c = Math.max(1, Math.min(20, Number(cols) || 3))
+  props.editor?.chain().focus().insertTable({ rows: r, cols: c, withHeaderRow: Boolean(withHeaderRow) }).run()
+}
+
+function insertTableWithSize({ rows, cols, withHeaderRow } = {}) {
+  insertTable(rows, cols, withHeaderRow)
 }
 
 // ---- 图片上传（B4-4c 阶段B-3 内聚；行为与父端逐字一致）----
@@ -522,8 +559,9 @@ async function uploadImage(file) {
     toggleColorPopover, toggleBgPopover, closeColorPopovers, textColor, bgColor,
     isParagraph, blockLabel, applyBlock,
     inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
-    alignIcon, applyAlign, indent, outdent, tableOp,
-    setColor, setBgColor, insertTable,
+    alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
+    canMergeCells, canSplitCell, indent, outdent, tableOp,
+    setColor, setBgColor, insertTable, insertTableWithSize,
     imageInput, triggerImageUpload, handleImageSelect
   }
 }

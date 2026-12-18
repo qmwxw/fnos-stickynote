@@ -361,6 +361,13 @@
   overflow: hidden;
   word-break: break-all;
 }
+.notes-list-container .inline-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  color: var(--text-muted);
+  vertical-align: -2px;
+}
 .notes-list-container .note-footer {
   display: flex;
   align-items: center;

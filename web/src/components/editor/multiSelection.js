@@ -335,6 +335,33 @@ export function applyMultiIndent (editor, delta) {
 }
 
 /**
+ * 批量设置/清除多选段落行距（v2.7.4）。
+ */
+export function applyMultiLineHeight (editor, value) {
+  if (!editor) return false
+  const { state, view } = editor
+  const ranges = getMultiRanges(state)
+  if (ranges.length < 2) return false
+  const blocks = collectTouchedTextblocks(state.doc, ranges)
+  if (!blocks.length) return false
+  const next = value || null
+  const tr = state.tr
+  let changed = false
+  for (const { node, pos } of blocks) {
+    if (node.type.name === 'paragraph' || node.type.name === 'heading') {
+      const cur = node.attrs?.lineHeight ?? null
+      if (cur !== next) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, lineHeight: next })
+        changed = true
+      }
+    }
+  }
+  if (!changed) return true
+  dispatchKeepingMulti(view, tr)
+  return true
+}
+
+/**
  * 批量切换列表/引用（按受影响唯一段落逆序执行，再按映射坐标恢复多选高亮）。
  */
 export function applyMultiListOrQuote (editor, kind) {

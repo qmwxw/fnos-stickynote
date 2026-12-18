@@ -251,7 +251,9 @@
                 <span
                   v-if="currentNote.is_encrypted && !encryptUnlocked"
                   class="encrypt-icon"
-                >🔒</span>{{ currentNote.title || '无标题' }}
+                  title="已加密"
+                  aria-label="已加密"
+                ><LockIcon :size="20" /></span>{{ currentNote.title || '无标题' }}
               </h1>
               <!-- 预览重设计：操作按钮从标题上方移入标题行右侧——
                    主按钮随状态切换（未加密/已解锁=编辑，加密未解锁=查看），
@@ -622,6 +624,7 @@ import { formatDate } from '@/utils/note'
 import { defineAsyncComponent } from 'vue'
 const TiptapEditor = defineAsyncComponent(() => import('@/components/TiptapEditor.vue'))
 import NoteSidebar from '@/components/NoteSidebar.vue'
+import LockIcon from '@/components/LockIcon.vue'
 import NoteImagePreview from '@/components/NoteImagePreview.vue'
 import DragResizer from '@/components/DragResizer.vue'
 import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
@@ -667,7 +670,7 @@ const {
   sanitizedContent, previewSanitizedContent,
   noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
   viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
-  createNewNote, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
+  createNewNote, fileInput, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   showPasswordDialog,
   noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
   isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,

@@ -114,14 +114,33 @@ onMounted(async () => {
 }
 
 .share-content {
-  line-height: 1.8;
+  line-height: 2;
   font-size: 16px;
   overflow-wrap: anywhere;
+}
+
+.share-content :deep(p) {
+  margin: 0.5em 0;
+}
+
+.share-content :deep(p:empty) {
+  min-height: 2em;
+}
+
+.share-content :deep(ul),
+.share-content :deep(ol) {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+
+.share-content :deep(li) {
+  margin: 0.25em 0;
 }
 
 .share-content :deep(h1),
 .share-content :deep(h2),
 .share-content :deep(h3) {
+  line-height: 1.4;
   margin: 1.2em 0 0.6em;
 }
 

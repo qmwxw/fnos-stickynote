@@ -1,6 +1,10 @@
 import { TextSelection } from '@tiptap/pm/state'
 import { TableMap } from '@tiptap/pm/tables'
 
+function isCellSelection (sel) {
+  return Boolean(sel && sel.$anchorCell && sel.$headCell && typeof sel.forEachCell === 'function')
+}
+
 /**
  * tableOps.js — v2.7.2 表格行列定位与移动纯逻辑（兼容 PctTableView 列宽与首行表头锁定）。
  *
@@ -17,25 +21,45 @@ import { TableMap } from '@tiptap/pm/tables'
  */
 export function getTableCellContext (state) {
   if (!state || !state.selection) return null
-  const { $from } = state.selection
-  let tableDepth = -1
-  let cellDepth = -1
-  for (let d = $from.depth; d > 0; d--) {
-    const name = $from.node(d).type.name
-    if (cellDepth === -1 && (name === 'tableCell' || name === 'tableHeader')) {
-      cellDepth = d
+  const sel = state.selection
+  let tableNode = null
+  let tablePos = -1
+  let cellPos = -1
+  let cellNode = null
+
+  if (isCellSelection(sel)) {
+    const $anchor = sel.$anchorCell
+    const tableDepth = $anchor.depth - 1
+    if (tableDepth >= 0 && $anchor.node(tableDepth)?.type?.name === 'table') {
+      tableNode = $anchor.node(tableDepth)
+      tablePos = $anchor.before(tableDepth)
+      cellPos = $anchor.pos
+      cellNode = $anchor.nodeAfter
     }
-    if (name === 'table') {
-      tableDepth = d
-      break
+  } else {
+    const { $from } = sel
+    let tableDepth = -1
+    let cellDepth = -1
+    for (let d = $from.depth; d > 0; d--) {
+      const name = $from.node(d).type.name
+      if (cellDepth === -1 && (name === 'tableCell' || name === 'tableHeader')) {
+        cellDepth = d
+      }
+      if (name === 'table') {
+        tableDepth = d
+        break
+      }
+    }
+    if (tableDepth !== -1 && cellDepth !== -1) {
+      tableNode = $from.node(tableDepth)
+      tablePos = $from.before(tableDepth)
+      cellPos = $from.before(cellDepth)
+      cellNode = $from.node(cellDepth)
     }
   }
-  if (tableDepth === -1 || cellDepth === -1) return null
 
-  const tableNode = $from.node(tableDepth)
-  const tablePos = $from.before(tableDepth)
+  if (!tableNode || !cellNode || tablePos < 0 || cellPos < 0) return null
   const tableStart = tablePos + 1
-  const cellPos = $from.before(cellDepth)
   const relCellPos = cellPos - tableStart
   const map = TableMap.get(tableNode)
   if (!map || !map.map.includes(relCellPos)) return null
@@ -96,7 +120,8 @@ export function getTableCellContext (state) {
     rowCount,
     colCount,
     hasHeaderRow,
-    isHeaderCell: $from.node(cellDepth).type.name === 'tableHeader',
+    isHeaderCell: cellNode.type.name === 'tableHeader',
+    isMultiCellSelection: isCellSelection(sel) && sel.$anchorCell.pos !== sel.$headCell.pos,
     canMoveRowUp,
     canMoveRowDown,
     canMoveColLeft,
@@ -184,6 +209,30 @@ export function moveTableColumn (editor, direction) {
   editor.view.dispatch(tr)
   editor.view.focus()
   return true
+}
+
+/**
+ * 判断右键命中的 DOM 单元格是否正处于当前多格 CellSelection 内。
+ * 若是，右键弹出表格菜单时必须保留该多格选区，否则无法执行 mergeCells()。
+ * @param {object} editor
+ * @param {Element} cellEl
+ * @returns {boolean}
+ */
+export function isDomCellInCellSelection (editor, cellEl) {
+  if (!editor || !editor.view || !cellEl) return false
+  const sel = editor.state?.selection
+  if (!isCellSelection(sel) || sel.$anchorCell.pos === sel.$headCell.pos) return false
+  let hit = false
+  sel.forEachCell((_node, pos) => {
+    if (hit) return
+    try {
+      const dom = editor.view.nodeDOM(pos)
+      if (dom === cellEl || (dom instanceof Element && dom.contains(cellEl))) {
+        hit = true
+      }
+    } catch { /* ignore */ }
+  })
+  return hit
 }
 
 /**

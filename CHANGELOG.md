@@ -4,6 +4,15 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.4
+
+- Editor line height & edit/preview typography parity: added block-level line-height presets (`默认` = CSS `2.0`, `1.0` = CSS `1.2` to prevent CJK overlap, `1.5`, `2.5`) with Ctrl multi-selection batch apply and sanitized persistence (`line-height` 1.0–3.0); unified default `line-height: 2`, `font-size: 16px`, paragraph/list/heading margins, empty-paragraph height (`2em`), and task-list checkbox alignment across Edit, Preview, View, Share, and History surfaces.
+- Find & Replace: added a non-destructive floating search-and-replace bar (`EditorSearchBar.vue`, `searchReplace.js`) triggered by `Ctrl+F`/`Ctrl+H` or the last toolbar button, supporting case-sensitive, whole-word, regex (with safe invalid-regex fallback), replace current, and single-undo replace-all while preserving inline marks.
+- Visual 8×10 table grid picker & cell merge/split: clicking the Insert Table button opens a visual 8×10 grid picker (`TableGridPicker.vue`, with-header checked by default); preserved multi-cell `CellSelection` on right-click and added "合并单元格" / "解除合并" in both `TableContextMenu.vue` (without Delete Table) and the toolbar Table dropdown, with `colspan`/`rowspan` sanitized and persisted end-to-end.
+- Editor non-table context menu & desktop clipboard bridge: added `EditorContextMenu.vue` / `useEditorContextMenu.js` with clipboard, inline formatting, block conversion, find & replace, and delete-block actions, preserving native right-click on images and `Shift+Right-Click`, plus native Wails `ReadClipboardText` paste on Windows desktop.
+- Web import bug fix & linear lock icons: fixed main workspace Web import button (`NotesView.vue` missing `fileInput` destructuring + tag-scope folder alignment); replaced remaining colored lock emojis (`🔒`) in encrypted note preview headers, All Notes cards, and Trash with a uniform linear SVG `LockIcon.vue`.
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.3
 
 - Mobile tag filter & management: added a tag filter button (`TagFilterDropdown.vue`) next to the folder filter in `/notes-list` that syncs the left header title to `[tag icon] <tag>` (mutually exclusive with folder filter); added top-level "New Tag" and "Manage Tags" entries (`TagManageDialog.vue`) matching "Manage Folders" (move up/down, rename, delete).

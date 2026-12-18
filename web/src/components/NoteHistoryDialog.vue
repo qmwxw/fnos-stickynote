@@ -256,9 +256,18 @@ async function restore() {
 
 .history-preview-content {
   padding: 12px 4px;
-  line-height: 1.7;
+  font-size: 16px;
+  line-height: 2;
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+
+.history-preview-content :deep(p) {
+  margin: 0.5em 0;
+}
+
+.history-preview-content :deep(p:empty) {
+  min-height: 2em;
 }
 
 .history-loading,

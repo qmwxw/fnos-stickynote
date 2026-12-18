@@ -12,9 +12,12 @@ const ALLOWED_STYLE_PROPS = new Set([
   'font-size',
   'text-align',
   'margin-left',
+  'line-height',
   'width',
   'min-width'
 ])
+const LINE_HEIGHT_VAL_RE = /^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$/
+const TABLE_SPAN_VAL_RE = /^[1-9]\d?$/
 const DANGEROUS_STYLE_VAL_RE = /(?:url\s*\(|expression\s*\(|@import|javascript:|behavior\s*:|-moz-binding)/i
 
 function filterSafeStyle(rawStyle) {
@@ -26,6 +29,7 @@ function filterSafeStyle(rawStyle) {
     const prop = decl.slice(0, idx).trim().toLowerCase()
     const val = decl.slice(idx + 1).trim()
     if (!ALLOWED_STYLE_PROPS.has(prop) || !val || DANGEROUS_STYLE_VAL_RE.test(val)) continue
+    if (prop === 'line-height' && !LINE_HEIGHT_VAL_RE.test(val)) continue
     kept.push(`${prop}: ${val}`)
   }
   return kept.join('; ')
@@ -66,6 +70,13 @@ function getNotePurify() {
       node.setAttribute('target', '_blank')
       node.setAttribute('rel', 'noopener noreferrer')
     }
+    if (node.tagName === 'TD' || node.tagName === 'TH') {
+      for (const attr of ['colspan', 'rowspan']) {
+        if (node.hasAttribute(attr) && !TABLE_SPAN_VAL_RE.test((node.getAttribute(attr) || '').trim())) {
+          node.removeAttribute(attr)
+        }
+      }
+    }
     if (node.tagName === 'TABLE' && node.querySelector('colgroup')) {
       const cols = node.querySelectorAll('col')
       for (const c of cols) {
@@ -81,7 +92,7 @@ function getNotePurify() {
 }
 
 const ALLOWED_TAGS = ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'span', 'mark', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col', 'a', 'img', 'div', 'label', 'input']
-const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel']
+const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel', 'colspan', 'rowspan']
 
 export function sanitizeNoteHtml(html) {
   const cleaned = stripLegacyColWidthArtifacts(getNotePurify().sanitize(html || '', {

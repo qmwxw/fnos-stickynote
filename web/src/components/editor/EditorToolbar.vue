@@ -319,17 +319,11 @@
         v-html="IC.taskList"
       />
     </button>
-    <button
-      class="tb-btn"
-      :class="{ active: editor.isActive('table') }"
-      title="插入表格"
-      @click="insertTable"
-    >
-      <span
-        class="tb-ic"
-        v-html="IC.table"
-      />
-    </button>
+    <TableGridPicker
+      :active="editor.isActive('table')"
+      @open="closeColorPopovers"
+      @select="insertTableWithSize"
+    />
     <button
       class="tb-btn"
       title="插入图片"
@@ -443,6 +437,40 @@
       </template>
     </el-dropdown>
 
+    <!-- v2.7.4-2 行距（下拉：默认(2.0) / 1.0(1.2) / 1.5 / 2.5） -->
+    <el-dropdown
+      trigger="click"
+      popper-class="tb-toolbar-dd"
+      @command="applyLineHeight"
+    >
+      <button
+        class="tb-btn"
+        :class="{ active: !!currentLineHeight }"
+        :title="lineHeightLabel ? `行距：${lineHeightLabel}` : '行距'"
+        @mousedown.prevent
+      >
+        <span
+          class="tb-ic"
+          v-html="IC.lineHeight"
+        />
+        <span
+          class="tb-caret"
+          v-html="IC.caret"
+        />
+      </button>
+      <template #dropdown>
+        <el-dropdown-menu>
+          <el-dropdown-item
+            v-for="lh in LINE_HEIGHTS"
+            :key="lh.value || 'default'"
+            :command="lh.value"
+          >
+            <span class="tb-check">{{ currentLineHeight === lh.value ? '✓' : '' }}</span>{{ lh.label }}
+          </el-dropdown-item>
+        </el-dropdown-menu>
+      </template>
+    </el-dropdown>
+
     <!-- 表格操作：仅选中表格时显示（与既有展示逻辑一致，收纳为下拉） -->
     <template v-if="editor.isActive('table')">
       <span class="tb-sep" />
@@ -455,6 +483,7 @@
         <button
           class="tb-btn tb-select"
           title="表格操作"
+          @mousedown.prevent
         >
           <span
             class="tb-ic"
@@ -481,6 +510,19 @@
               右侧插入列
             </el-dropdown-item>
             <el-dropdown-item
+              command="mergeCells"
+              :disabled="!canMergeCells"
+              divided
+            >
+              合并单元格
+            </el-dropdown-item>
+            <el-dropdown-item
+              command="splitCell"
+              :disabled="!canSplitCell"
+            >
+              解除合并
+            </el-dropdown-item>
+            <el-dropdown-item
               command="deleteRow"
               divided
             >
@@ -501,6 +543,21 @@
       </el-dropdown>
     </template>
 
+    <!-- v2.7.4 查找和替换按钮（置于编辑栏最后） -->
+    <span class="tb-sep" />
+    <button
+      class="tb-btn tb-search-btn"
+      :class="{ active: searchOpen }"
+      title="查找和替换 (Ctrl+F)"
+      @mousedown.prevent
+      @click="emit('toggle-search')"
+    >
+      <span
+        class="tb-ic"
+        v-html="IC.search"
+      />
+    </button>
+
     <!-- B4-4c 阶段B-3：图片上传隐藏 file input（从 TiptapEditor.vue 迁入子组件） -->
     <input
       ref="imageInput"
@@ -519,8 +576,9 @@
 // IC/FONTS/FONT_SIZES/ColorPicker。editor 实例与工具栏重渲染 tick 仍由父组件传入
 // （editor 非响应式，事务后父组件递增 toolbarTick → computeds 依赖 tick 失效重算）。
 import ColorPicker from '../ColorPicker.vue'
+import TableGridPicker from './TableGridPicker.vue'
 import { IC } from './icons'
-import { FONTS, FONT_SIZES } from './constants'
+import { FONTS, FONT_SIZES, LINE_HEIGHTS } from './constants'
 import { useToolbarController } from './useToolbarController'
 
 const props = defineProps({
@@ -532,206 +590,27 @@ const props = defineProps({
   tick: {
     type: Number,
     default: 0
+  },
+  searchOpen: {
+    type: Boolean,
+    default: false
   }
 })
+
+const emit = defineEmits(['toggle-search'])
 
 const {
   painterActive, togglePainter, clearFormat, insertLink,
   toggleInlineMark, toggleListOrQuote,
   colorPopoverVisible, bgPopoverVisible, colorBtnRef, bgBtnRef,
-  toggleColorPopover, toggleBgPopover, textColor, bgColor,
+  toggleColorPopover, toggleBgPopover, closeColorPopovers, textColor, bgColor,
   isParagraph, blockLabel, applyBlock,
   inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
-  alignIcon, applyAlign, indent, outdent, tableOp,
-  setColor, setBgColor, insertTable,
+  alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
+  canMergeCells, canSplitCell, indent, outdent, tableOp,
+  setColor, setBgColor, insertTableWithSize,
   imageInput, triggerImageUpload, handleImageSelect
 } = useToolbarController(props)
 </script>
 
-<style scoped>
-/* v21.82 工具栏重设计：分组 + 分隔符，按钮统一线性 SVG 图标（参照为知笔记） */
-.editor-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 8px 12px;
-  /* 白底 + 上下分割线——标题/工具栏/内容同底色，由两条 1px 分割线分层 */
-  border-top: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-primary);
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
-.tb-btn {
-  height: 30px;
-  min-width: 30px;
-  padding: 0 4px;
-  border: none;
-  background: transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  /* v21.85 清扫：transition: all → 仅过渡实际变化属性（高频重渲染下减少样式计算） */
-  transition: background-color 0.15s, color 0.15s;
-  flex-shrink: 0;
-}
-
-.tb-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.tb-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  background: transparent;
-}
-
-/* v21.220：代码块内字体/字号禁用态（el-dropdown disabled 不穿透到自定义 trigger 按钮，
-   视觉禁用与提示 title 由组件自绑；语义同 .tb-btn:disabled） */
-.tb-btn.tb-disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  background: transparent;
-}
-.tb-btn.tb-disabled:hover {
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.tb-btn.active {
-  /* v21.207：激活态由「实心蓝底白字」改为「浅蓝底深蓝字」，视觉重量更轻 */
-  background: var(--primary-tint);
-  color: var(--primary-ink);
-}
-
-.tb-ic {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-}
-
-.tb-ic :deep(svg) {
-  width: 17px;
-  height: 17px;
-}
-
-.tb-select {
-  padding: 0 8px;
-  gap: 4px;
-}
-
-.tb-size-select {
-  min-width: 56px;
-}
-
-.tb-label {
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tb-caret {
-  display: inline-flex;
-  width: 12px;
-  height: 12px;
-  opacity: 0.6;
-}
-
-.tb-caret :deep(svg) {
-  width: 12px;
-  height: 12px;
-}
-
-.tb-check {
-  display: inline-block;
-  width: 16px;
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-/* 分组分隔符 */
-.tb-sep {
-  width: 1px;
-  height: 18px;
-  background: var(--border-color);
-  margin: 0 6px;
-  flex-shrink: 0;
-}
-
-/* v21.85：工具栏下拉（段落样式/字体/字号/对齐/表格操作）开合动画由 EP 默认
-   ~0.3s 缩短为 0.12s——下拉动画是字号/字体操作"迟钝感"的主要视觉来源。
-   弹层 teleport 到 body，须 :global；仅命中带 tb-toolbar-dd popper-class 的下拉 */
-:global(.tb-toolbar-dd.el-zoom-in-top-enter-active),
-:global(.tb-toolbar-dd.el-zoom-in-top-leave-active) {
-  transition-duration: 0.12s;
-}
-
-/* 颜色按钮：字母/图标 + 底部颜色条（文字颜色保持既有取色样式） */
-.color-btn {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  border: none;
-  background: transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-secondary);
-  transition: background-color 0.15s; /* v21.85 清扫：原 transition: all */
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.color-btn:hover {
-  background: var(--border-light);
-}
-
-.color-btn-letter {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.color-btn-ic {
-  width: 16px;
-  height: 16px;
-}
-
-.color-btn-ic :deep(svg) {
-  width: 16px;
-  height: 16px;
-}
-
-.color-btn-bar {
-  position: absolute;
-  bottom: 3px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 16px;
-  height: 3px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--border-light, #d1d5db);
-}
-
-/* 窄屏：工具栏不换行，横向滚动（v21.125 随组件自 TiptapEditor 迁入） */
-@media (max-width: 640px) {
-  .editor-toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-}
-</style>
+<style src="@/styles/editor-toolbar.css" scoped></style>

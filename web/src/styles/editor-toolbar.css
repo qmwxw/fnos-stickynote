@@ -1,0 +1,185 @@
+/* v21.82 工具栏重设计：分组 + 分隔符，按钮统一线性 SVG 图标（参照为知笔记） */
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 12px;
+  /* 白底 + 上下分割线——标题/工具栏/内容同底色，由两条 1px 分割线分层 */
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.tb-btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  /* v21.85 清扫：transition: all → 仅过渡实际变化属性（高频重渲染下减少样式计算） */
+  transition: background-color 0.15s, color 0.15s;
+  flex-shrink: 0;
+}
+
+.tb-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tb-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  background: transparent;
+}
+
+/* v21.220：代码块内字体/字号禁用态（el-dropdown disabled 不穿透到自定义 trigger 按钮，
+   视觉禁用与提示 title 由组件自绑；语义同 .tb-btn:disabled） */
+.tb-btn.tb-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  background: transparent;
+}
+.tb-btn.tb-disabled:hover {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.tb-btn.active {
+  /* v21.207：激活态由「实心蓝底白字」改为「浅蓝底深蓝字」，视觉重量更轻 */
+  background: var(--primary-tint);
+  color: var(--primary-ink);
+}
+
+.tb-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.tb-ic :deep(svg) {
+  width: 17px;
+  height: 17px;
+}
+
+.tb-select {
+  padding: 0 8px;
+  gap: 4px;
+}
+
+.tb-size-select {
+  min-width: 56px;
+}
+
+.tb-label {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-caret {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  opacity: 0.6;
+}
+
+.tb-caret :deep(svg) {
+  width: 12px;
+  height: 12px;
+}
+
+.tb-check {
+  display: inline-block;
+  width: 16px;
+  color: var(--primary-color);
+  font-weight: 600;
+}
+
+/* 分组分隔符 */
+.tb-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-color);
+  margin: 0 6px;
+  flex-shrink: 0;
+}
+
+/* v21.85：工具栏下拉（段落样式/字体/字号/对齐/表格操作）开合动画由 EP 默认
+   ~0.3s 缩短为 0.12s——下拉动画是字号/字体操作"迟钝感"的主要视觉来源。
+   弹层 teleport 到 body，须 :global；仅命中带 tb-toolbar-dd popper-class 的下拉 */
+:global(.tb-toolbar-dd.el-zoom-in-top-enter-active),
+:global(.tb-toolbar-dd.el-zoom-in-top-leave-active) {
+  transition-duration: 0.12s;
+}
+
+/* 颜色按钮：字母/图标 + 底部颜色条（文字颜色保持既有取色样式） */
+.color-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background-color 0.15s; /* v21.85 清扫：原 transition: all */
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.color-btn:hover {
+  background: var(--border-light);
+}
+
+.color-btn-letter {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.color-btn-ic {
+  width: 16px;
+  height: 16px;
+}
+
+.color-btn-ic :deep(svg) {
+  width: 16px;
+  height: 16px;
+}
+
+.color-btn-bar {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 3px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-light, #d1d5db);
+}
+
+/* 窄屏：工具栏不换行，横向滚动（v21.125 随组件自 TiptapEditor 迁入） */
+@media (max-width: 640px) {
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}

@@ -218,6 +218,10 @@ export function PortableImport(arg1) {
   return window['go']['main']['LocalService']['PortableImport'](arg1);
 }
 
+export function ReadClipboardText() {
+  return window['go']['main']['LocalService']['ReadClipboardText']();
+}
+
 export function RemoteLogin(arg1, arg2, arg3) {
   return window['go']['main']['LocalService']['RemoteLogin'](arg1, arg2, arg3);
 }

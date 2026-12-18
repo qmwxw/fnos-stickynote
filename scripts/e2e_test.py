@@ -249,6 +249,15 @@ def main():
             note_el.click()
         wait(800)
 
+        # v2.7.4-2：加密预览标题栏小锁为线性 SVG，不含彩色 emoji 🔒
+        lock_svg_ok = page.evaluate("""() => {
+          const h1 = document.querySelector('.view-title');
+          if (!h1) return false;
+          const svg = h1.querySelector('.encrypt-icon svg');
+          return !!svg && svg.getAttribute('fill') === 'none' && !h1.textContent.includes('🔒');
+        }""")
+        t("加密预览标题栏使用线性 SVG 锁图标（无彩色 emoji）", bool(lock_svg_ok))
+
         decrypt_btn = None
         if open_more_menu():
             decrypt_btn = page.query_selector('.sn-note-ctx-menu .sn-ctx-item:has-text("解密")')
@@ -2022,6 +2031,182 @@ def main():
             wait(400)
         except Exception as ex:
             t(f"§50 标签与暗色红字门禁异常: {ex}", False)
+
+        # ------------------------------------------------------------------
+        # §51 Web 端导入按钮真实点击（2.7.3 NotesView 漏解构 fileInput 回归门禁）
+        # ------------------------------------------------------------------
+        print("\n[E2E] §51 Web 端导入按钮真实点击（主工作区 + 列表页 filechooser） ...")
+        try:
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            page.wait_for_selector('.import-btn', timeout=15000)
+            tmp_md = os.path.join(data_dir, "e2e-ui-import.md")
+            with open(tmp_md, "w", encoding="utf-8") as mf:
+                mf.write("# §51UI导入标题\n\n这是通过真实点击导入按钮导入的正文。")
+            with page.expect_file_chooser(timeout=8000) as fc_info:
+                page.locator('.import-btn').first.click()
+            fc_info.value.set_files(tmp_md)
+            wait(1200)
+            note_titles_51 = page.locator('.note-item .note-item-title').all_inner_texts()
+            t("§51.1 主工作区点击导入按钮弹出文件框并成功导入笔记",
+              any("e2e-ui-import" in x or "§51UI导入标题" in x for x in note_titles_51),
+              note_titles_51[:5])
+
+            # 列表页 /notes-list 导入按钮同步校验
+            page.goto(f"{http_base}/notes-list", wait_until="networkidle")
+            page.wait_for_selector('.nl-import-btn, button:has-text("导入")', timeout=15000)
+            with page.expect_file_chooser(timeout=8000) as fc_list:
+                page.locator('button:has-text("导入")').first.click()
+            t("§51.2 全部笔记列表页点击导入按钮可正常弹出文件框", bool(fc_list.value))
+        except Exception as ex:
+            t(f"§51 Web 导入按钮点击闭环异常: {ex}", False)
+
+        # ------------------------------------------------------------------
+        # §52 2.7.4 编辑器五项增强（行距 / 可视化表格选择器 / 合并拆分 / 查找替换 / 编辑页右键）
+        # ------------------------------------------------------------------
+        print("\n[E2E] §52 2.7.4 编辑器五项增强全链闭环 ...")
+        try:
+            r52 = page.request.post(
+                f"{http_base}/api/notes",
+                data={"title": "§52编辑器增强探针", "content": "<p>Alpha beta Alpha</p><p>第二行段落</p><p>默认行距探针</p>"},
+            )
+            n52_id = r52.json().get("id")
+            page.goto(f"{http_base}/?note_id={n52_id}&edit=1", wait_until="networkidle")
+            page.wait_for_selector('.ProseMirror', timeout=15000)
+            wait(500)
+
+            # 0) 记录编辑态默认段落的计算行高与段距（用于稍后与阅读态对比完全一致）
+            edit_default_metrics = page.evaluate("""() => {
+              const p = document.querySelectorAll('.ProseMirror p')[2];
+              if (!p) return null;
+              const cs = getComputedStyle(p);
+              return { lh: cs.lineHeight, mt: cs.marginTop, mb: cs.marginBottom, fs: cs.fontSize };
+            }""")
+
+            # 1) 查找替换按钮位于编辑栏最后
+            last_btn_is_search = page.evaluate("""() => {
+              const btns = document.querySelectorAll('.editor-toolbar .tb-btn');
+              return btns.length > 0 && btns[btns.length - 1].classList.contains('tb-search-btn');
+            }""")
+            t("§52.1 编辑栏最后一个按钮为查找和替换按钮", bool(last_btn_is_search))
+
+            # 2) 行距预设为 默认 / 1.0 / 1.5 / 2.5，选 1.0 实际写入 1.2 且工具栏提示『行距：1.0』
+            page.locator('.ProseMirror p').first.click()
+            wait(200)
+            page.locator('.editor-toolbar button[title*="行距"]').first.click()
+            wait(300)
+            lh_texts = [x.replace('✓', '').strip() for x in page.locator('.tb-toolbar-dd .el-dropdown-menu__item:visible').all_inner_texts()]
+            t(f"§52.2 行距下拉预设为 默认/1.0/1.5/2.5（{lh_texts}）",
+              lh_texts == ['默认', '1.0', '1.5', '2.5'], lh_texts)
+            page.locator('.tb-toolbar-dd .el-dropdown-menu__item:visible', has_text="1.0").first.click()
+            wait(300)
+            lh_edit_info = page.evaluate("""() => ({
+              style: document.querySelector('.ProseMirror p')?.getAttribute('style') || '',
+              title: document.querySelector('.editor-toolbar button[title*="行距"]')?.getAttribute('title') || ''
+            })""")
+            t(f"§52.3 设置行距 1.0 编辑态即时写入 line-height: 1.2 且提示『行距：1.0』（{lh_edit_info}）",
+              'line-height: 1.2' in lh_edit_info.get('style', '') and lh_edit_info.get('title') == '行距：1.0',
+              lh_edit_info)
+
+            # 3) 查找与全部替换
+            page.locator('.editor-toolbar .tb-search-btn').first.click()
+            page.wait_for_selector('.sn-search-bar', timeout=5000)
+            page.locator('.sn-search-bar input[aria-label="查找内容"]').fill("Alpha")
+            wait(300)
+            cnt_txt = page.locator('.sn-search-bar .sn-sb-count').inner_text().strip()
+            t(f"§52.4 查找悬浮条高亮并显示计数（{cnt_txt}）", cnt_txt == "1 / 2", cnt_txt)
+            page.locator('.sn-search-bar .sn-sb-toggle-replace').click()
+            wait(200)
+            page.locator('.sn-search-bar input[aria-label="替换为"]').fill("Omega")
+            page.locator('.sn-search-bar button:has-text("全部替换")').click()
+            wait(300)
+            after_rep = page.locator('.ProseMirror p').first.inner_text()
+            t(f"§52.5 全部替换生效（{after_rep}）", "Omega beta Omega" in after_rep, after_rep)
+            page.locator('.sn-search-bar button[aria-label="关闭查找替换"]').click()
+            wait(200)
+
+            # 4) 非表格正文右键弹出自绘菜单并转换为标题 2
+            page.locator('.ProseMirror p').nth(1).click(button="right")
+            page.wait_for_selector('.sn-editor-ctx-menu', timeout=5000)
+            page.locator('.sn-editor-ctx-menu .sn-ctx-item', has_text="转换为").click()
+            wait(200)
+            page.locator('.sn-editor-ctx-menu .sn-ctx-item', has_text="标题 2").click()
+            wait(300)
+            t("§52.6 编辑区右键菜单转换为标题 2 生效",
+              page.locator('.ProseMirror h2', has_text="第二行段落").count() == 1)
+
+            # 5) 点击表格按钮弹出 8×10 可视化行列选择器，选 2 行 × 3 列插入
+            page.locator('.ProseMirror h2').first.click()
+            page.keyboard.press("End")
+            page.keyboard.press("Enter")
+            wait(200)
+            page.locator('.editor-toolbar button[title="插入表格"]').first.click()
+            page.wait_for_selector('.sn-table-grid-picker', timeout=5000)
+            tgp_cells = page.locator('.sn-table-grid-picker .sn-tgp-cell')
+            t(f"§52.7 可视化表格选择器为 8×10 共 80 格（count={tgp_cells.count()}）", tgp_cells.count() == 80)
+            # 第 2 行第 3 列 = 1*10 + 2 = 12
+            tgp_cells.nth(12).hover()
+            wait(150)
+            tgp_label = page.locator('.sn-table-grid-picker .sn-tgp-size').inner_text().strip()
+            t(f"§52.8 悬停显示『2 行 × 3 列』（{tgp_label}）", tgp_label == "2 行 × 3 列", tgp_label)
+            tgp_cells.nth(12).click()
+            wait(400)
+            row_cnt = page.locator('.ProseMirror table tr').count()
+            col_cnt = page.locator('.ProseMirror table tr').first.locator('th, td').count()
+            t(f"§52.9 插入 2×3 带表头表格成功（rows={row_cnt} cols={col_cnt}）", row_cnt == 2 and col_cnt == 3)
+
+            # 6) 拖选第二行前两个 td → 表格右键合并 → 保存刷新持久化 → 再解除合并
+            td0 = page.locator('.ProseMirror table td').nth(0)
+            td1 = page.locator('.ProseMirror table td').nth(1)
+            b0 = td0.bounding_box()
+            b1 = td1.bounding_box()
+            page.mouse.move(b0['x'] + 8, b0['y'] + b0['height'] / 2)
+            page.mouse.down()
+            page.mouse.move(b1['x'] + b1['width'] / 2, b1['y'] + b1['height'] / 2, steps=6)
+            page.mouse.up()
+            wait(250)
+            page.mouse.click(b0['x'] + 10, b0['y'] + b0['height'] / 2, button="right")
+            page.wait_for_selector('.sn-table-ctx-menu', timeout=5000)
+            tctx_items = page.locator('.sn-table-ctx-menu .sn-ctx-item').all_inner_texts()
+            t(f"§52.10 多格选区表格右键显示『合并单元格』且不含『删除表格』（{tctx_items}）",
+              any("合并单元格" in x for x in tctx_items) and not any("删除表格" in x for x in tctx_items),
+              tctx_items)
+            page.locator('.sn-table-ctx-menu .sn-ctx-item', has_text="合并单元格").click()
+            wait(300)
+            t("§52.11 合并单元格成功生成 colspan=2",
+              page.locator('.ProseMirror table td[colspan="2"]').count() == 1)
+
+            # 等待防抖并触发保存，重载查看态验证 line-height 与 colspan 均被前后端白名单持久化保留
+            page.keyboard.press("Control+s")
+            wait(1000)
+            page.goto(f"{http_base}/?note_id={n52_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content', timeout=15000)
+            persisted = page.evaluate("""() => {
+              const ps = Array.from(document.querySelectorAll('.view-content p'));
+              const defP = ps.find((el) => el.textContent.includes('默认行距探针'));
+              const cs = defP ? getComputedStyle(defP) : null;
+              return {
+                lh: (ps[0]?.getAttribute('style') || '').includes('line-height: 1.2'),
+                colspan: document.querySelectorAll('.view-content table td[colspan="2"]').length,
+                viewDefault: cs ? { lh: cs.lineHeight, mt: cs.marginTop, mb: cs.marginBottom, fs: cs.fontSize } : null
+              };
+            }""")
+            t(f"§52.12 保存刷新后阅读态保留 line-height: 1.2 与 colspan=2（{persisted}）",
+              bool(persisted.get("lh")) and persisted.get("colspan") == 1, persisted)
+            t(f"§52.12b 编辑态与阅读态默认行距(2.0=32px)与段距(8px)完全一致（edit={edit_default_metrics}, view={persisted.get('viewDefault')}）",
+              edit_default_metrics == persisted.get("viewDefault") and edit_default_metrics == {'lh': '32px', 'mt': '8px', 'mb': '8px', 'fs': '16px'},
+              {"edit": edit_default_metrics, "view": persisted.get("viewDefault")})
+
+            # 切回编辑态验证「解除合并」
+            page.goto(f"{http_base}/?note_id={n52_id}&edit=1", wait_until="networkidle")
+            page.wait_for_selector('.ProseMirror table td[colspan="2"]', timeout=15000)
+            page.locator('.ProseMirror table td[colspan="2"]').first.click(button="right")
+            page.wait_for_selector('.sn-table-ctx-menu', timeout=5000)
+            page.locator('.sn-table-ctx-menu .sn-ctx-item', has_text="解除合并").click()
+            wait(300)
+            t("§52.13 表格右键『解除合并』恢复 3 个单元格",
+              page.locator('.ProseMirror table td[colspan="2"]').count() == 0 and page.locator('.ProseMirror table td').count() == 3)
+        except Exception as ex:
+            t(f"§52 2.7.4 编辑器增强闭环异常: {ex}", False)
 
         # 清理 §47/§48 文件夹
         for fid_clean in ([drag48_fid] if drag48_fid else []) + f47_ids:

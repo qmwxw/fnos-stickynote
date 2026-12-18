@@ -113,6 +113,8 @@ export function PortableExport(arg1:string):Promise<Record<string, any>>;
 
 export function PortableImport(arg1:string):Promise<Record<string, any>>;
 
+export function ReadClipboardText():Promise<string>;
+
 export function RemoteLogin(arg1:string,arg2:string,arg3:string):Promise<Record<string, any>>;
 
 export function RemoteLoginTOTP(arg1:string,arg2:string,arg3:string,arg4:string):Promise<Record<string, any>>;

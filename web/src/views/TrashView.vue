@@ -71,10 +71,20 @@
       >
         <div class="trash-card-main">
           <h3 class="trash-title">
-            {{ note.title || '无标题' }}<span v-if="note.is_encrypted"> 🔒</span>
+            {{ note.title || '无标题' }}<span
+              v-if="note.is_encrypted"
+              class="trash-lock-icon"
+              title="已加密"
+              aria-label="已加密"
+            ><LockIcon :size="14" /></span>
           </h3>
           <p class="trash-preview">
-            {{ note.is_encrypted ? '🔒 已加密' : previewText(note.content) }}
+            <template v-if="note.is_encrypted">
+              <span class="trash-lock-icon trash-lock-inline"><LockIcon :size="13" /></span>已加密
+            </template>
+            <template v-else>
+              {{ previewText(note.content) }}
+            </template>
           </p>
           <div class="trash-meta">
             <span>删除于 {{ formatDate(note.deleted_at) }}</span>
@@ -137,6 +147,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { message } from '@/utils/message'
 import { Delete, DeleteFilled, RefreshLeft } from '@element-plus/icons-vue'
+import LockIcon from '@/components/LockIcon.vue'
 import { getTrashNotes, getTrashStats, restoreNote, permanentDeleteNote, emptyTrash } from '@/api/note'
 import { getPublicConfig } from '@/api/config'
 
@@ -371,6 +382,19 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.trash-lock-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  color: var(--text-muted);
+  vertical-align: -2px;
+}
+
+.trash-lock-inline {
+  margin-left: 0;
+  margin-right: 4px;
 }
 
 .trash-meta {

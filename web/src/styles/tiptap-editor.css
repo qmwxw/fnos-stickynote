@@ -1,0 +1,337 @@
+.tiptap-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* v21.125：工具栏（含颜色按钮/下拉弹层动画）样式已随组件迁入 EditorToolbar.vue 自有 scoped，
+   修复 v21.121~123 拆分后父组件 scoped 样式对子组件内部元素失效导致的工具栏损毁 */
+
+.editor-content {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 24px 32px;
+}
+
+/* v2.7.2：Ctrl 多选文本持久高亮 */
+.editor-content :deep(.pm-multi-selection) {
+  background: rgba(37, 99, 235, 0.24);
+  border-radius: 2px;
+}
+
+html[data-theme='dark'] .editor-content :deep(.pm-multi-selection) {
+  background: rgba(96, 165, 250, 0.32);
+}
+
+/* v2.7.4：查找替换高亮（纯 Decoration，不污染正文 HTML） */
+.editor-content :deep(.search-match) {
+  background: rgba(250, 204, 21, 0.38);
+  border-radius: 2px;
+}
+
+.editor-content :deep(.search-match-active) {
+  background: rgba(249, 115, 22, 0.58);
+  outline: 1px solid rgba(234, 88, 12, 0.85);
+}
+
+html[data-theme='dark'] .editor-content :deep(.search-match) {
+  background: rgba(250, 204, 21, 0.28);
+}
+
+html[data-theme='dark'] .editor-content :deep(.search-match-active) {
+  background: rgba(249, 115, 22, 0.52);
+}
+
+/* v2.7.2：表内右键选中单元格高亮框（对齐 Joplin 图 3） */
+.editor-content :deep(table td.sn-table-ctx-cell),
+.editor-content :deep(table th.sn-table-ctx-cell) {
+  box-shadow: inset 0 0 0 2px var(--text-secondary, #475569);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+/* v2.7.2：表格悬停交界线快速增列/增行圆形 + 按钮 */
+.table-plus-btn {
+  position: absolute;
+  z-index: 30;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-color, #d1d5db);
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-secondary, #475569);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.12s;
+}
+
+.table-plus-btn:hover {
+  background: var(--primary-color, #2563eb);
+  border-color: var(--primary-color, #2563eb);
+  color: #ffffff;
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.editor-content :deep(.ProseMirror) {
+  outline: none;
+  min-height: 100%;
+  /* v2.7.4-2：与预览/阅读态（.view-content/.note-preview-content）保持同一字号、默认行高与文字色基准 */
+  font-size: 16px;
+  line-height: 2;
+  color: var(--text-primary);
+  /* v21.179：移除 v21.207 引入的正文限宽（max-width:720px）——与预览侧口径统一。
+     v21.169 修「宽屏正文只占左半」时只移除了预览侧（notes-view.css），编辑侧漏改，
+     用户 218 内测实机复现（编辑态右侧大片留白）。本项目是笔记应用而非阅读器，
+     内容区应占满可用宽度 —— 勿再对正文引入 max-width。 */
+}
+
+.editor-content :deep(.ProseMirror p.is-editor-empty:first-child::before) {
+  color: var(--text-muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  content: attr(data-placeholder);
+}
+
+/* v20.1 代码块语法高亮（GitHub 风格）
+   v21.220：position:relative 供 .code-copy-btn（复制按钮）absolute 钉右上角 */
+.editor-content :deep(pre) {
+  position: relative;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  overflow-x: auto;
+  font-family: var(--font-code);
+  font-size: var(--font-code-size, 13px);
+  line-height: 1.5;
+}
+.editor-content :deep(pre code) {
+  background: none;
+  padding: 0;
+  color: var(--text-primary);
+  /* 行内 code 规则给了 0.9em，块内代码保持代码块字号 */
+  font-size: inherit;
+}
+/* v2.2.2 R6：行内代码与代码块同字体栈（此前继承正文字体，与预览/长图不一致） */
+.editor-content :deep(code) {
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+html[data-theme='dark'] .editor-content :deep(pre) {
+  background: #1e1e2e;
+}
+html[data-theme='dark'] .editor-content :deep(pre code) {
+  color: #cdd6f4;
+}
+
+/* v20.1 表格样式 */
+.editor-content :deep(table) {
+  border-collapse: collapse;
+  margin: 12px 0;
+  width: 100%;
+}
+.editor-content :deep(th),
+.editor-content :deep(td) {
+  border: 1px solid var(--border-color);
+  padding: 8px 12px;
+  text-align: left;
+  min-width: 60px;
+}
+.editor-content :deep(th) {
+  background: var(--bg-secondary);
+  font-weight: 600;
+}
+/* v2.7.4：多格拖选高亮（原 opacity: 0.1 会连带淡化文字，改用柔和背景保持文字清晰） */
+.editor-content :deep(.selectedCell) {
+  background: color-mix(in srgb, var(--primary-color, #2563eb) 16%, transparent);
+}
+/* v2.2.2 表格列宽拖拽把手：Table.configure({resizable:true}) 早已开启，但缺样式导致
+   把手不可见（prosemirror-tables 官方口径：cell 相对定位 + 把手绝对定位 + col-resize 光标）；
+   超宽表格经 .tableWrapper 横向滚动，与预览态行为一致 */
+.editor-content :deep(.tableWrapper) {
+  overflow-x: auto;
+}
+.editor-content :deep(table td),
+.editor-content :deep(table th) {
+  position: relative;
+}
+.editor-content :deep(.column-resize-handle) {
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  right: -3px;
+  width: 6px;
+  background: var(--primary-color);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 20;
+}
+.editor-content :deep(.resize-cursor) {
+  cursor: col-resize;
+}
+
+.editor-content :deep(.ProseMirror p) {
+  margin: 0.5em 0;
+}
+
+.editor-content :deep(.ProseMirror h1) {
+  font-size: 2em;
+  line-height: 1.4;
+  margin: 0.67em 0;
+  font-weight: 600;
+}
+
+.editor-content :deep(.ProseMirror h2) {
+  font-size: 1.5em;
+  line-height: 1.4;
+  margin: 0.83em 0;
+  font-weight: 600;
+}
+
+.editor-content :deep(.ProseMirror h3) {
+  font-size: 1.17em;
+  line-height: 1.4;
+  margin: 1em 0;
+  font-weight: 600;
+}
+
+.editor-content :deep(.ProseMirror ul),
+.editor-content :deep(.ProseMirror ol) {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+
+.editor-content :deep(.ProseMirror li) {
+  margin: 0.25em 0;
+}
+
+/* v21.82 任务清单（插入清单） */
+.editor-content :deep(ul[data-type='taskList']) {
+  list-style: none;
+  padding-left: 0.4em;
+}
+.editor-content :deep(ul[data-type='taskList'] li) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0.3em 0;
+}
+/* v21.83 对齐修复：label 高度=首行行高并内部居中，
+   复选框中线与首行文字中线重合（旧写死 margin-top:3px 视觉偏上）；
+   v2.7.4-2：默认行高升级至 2.0，同步对齐 2em */
+.editor-content :deep(ul[data-type='taskList'] li > label) {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 2em;
+  user-select: none;
+}
+.editor-content :deep(ul[data-type='taskList'] li > div) {
+  flex: 1 1 auto;
+}
+.editor-content :deep(ul[data-type='taskList'] li > div > p:first-child) {
+  margin-top: 0;
+}
+.editor-content :deep(ul[data-type='taskList'] li > div > p:last-child) {
+  margin-bottom: 0;
+}
+.editor-content :deep(ul[data-type='taskList'] input[type='checkbox']) {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary-color);
+  cursor: pointer;
+}
+
+/* v21.82 背景颜色（highlight） */
+.editor-content :deep(mark) {
+  border-radius: var(--radius-xs);
+  padding: 0 2px;
+}
+
+.editor-content :deep(.ProseMirror blockquote) {
+  /* v21.207：与预览一致——2px 蓝色左条，无底色块 */
+  border-left: 2px solid var(--primary-color);
+  margin: 1em 0;
+  color: var(--text-secondary);
+  padding: 2px 0 2px 14px;
+}
+
+.editor-content :deep(.ProseMirror hr) {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 2em 0;
+}
+
+.editor-content :deep(.ProseMirror a) {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+/* 彩色链接：下划线跟随内层文字元素的真实文字色（a 外层时其 currentColor 只是主题前景） */
+.editor-content :deep(.ProseMirror a > *) {
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+
+.editor-content :deep(.ProseMirror img) {
+  max-width: 100%;
+  max-height: 90vh;
+  height: auto;
+  display: block;
+  border-radius: var(--radius-lg);
+  object-fit: contain;
+}
+
+/* 图片缩放手柄：右下角圆点，hover 或选中图片时显示 */
+/* width: fit-content 让容器收缩贴合图片宽度，手柄跟随图片右缘（v16.6 修复：原为 block 撑满整行导致手柄跑到编辑栏最右边） */
+.editor-content :deep(.image-resizer) {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.editor-content :deep(.image-resize-handle) {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--primary-color);
+  border: 2px solid #ffffff;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 10;
+  touch-action: none;
+}
+
+.editor-content :deep(.image-resizer:hover) .image-resize-handle,
+.editor-content :deep(.image-resizer.ProseMirror-selectednode) .image-resize-handle {
+  opacity: 0.95;
+}
+
+/* 窄屏：工具栏不换行，横向滚动 */
+@media (max-width: 640px) {
+  .editor-content {
+    padding: 16px;
+  }
+
+  .editor-content :deep(.image-resize-handle) {
+    width: 20px;
+    height: 20px;
+    right: -8px;
+    bottom: -8px;
+    opacity: 0.95;
+  }
+}

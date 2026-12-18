@@ -32,9 +32,12 @@ var fontFamilyRe = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 '"_,\-.]+$`)
 
 // v2.2.2 R2 表格列宽属性值域：colwidth 为纯数字或逗号分隔数字（Tiptap 跨合单元格
 // 序列化为 "180,120"）；col 的 width 属性为纯数字。正则钉死值域，杜绝属性位注入。
+// v2.7.4：新增表格合并单元格属性（colspan/rowspan 限 1~99 正整数）与段落行距值域（1~3 间纯数字倍数）。
 var (
 	colwidthAttrRe    = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
 	plainNumberAttrRe = regexp.MustCompile(`^\d{1,5}$`)
+	tableSpanAttrRe   = regexp.MustCompile(`^[1-9]\d?$`)
+	lineHeightStyleRe = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
 )
 
 // BuildContentPolicy 构造笔记内容的 HTML 白名单策略。
@@ -74,6 +77,7 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	// （预览/长图靠 colgroup style 兜底显示正常，故只在编辑态暴露）。值域钉死数字，
 	// 绝不引入注入面。
 	p.AllowAttrs("colwidth").Matching(colwidthAttrRe).OnElements("th", "td")
+	p.AllowAttrs("colspan", "rowspan").Matching(tableSpanAttrRe).OnElements("th", "td")
 	p.AllowAttrs("width").Matching(plainNumberAttrRe).OnElements("col")
 
 	// v21.82 任务清单：data-type 标识 taskList/taskItem，data-checked 保存勾选态；
@@ -132,6 +136,7 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	p.AllowStyles("background-color").OnElements("mark")
 	p.AllowStyles("text-align").OnElements("p", "h1", "h2", "h3", "h4", "h5", "h6", "li")
 	p.AllowStyles("margin-left").OnElements("p")
+	p.AllowStyles("line-height").Matching(lineHeightStyleRe).OnElements("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th")
 	// Highlight 扩展同时输出 data-color（与 style 等价的冗余属性，放行便于回读）
 	p.AllowAttrs("data-color").OnElements("mark")
 

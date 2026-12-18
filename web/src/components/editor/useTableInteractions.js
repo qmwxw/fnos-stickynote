@@ -1,9 +1,11 @@
 import { ref } from 'vue'
+import { CellSelection } from '@tiptap/pm/tables'
 import {
   getTableCellContext,
   moveTableRow,
   moveTableColumn,
   focusTableDomCell,
+  isDomCellInCellSelection,
   resolveHoveredCellGrid
 } from './tableOps'
 
@@ -25,7 +27,8 @@ export function useTableInteractions(editor, editorScrollRef) {
     x: 0,
     y: 0,
     context: null,
-    cellEl: null
+    cellEl: null,
+    cellSelection: null
   })
 
   function hideTablePlus() {
@@ -48,7 +51,23 @@ export function useTableInteractions(editor, editorScrollRef) {
 
   function closeTableContextMenu() {
     clearTableCtxHighlight()
-    tableCtx.value = { visible: false, x: 0, y: 0, context: null, cellEl: null }
+    tableCtx.value = { visible: false, x: 0, y: 0, context: null, cellEl: null, cellSelection: null }
+  }
+
+  // v2.7.4：右键按下命中已拖选的多格 CellSelection 时阻止浏览器把 DOM 选区塌缩为单格光标，
+  // 既保持菜单展开期间多格蓝色高亮，也防止 Chromium 异步 selectionchange 覆盖 CellSelection。
+  function onEditorMouseDown(e) {
+    if (e.button !== 2 || e.shiftKey) return
+    const ed = editor.value
+    if (!ed) return
+    const target = e.target
+    if (!(target instanceof Element)) return
+    if ((target.tagName || '').toUpperCase() === 'IMG') return
+    const cell = target.closest('.ProseMirror table td, .ProseMirror table th')
+    if (!cell) return
+    if (isDomCellInCellSelection(ed, cell)) {
+      e.preventDefault()
+    }
   }
 
   function onEditorMouseMove(e) {
@@ -126,17 +145,31 @@ export function useTableInteractions(editor, editorScrollRef) {
     e.stopPropagation()
     hideTablePlus()
     clearTableCtxHighlight()
-    focusTableDomCell(ed, cell)
+    // v2.7.4：若当前已是跨多格拖选且右键命中该选区内，保留并快照 CellSelection 以支持「合并单元格」
+    const keepMultiCell = isDomCellInCellSelection(ed, cell)
+    let savedCellSelection = null
+    if (keepMultiCell && ed.state.selection?.$anchorCell && ed.state.selection?.$headCell) {
+      savedCellSelection = {
+        anchorCellPos: ed.state.selection.$anchorCell.pos,
+        headCellPos: ed.state.selection.$headCell.pos
+      }
+    } else {
+      focusTableDomCell(ed, cell)
+    }
     const ctx = getTableCellContext(ed.state)
     if (!ctx) return
+    ctx.canMergeCells = ed.can().mergeCells()
+    ctx.canSplitCell = ed.can().splitCell()
     cell.classList.add('sn-table-ctx-cell')
     tableCtx.value = {
       visible: true,
       x: e.clientX,
       y: e.clientY,
       context: ctx,
-      cellEl: cell
+      cellEl: cell,
+      cellSelection: savedCellSelection
     }
+    return true
   }
 
   function handleTableCtxCommand(cmd) {
@@ -147,6 +180,20 @@ export function useTableInteractions(editor, editorScrollRef) {
       case 'rowAfter': ed.chain().focus().addRowAfter().run(); break
       case 'colBefore': ed.chain().focus().addColumnBefore().run(); break
       case 'colAfter': ed.chain().focus().addColumnAfter().run(); break
+      case 'mergeCells': {
+        const snap = tableCtx.value.cellSelection
+        if (!ed.can().mergeCells() && snap) {
+          try {
+            const restored = CellSelection.create(ed.state.doc, snap.anchorCellPos, snap.headCellPos)
+            const tr = ed.state.tr.setSelection(restored)
+            tr.setMeta('addToHistory', false)
+            ed.view.dispatch(tr)
+          } catch { /* ignore */ }
+        }
+        ed.chain().mergeCells().focus().run()
+        break
+      }
+      case 'splitCell': ed.chain().splitCell().focus().run(); break
       case 'moveRowUp': moveTableRow(ed, -1); break
       case 'moveRowDown': moveTableRow(ed, 1); break
       case 'moveColLeft': moveTableColumn(ed, -1); break
@@ -163,6 +210,7 @@ export function useTableInteractions(editor, editorScrollRef) {
     hideTablePlus,
     clearTableCtxHighlight,
     closeTableContextMenu,
+    onEditorMouseDown,
     onEditorMouseMove,
     onTablePlusAddCol,
     onTablePlusAddRow,

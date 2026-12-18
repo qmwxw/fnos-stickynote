@@ -356,8 +356,8 @@ async function handleImportFile(e) {
   //
   // ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：传入当前所在文件夹
   // `folderStore.listParam`（'all' 时为 undefined，正是「不指定文件夹」语义）。
-  // 桌面端经 FormData 的 folder_id 落到 Go 侧；Web 端忽略该字段（行为不变）。
-  const imported = await _import(e, notes, currentNote, currentTagInput, folderStore.listParam)
+  // 桌面端经 FormData 的 folder_id 落到 Go 侧；标签筛选态与桌面/列表页一致不指定文件夹（落默认「我的笔记」）。
+  const imported = await _import(e, notes, currentNote, currentTagInput, tagStore.activeTag ? undefined : folderStore.listParam)
   if (!imported) return
   resetBaseline(currentNote.value)
   isDirty.value = false

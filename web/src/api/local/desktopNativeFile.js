@@ -29,3 +29,11 @@ export async function pickAndUploadImage () {
   }
   return svc.PickAndUploadImage()
 }
+
+export async function readDesktopClipboardText () {
+  const svc = bridge()
+  if (!svc || typeof svc.ReadClipboardText !== 'function') {
+    throw new Error('DESKTOP_BRIDGE_UNAVAILABLE')
+  }
+  return svc.ReadClipboardText()
+}

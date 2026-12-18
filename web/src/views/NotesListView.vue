@@ -593,7 +593,7 @@
             v-else-if="note.is_encrypted"
             class="note-preview locked"
           >
-            🔒 已加密，需密码查看
+            <span class="inline-lock-icon"><LockIcon :size="14" /></span>已加密，需密码查看
           </div>
           <div
             v-else
@@ -704,6 +704,7 @@ import NotePager from '@/components/NotePager.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import FolderPickerDialog from '@/components/FolderPickerDialog.vue'
 import FolderBranchIcon from '@/components/FolderBranchIcon.vue'
+import LockIcon from '@/components/LockIcon.vue'
 import TagFilterDropdown from '@/components/TagFilterDropdown.vue'
 import TagManageDialog from '@/components/TagManageDialog.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'

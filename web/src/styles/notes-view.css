@@ -520,8 +520,9 @@ html[data-theme="dark"] .note-pin-divider {
   padding: 24px 32px;
   /* v21.169：移除 207 改版新增的 max-width: 784px —— 宽屏下正文只占左半、
      右侧大片留白（用户实机反馈，与 206 及之前的观感不一致）。
-     本项目是笔记应用而非阅读器，内容区应占满可用宽度。 */
-  line-height: 1.8;
+     本项目是笔记应用而非阅读器，内容区应占满可用宽度。
+     v2.7.4-2：默认行高统一为 2（与编辑态/查看态像素级一致）。 */
+  line-height: 2;
   /* v2.2.1：修复预览态长英文串（Base64/URL 等无空格串）不换行溢出——
      编辑态由 prosemirror-view 注入 word-break:break-word 兜底，v-html 静态
      渲染无此默认样式。anywhere 仅在放不下时才断行（同 v21.207 摘要口径），
@@ -755,6 +756,16 @@ html[data-theme="dark"] .note-pin-divider {
   word-break: break-word;
 }
 
+/* v2.7.4-2：加密笔记预览标题栏线性锁图标（替代彩色 emoji） */
+.view-title .encrypt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  color: var(--text-secondary);
+  vertical-align: -0.14em;
+}
+
 /* v2.7.2 笔记标题栏下方标签行（Joplin 风格：双标签图标 + 单击以添加标签…… / 标签胶囊） */
 .note-tag-bar {
   display: flex;
@@ -818,8 +829,9 @@ html[data-theme="dark"] .note-pin-divider {
 .view-content {
   flex: 1;
   /* v21.169：移除 207 改版新增的 max-width: 720px（同 .note-preview-content）。
-     206 及之前无此限制、内容占满可用宽度；恢复该观感。 */
-  line-height: 1.8;
+     206 及之前无此限制、内容占满可用宽度；恢复该观感。
+     v2.7.4-2：默认行高统一为 2（与编辑态/编辑内预览像素级一致）。 */
+  line-height: 2;
   /* v2.2.1：修复查看态长英文串（Base64/URL 等无空格串）不换行溢出——
      v21.207 修复时只覆盖了摘要/标题容器，正文容器被遗漏。
      anywhere 仅在放不下时才断行，普通英文单词不被从中间截断；
@@ -953,6 +965,7 @@ html[data-theme="dark"] .note-pin-divider {
 .view-content :deep(h1),
 .note-preview-content :deep(h1) {
   font-size: 2em;
+  line-height: 1.4;
   font-weight: 600;
   margin: 0.67em 0;
 }
@@ -960,42 +973,44 @@ html[data-theme="dark"] .note-pin-divider {
 .view-content :deep(h2),
 .note-preview-content :deep(h2) {
   font-size: 1.5em;
+  line-height: 1.4;
   font-weight: 600;
-  margin: 0.75em 0;
+  margin: 0.83em 0;
 }
 
 .view-content :deep(h3),
 .note-preview-content :deep(h3) {
   font-size: 1.17em;
+  line-height: 1.4;
   font-weight: 600;
-  margin: 0.83em 0;
+  margin: 1em 0;
 }
 
+/* v2.7.4-2：段落与列表外边距对齐编辑态（tiptap-editor.css），消除预览比编辑高一截的历史差异 */
 .view-content :deep(p),
 .note-preview-content :deep(p) {
-  margin: 1em 0;
+  margin: 0.5em 0;
 }
 
 /* v2.2.1（用户反馈 1）：预览态空段落高度塌陷修复——HTML 空块级元素无内容不产生
    行盒、高度为 0，观感上「预览把编辑器里的空行藏掉了」；编辑态 ProseMirror 对空
-   段落注入尾随 <br> 撑起一行。此处按两容器的 line-height:1.8（16px→28.8px）显式
-   撑起空段落，行数与编辑态逐行对齐。注意：调整 line-height 时需同步本值。 */
+   段落注入尾随 <br> 撑起一行。v2.7.4-2 按两容器 line-height:2 同步撑起 2em。 */
 .view-content :deep(p:empty),
 .note-preview-content :deep(p:empty) {
-  min-height: 1.8em;
+  min-height: 2em;
 }
 
 .view-content :deep(ul),
 .view-content :deep(ol),
 .note-preview-content :deep(ul),
 .note-preview-content :deep(ol) {
-  padding-left: 2em;
-  margin: 1em 0;
+  padding-left: 1.5em;
+  margin: 0.5em 0;
 }
 
 .view-content :deep(li),
 .note-preview-content :deep(li) {
-  margin: 0.5em 0;
+  margin: 0.25em 0;
 }
 
 /* v21.82 任务清单（插入清单）阅读态：去圆点、复选框与文字对齐、不可编辑 */
@@ -1014,16 +1029,13 @@ html[data-theme="dark"] .note-pin-divider {
 /* v21.83 对齐修复：label 高度=首行行高并内部居中，复选框与首行文字中线对齐
    v21.113：label 保持 pointer-events:none（点 label/文字不切换勾选），
    子级 input 显式恢复 auto（pointer-events 可继承，需逐级覆盖）
-   v21.116：height 1.7em→1.8em——本规则服务于 .view-content/.note-preview-content
-   （两容器行高均为 1.8，p 继承容器无独立覆盖），v21.83 照搬了编辑器校准值
-   1.7em 致复选框中线偏高 0.05em≈0.8px；编辑器侧（TiptapEditor.vue）行高 1.7
-   与其 label 1.7em 匹配勿动。若调整容器行高须同步本 height */
+   v2.7.4-2：编辑态与预览/查看态容器默认行高均已统一为 2，label 高度同步 2em */
 .view-content :deep(ul[data-type="taskList"] li > label),
 .note-preview-content :deep(ul[data-type="taskList"] li > label) {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  height: 1.8em;
+  height: 2em;
   pointer-events: none;
 }
 .view-content :deep(ul[data-type="taskList"] li > div),
@@ -1057,10 +1069,9 @@ html[data-theme="dark"] .note-pin-divider {
 .view-content :deep(ul[data-type="taskList"] li > input[type="checkbox"]),
 .note-preview-content :deep(ul[data-type="taskList"] li > input[type="checkbox"]) {
   /* font-size: inherit 必须在前：input 的 UA 默认字号 13.33px 会让 calc 里的
-     1.8em 失真（(1.8×13.33−16)/2=4px → 中线仍差 2.4px，真机 A7 实测）；
-     继承容器字号后 1.8em 与首行行盒同基准，方框视觉大小由 width/height 钉死不受影响 */
+     2em 失真；继承容器字号后 2em 与首行行盒同基准，方框视觉大小由 width/height 钉死不受影响 */
   font-size: inherit;
-  margin-top: calc((1.8em - 16px) / 2);
+  margin-top: calc((2em - 16px) / 2);
 }
 .view-content :deep(mark),
 .note-preview-content :deep(mark) {

@@ -1,4 +1,5 @@
 import { Table, TableView, createColGroup } from '@tiptap/extension-table'
+import { TableMap } from '@tiptap/pm/tables'
 import { mergeAttributes } from '@tiptap/core'
 import { percentsFromPx } from '@/utils/tableColPct'
 
@@ -34,6 +35,31 @@ export function colWidthsFromTableNode (node) {
     for (let j = 0; j < colspan; j += 1) {
       widths.push(colwidth && colwidth[j] ? colwidth[j] : 0)
     }
+  }
+  // v2.7.4：首行存在合并单元格且某列宽为空时，按 TableMap 从其余行补齐同列显式宽
+  if (widths.some((w) => w === 0)) {
+    try {
+      const map = TableMap.get(node)
+      if (map && map.width === widths.length) {
+        const seen = new Set()
+        for (let r = 0; r < map.height; r++) {
+          for (let c = 0; c < map.width; c++) {
+            const offset = map.map[r * map.width + c]
+            if (seen.has(offset)) continue
+            seen.add(offset)
+            const cell = node.nodeAt(offset)
+            if (!cell) continue
+            const cw = cell.attrs?.colwidth
+            const cs = cell.attrs?.colspan || 1
+            if (Array.isArray(cw)) {
+              for (let j = 0; j < cs && c + j < widths.length; j++) {
+                if (!widths[c + j] && cw[j] > 0) widths[c + j] = cw[j]
+              }
+            }
+          }
+        }
+      }
+    } catch { /* fallback to first row */ }
   }
   return widths
 }
