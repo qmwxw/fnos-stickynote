@@ -61,6 +61,9 @@ func Prefix(path string, h http.Header) string {
 		if j := strings.IndexByte(rest, '/'); j > 0 {
 			return Normalize("/app/" + rest[:j])
 		}
+		if rest != "" && !strings.Contains(rest, "/") {
+			return Normalize("/app/" + rest)
+		}
 	}
 	return ""
 }
