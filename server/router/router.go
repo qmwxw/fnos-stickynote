@@ -76,6 +76,8 @@ func Setup(uploadDir string, webDir string) http.Handler {
 	))
 
 	r.GET("/health", handler.Health)
+	r.POST("/mcp", middleware.RateLimit(10, 20), middleware.MaxBodySize(16<<20), handler.MCP)
+	r.GET("/mcp", func(c *gin.Context) { c.Status(http.StatusMethodNotAllowed) })
 
 	// 上传文件受保护访问（v20.7）：替换旧 r.Static 公开路由
 	r.GET("/uploads/:name", middleware.RequireAuth(), handler.ServeUpload)
