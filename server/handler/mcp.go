@@ -1,0 +1,119 @@
+package handler
+
+import (
+ "bytes"
+ "crypto/subtle"
+ "encoding/json"
+ "io"
+ "net/http"
+ "net/http/httptest"
+ "net/url"
+ "os"
+ "strconv"
+ "strings"
+
+ "github.com/gin-gonic/gin"
+ "stickynote/model"
+)
+
+type mcpRequest struct {
+ JSONRPC string `json:"jsonrpc"`
+ ID json.RawMessage `json:"id"`
+ Method string `json:"method"`
+ Params json.RawMessage `json:"params"`
+}
+
+func MCP(c *gin.Context) {
+ c.Header("Cache-Control", "no-store")
+ token := os.Getenv("MCP_TOKEN")
+ if len(token)<32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token))!=1 {
+  c.Header("WWW-Authenticate", "Bearer")
+  c.Status(http.StatusUnauthorized); return
+ }
+ // Native clients do not need browser cross-origin access.
+ if c.GetHeader("Origin")!="" { c.Status(http.StatusForbidden); return }
+ uid, err := strconv.ParseInt(os.Getenv("MCP_USER_ID"),10,64)
+ if err!=nil || uid<=0 { c.Status(http.StatusServiceUnavailable); return }
+ user, err := model.GetUserByID(uid)
+ if err!=nil || user==nil || user.Status=="disabled" { c.Status(http.StatusForbidden); return }
+ var req mcpRequest
+ if err:=c.ShouldBindJSON(&req); err!=nil || req.JSONRPC!="2.0" {
+  c.JSON(400,gin.H{"jsonrpc":"2.0","id":nil,"error":gin.H{"code":-32600,"message":"Invalid request"}}); return
+ }
+ if len(req.ID)==0 { c.Status(202); return }
+ reply:=func(result any){ c.JSON(200,gin.H{"jsonrpc":"2.0","id":req.ID,"result":result}) }
+ fail:=func(code int,msg string){ c.JSON(200,gin.H{"jsonrpc":"2.0","id":req.ID,"error":gin.H{"code":code,"message":msg}}) }
+ write:=os.Getenv("MCP_ALLOW_WRITE")=="true"
+ str:=gin.H{"type":"string"}
+ integer:=gin.H{"type":"integer","minimum":1}
+ tool:=func(name,desc string,props gin.H,required []string) gin.H {
+  if required==nil { required=[]string{} }
+  return gin.H{"name":name,"description":desc,"inputSchema":gin.H{"type":"object","properties":props,"required":required,"additionalProperties":false}}
+ }
+ tools:=[]gin.H{
+  tool("note_list","List visible notes",gin.H{"page":integer,"page_size":integer},nil),
+  tool("note_search","Search visible notes",gin.H{"q":str,"page":integer,"page_size":integer},[]string{"q"}),
+  tool("note_get","Read a note",gin.H{"id":integer},[]string{"id"}),
+  tool("folder_list","List folders",gin.H{},nil),
+  tool("tag_list","List tags",gin.H{},nil),
+ }
+ if write { tools=append(tools,
+  tool("note_create","Create a note with HTML content",gin.H{"title":str,"content":str,"tags":str,"folder_id":integer},[]string{"title"}),
+  tool("note_update","Replace note content using current version",gin.H{"id":integer,"title":str,"content":str,"tags":str,"version":integer},[]string{"id","title","content","tags","version"}),
+  tool("note_trash","Move note to trash",gin.H{"id":integer},[]string{"id"}),
+  tool("note_restore","Restore note from trash",gin.H{"id":integer},[]string{"id"}))
+ }
+ switch req.Method {
+ case "initialize":
+  var p struct{ProtocolVersion string `json:"protocolVersion"`}
+  _=json.Unmarshal(req.Params,&p)
+  version:="2025-03-26"
+  if p.ProtocolVersion=="2025-06-18" || p.ProtocolVersion=="2025-11-25" {version=p.ProtocolVersion}
+  reply(gin.H{"protocolVersion":version,"capabilities":gin.H{"tools":gin.H{}},"serverInfo":gin.H{"name":"stickynote-personal","version":"0.1.0"}})
+ case "ping": reply(gin.H{})
+ case "tools/list": reply(gin.H{"tools":tools})
+ case "tools/call":
+  var p struct{Name string `json:"name"`; Arguments map[string]json.RawMessage `json:"arguments"`}
+  if json.Unmarshal(req.Params,&p)!=nil {fail(-32602,"Invalid arguments");return}
+  var id int64
+  _=json.Unmarshal(p.Arguments["id"],&id)
+  var h gin.HandlerFunc
+  method:="GET"
+  q:=url.Values{}
+  for _,k:=range []string{"q","page","page_size"} {
+   if raw,ok:=p.Arguments[k];ok {var v string;if json.Unmarshal(raw,&v)!=nil {v=string(raw)};q.Set(k,v)}
+  }
+  switch p.Name {
+  case "note_list","note_search": h=ListNotes
+  case "note_get": h=GetNote
+  case "folder_list": h=ListFolders
+  case "tag_list": h=GetAllTags
+  case "note_create": if write {h=CreateNote;method="POST"}
+  case "note_update":
+   var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
+   if write && version>0 {h=UpdateNote;method="PUT"}
+  case "note_trash": if write {h=DeleteNote;method="DELETE"}
+  case "note_restore": if write {h=RestoreNote;method="POST"}
+  }
+  if h==nil {fail(-32602,"Unknown or disabled tool, or invalid version");return}
+  if strings.Contains("|note_get|note_update|note_trash|note_restore|","|"+p.Name+"|") && id<=0 {fail(-32602,"Positive note id required");return}
+  delete(p.Arguments,"id")
+  body,_:=json.Marshal(p.Arguments)
+  // Reuse the existing handlers, including folder locks, sanitation, quotas and version checks.
+  recorder:=httptest.NewRecorder()
+  inner,_:=gin.CreateTestContext(recorder)
+  inner.Request=c.Request.Clone(c.Request.Context())
+  inner.Request.Method=method
+  inner.Request.URL=&url.URL{Path:"/mcp",RawQuery:q.Encode()}
+  inner.Request.Header=make(http.Header)
+  inner.Request.Header.Set("Content-Type","application/json")
+  inner.Request.Body=io.NopCloser(bytes.NewReader(body))
+  inner.Request.ContentLength=int64(len(body))
+  inner.Params=gin.Params{{Key:"id",Value:strconv.FormatInt(id,10)}}
+  inner.Set("userID",uid);inner.Set("username",user.Username);inner.Set("role",user.Role);inner.Set("tokenVersion",user.TokenVersion)
+  h(inner)
+  inner.Writer.WriteHeaderNow()
+  reply(gin.H{"content":[]gin.H{{"type":"text","text":recorder.Body.String()}},"isError":recorder.Code>=400})
+ default: fail(-32601,"Method not found")
+ }
+}
