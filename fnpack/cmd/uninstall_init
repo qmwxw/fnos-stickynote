@@ -1,8 +1,8 @@
 #!/bin/bash
 
 ### 卸载前钩子：按用户选择删除数据
-### fnOS 1.2+ TRIM_PKGVAR 直接指向真实数据目录（如 /vol1/@appdata/stickynote，非软链）
-### v21.52 P4 审计修复：精确白名单（/vol[0-9]*/@appdata/stickynote）+ realpath 解析 +
+### fnOS 1.2+ TRIM_PKGVAR 直接指向真实数据目录（如 /vol1/@appdata/stickynote-personal，非软链）
+### v21.52 P4 审计修复：精确白名单（/vol[0-9]*/@appdata/stickynote-personal）+ realpath 解析 +
 ### basename 校验，拒绝路径穿越（/notepad/../xxx）与模糊前缀匹配。
 
 DEBUG_LOG="${TRIM_PKGVAR}/logs/uninstall_debug.log"
@@ -19,11 +19,11 @@ delete_choice="no"
 echo "delete_choice=${delete_choice}" >> "${DEBUG_LOG}"
 
 if [ "${delete_choice}" = "yes" ]; then
-    # 安全校验（P4 精确白名单）：TRIM_PKGVAR 必须精确匹配 /vol[0-9]*/@appdata/stickynote，
-    # 再用 realpath 解析真实路径、basename 确认目录名为 stickynote，双保险拒绝路径穿越。
+    # 安全校验（P4 精确白名单）：TRIM_PKGVAR 必须精确匹配 /vol[0-9]*/@appdata/stickynote-personal，
+    # 再用 realpath 解析真实路径、basename 确认目录名为 stickynote-personal，双保险拒绝路径穿越。
     PKGVAR="${TRIM_PKGVAR}"
     case "${PKGVAR}" in
-        /vol[0-9]*/@appdata/stickynote)
+        /vol[0-9]*/@appdata/stickynote-personal)
             ;;
         *)
             echo "SAFETY: 非法应用目录 ${PKGVAR}，拒绝删除" >> "${DEBUG_LOG}"
@@ -36,7 +36,7 @@ if [ "${delete_choice}" = "yes" ]; then
         echo "SAFETY: realpath 解析失败（目录不存在）: ${PKGVAR}" >> "${DEBUG_LOG}"
         exit 0
     fi
-    if [ "$(basename "${REAL_PKGVAR}")" != "stickynote" ]; then
+    if [ "$(basename "${REAL_PKGVAR}")" != "stickynote-personal" ]; then
         echo "SAFETY: 解析后目录名异常: ${REAL_PKGVAR}，拒绝删除" >> "${DEBUG_LOG}"
         exit 0
     fi
