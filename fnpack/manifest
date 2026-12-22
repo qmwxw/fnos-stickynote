@@ -1,16 +1,16 @@
-appname               = stickynote
+appname               = stickynote-personal
 version               = 2.7.6
-display_name          = Sticky note
+display_name          = 个人笔记
 platform              = x86
 # checksum 字段由 fnpack build 自动计算注入，请勿手动填写
 os_min_version        = 1.2.0
 source                = thirdparty
 maintainer            = Davy
 maintainer_url        = https://github.com/yangzhenwei777/fnos-stickynote
-distributor           = Davy
-distributor_url       = https://github.com/yangzhenwei777/fnos-stickynote
+distributor           = qmwxw
+distributor_url       = https://github.com/qmwxw/fnos-stickynote
 desktop_uidir         = ui
-desktop_applaunchname = stickynote.Application
+desktop_applaunchname = stickynote-personal.Application
 desc                  = """
 Sticky note 是一款面向飞牛 NAS（fnOS）家庭与小团队场景的轻量、安全、多用户富文本便签应用。基于纯 Go 后端与 Vue 3 前端构建，单二进制运行、零外部数据库或 Node 运行时依赖，所有笔记与附件均本地持久化存储在您的 NAS 中。
 
@@ -19,11 +19,11 @@ Sticky note 是一款面向飞牛 NAS（fnOS）家庭与小团队场景的轻量
 · 全文搜索与阅读大纲：内置 SQLite FTS5 中文全文索引，支持 tag: / folder: / sort: / since: / until: 检索语法；阅读态自动提取 h1–h3 目录大纲，支持正文/大纲独立滚动与归属蓝点提示。
 · 多维安全与隐私保护：支持单篇笔记 AES-256-GCM 独立口令加密、文件夹会话访问锁、TOTP 两步验证与安全问题自助找回；服务端不收集、不上传任何用户数据。
 · 版本历史与公开分享：每次保存前自动留存快照并定时补拍，支持只读预览与一键恢复；非加密笔记可生成 1 / 7 / 30 天有效期、可随时撤销的只读公开分享链接。
-· 统一网关与加密备份：深度适配飞牛统一网关（兼容飞牛 App、FN Connect 与浏览器无缝打开，保留局域网 13389 端口双轨直连）；支持 WebDAV 定时加密备份（.snbak），并可搭配 Windows 轻量桌面客户端离线编辑与增量同步。
+· 统一网关与加密备份：深度适配飞牛统一网关（兼容飞牛 App、FN Connect 与浏览器无缝打开，保留局域网 13390 端口双轨直连）；支持 WebDAV 定时加密备份（.snbak），并可搭配 Windows 轻量桌面客户端离线编辑与增量同步。
 
 【使用提示】
 · 首次使用：点击飞牛桌面图标打开应用，注册的首个账号将自动成为管理员；首管建立后默认关闭公开自助注册，可在管理后台手动为家庭成员创建账号或按需开关注册。
-· 运行权限：以非 root 独立包用户（stickynote）运行，数据保存在应用数据目录（data-share），支持在应用中心卸载时选择保留或清理数据。
+· 运行权限：以非 root 独立包用户（stickynote-personal）运行，数据保存在应用数据目录（data-share），支持在应用中心卸载时选择保留或清理数据。
 · 开源协议：AGPL-3.0-or-later（项目主页：https://github.com/yangzhenwei777/fnos-stickynote）。
 """
 changelog             = """
