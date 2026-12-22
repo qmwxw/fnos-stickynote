@@ -59,6 +59,7 @@ func MCP(c *gin.Context) {
   tool("note_search","Search visible notes",gin.H{"q":str,"page":integer,"page_size":integer},[]string{"q"}),
   tool("note_get","Read a note",gin.H{"id":integer},[]string{"id"}),
   tool("folder_list","List folders",gin.H{},nil),
+  tool("attachment_download","Download an owned attachment as base64, maximum 8 MiB",gin.H{"filename":str},[]string{"filename"}),
   tool("attachment_list","List files owned by the configured account",gin.H{},nil),
   tool("tag_list","List tags",gin.H{},nil),
  }
@@ -89,6 +90,22 @@ func MCP(c *gin.Context) {
   q:=url.Values{}
   for _,k:=range []string{"q","page","page_size"} {
    if raw,ok:=p.Arguments[k];ok {var v string;if json.Unmarshal(raw,&v)!=nil {v=string(raw)};q.Set(k,v)}
+  }
+  if p.Name=="attachment_download" {
+   var name string
+   if json.Unmarshal(p.Arguments["filename"],&name)!=nil || name=="" || name=="." || name==".." || filepath.Base(name)!=name || strings.ContainsAny(name,"/\\\\") {fail(-32602,"Invalid filename");return}
+   size,sha,owner,exists,err:=model.GetUploadMeta(name)
+   if err!=nil || !exists || owner!=uid || size<0 || size>8<<20 {fail(-32602,"Attachment unavailable or exceeds 8 MiB");return}
+   path:=filepath.Join(uploadDir,name)
+   info,err:=os.Lstat(path)
+   if err!=nil || !info.Mode().IsRegular() || info.Size()!=size {fail(-32603,"Attachment unavailable");return}
+   f,err:=os.Open(path)
+   if err!=nil {fail(-32603,"Attachment unavailable");return}
+   defer f.Close()
+   data,err:=io.ReadAll(io.LimitReader(f,(8<<20)+1))
+   if err!=nil || int64(len(data))!=size {fail(-32603,"Attachment read failed");return}
+   result,_:=json.Marshal(gin.H{"filename":name,"size":size,"sha256":sha,"data":base64.StdEncoding.EncodeToString(data)})
+   reply(gin.H{"content":[]gin.H{{"type":"text","text":string(result)}}});return
   }
   if p.Name=="attachment_list" {
    names,err:=model.ListUploadsByUser(uid)
