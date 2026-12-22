@@ -5,8 +5,8 @@
             {
                 "type": "text",
                 "field": "wizard_app_port",
-                "label": "局域网直连端口（TCP 双轨，网关模式不依赖此项；默认 13389）",
-                "initValue": "13389",
+                "label": "局域网直连端口（TCP 双轨，网关模式不依赖此项；默认 13390）",
+                "initValue": "13390",
                 "rules": [
                     {
                         "required": true,
