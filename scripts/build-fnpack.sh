@@ -21,7 +21,7 @@ APP_NAME="sticky-note"
 # v21.96 改名：fnpack 产物文件名取自 manifest.appname（stickynote，fnOS 包标识），
 # 与 release 目录名（sticky-note-<ver>-linux-amd64，二进制名）不同——两者必须显式区分，
 # 否则 fnpack build 输出 stickynote.fpk 后脚本找不到产物导致校验失败。
-FPK_NAME="stickynote"
+FPK_NAME="$(sed -n 's/^appname[[:space:]]*=[[:space:]]*//p' "${PROJECT_DIR}/fnpack/manifest" | tr -d '[:space:]')"
 RELEASE_DIR="release/v${VERSION}"
 
 echo "============================================"
