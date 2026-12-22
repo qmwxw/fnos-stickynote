@@ -17,14 +17,14 @@ WEB_DIR="${TRIM_APPDEST}/www"
 mkdir -p "${DATA_DIR}" "${UPLOAD_DIR}"
 
 # 端口二次校验：wizard 层已限制 1024-65535，此处兜底防御——
-# v21.99：默认端口改为 13389；空值、非数字或越界一律回退默认端口，避免无效端口导致应用无法启动
+# v21.99：默认端口改为 13390；空值、非数字或越界一律回退默认端口，避免无效端口导致应用无法启动
 case "${wizard_app_port}" in
     ''|*[!0-9]*)
-        wizard_app_port=13389
+        wizard_app_port=13390
         ;;
     *)
         if [ "${wizard_app_port}" -lt 1024 ] || [ "${wizard_app_port}" -gt 65535 ]; then
-            wizard_app_port=13389
+            wizard_app_port=13390
         fi
         ;;
 esac
@@ -347,7 +347,7 @@ status)
 healthcheck)
     # 通过后端 /api/health 判断应用真实健康度（含数据库连通性与网关 unix socket）
     PORT="${wizard_app_port}"
-    [ -z "${PORT}" ] && PORT=13389
+    [ -z "${PORT}" ] && PORT=13390
     RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:${PORT}/api/health" 2>/dev/null)
     if [ "${RESPONSE}" != "200" ]; then
         echo "unhealthy (TCP HTTP ${RESPONSE})"
