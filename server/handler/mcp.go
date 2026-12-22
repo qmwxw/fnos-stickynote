@@ -3,6 +3,8 @@ package handler
 import (
  "bytes"
  "crypto/subtle"
+ "crypto/sha256"
+ "encoding/hex"
  "encoding/json"
  "encoding/base64"
  "mime/multipart"
@@ -29,15 +31,12 @@ type mcpRequest struct {
 
 func MCP(c *gin.Context) {
  c.Header("Cache-Control", "no-store")
- token := os.Getenv("MCP_TOKEN")
- if len(token)<32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token))!=1 {
+ uid, write, ok := mcpAuthorize(c.GetHeader("Authorization"))
+ if !ok {
   c.Header("WWW-Authenticate", "Bearer")
   c.Status(http.StatusUnauthorized); return
  }
- // Native clients do not need browser cross-origin access.
  if c.GetHeader("Origin")!="" { c.Status(http.StatusForbidden); return }
- uid, err := strconv.ParseInt(os.Getenv("MCP_USER_ID"),10,64)
- if err!=nil || uid<=0 { c.Status(http.StatusServiceUnavailable); return }
  user, err := model.GetUserByID(uid)
  if err!=nil || user==nil || user.Status=="disabled" { c.Status(http.StatusForbidden); return }
  var req mcpRequest
@@ -47,7 +46,6 @@ func MCP(c *gin.Context) {
  if len(req.ID)==0 { c.Status(202); return }
  reply:=func(result any){ c.JSON(200,gin.H{"jsonrpc":"2.0","id":req.ID,"result":result}) }
  fail:=func(code int,msg string){ c.JSON(200,gin.H{"jsonrpc":"2.0","id":req.ID,"error":gin.H{"code":code,"message":msg}}) }
- write:=os.Getenv("MCP_ALLOW_WRITE")=="true"
  str:=gin.H{"type":"string"}
  integer:=gin.H{"type":"integer","minimum":1}
  tool:=func(name,desc string,props gin.H,required []string) gin.H {
@@ -225,4 +223,44 @@ func MCP(c *gin.Context) {
    return ""
   }
   return "Unknown or disabled tool"
+ }
+
+type mcpCredential struct {
+ SHA256 string `json:"sha256"`
+ UserID int64 `json:"user_id"`
+ Write bool `json:"write"`
+}
+
+ // MCP_TOKENS_FILE is an operator-managed JSON array of hashed credentials.
+ // When configured, it replaces the legacy environment token entirely.
+ func mcpAuthorize(header string) (int64, bool, bool) {
+  token,ok:=strings.CutPrefix(header,"Bearer ")
+  if !ok || len(token)<32 || len(token)>512 {return 0,false,false}
+  if path:=os.Getenv("MCP_TOKENS_FILE");path!="" {
+   f,err:=os.Open(path)
+   if err!=nil {return 0,false,false}
+   defer f.Close()
+   data,err:=io.ReadAll(io.LimitReader(f,(1<<20)+1))
+   if err!=nil || len(data)>1<<20 {return 0,false,false}
+   var credentials []mcpCredential
+   if json.Unmarshal(data,&credentials)!=nil {return 0,false,false}
+   digest:=sha256.Sum256([]byte(token))
+   var uid int64
+   var write bool
+   matches:=0
+   for _,credential:=range credentials {
+    hash,err:=hex.DecodeString(credential.SHA256)
+    if err!=nil || len(hash)!=32 || credential.UserID<=0 {return 0,false,false}
+    if subtle.ConstantTimeCompare(digest[:],hash)==1 {
+     matches++
+     uid=credential.UserID
+     write=credential.Write
+    }
+   }
+   return uid,write,matches==1
+  }
+  legacy:=os.Getenv("MCP_TOKEN")
+  uid,err:=strconv.ParseInt(os.Getenv("MCP_USER_ID"),10,64)
+  if len(legacy)<32 || err!=nil || uid<=0 || subtle.ConstantTimeCompare([]byte(token),[]byte(legacy))!=1 {return 0,false,false}
+  return uid,os.Getenv("MCP_ALLOW_WRITE")=="true",true
  }
