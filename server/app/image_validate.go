@@ -176,10 +176,54 @@ func decodeWebPConfig(r io.Reader) (int, int, error) {
 	}
 }
 
-// AllowedAttachmentExts contains non-executable document and media formats.
-// Generic attachments are served as downloads, not executable web content.
+// AllowedAttachmentExts contains non-executable document, media and source-text formats.
+// HTML/SVG/JS/CSS are deliberately excluded because they can execute in a same-origin context.
 var AllowedAttachmentExts = map[string]bool{
 	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true,
 	".zip": true, ".7z": true, ".rar": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
+	".log": true, ".xml": true, ".yaml": true, ".yml": true, ".ini": true, ".conf": true, ".toml": true,
+	".sql": true, ".py": true, ".go": true, ".java": true, ".c": true, ".h": true, ".cpp": true, ".hpp": true,
+	".cs": true, ".rb": true, ".rs": true, ".php": true, ".ts": true, ".tsx": true, ".jsx": true,
+	".sh": true, ".bat": true, ".ps1": true,
 	".mp3": true, ".wav": true, ".mp4": true, ".mov": true, ".m4a": true, ".webm": true,
+}
+
+// AttachmentMIME returns the canonical MIME type stored for generic attachments.
+func AttachmentMIME(ext string) string {
+	ext = strings.ToLower(ext)
+	if mime, ok := AllowedUploadExts[ext]; ok {
+		return mime
+	}
+	if mime := mimeByExt[ext]; mime != "" {
+		return mime
+	}
+	return "application/octet-stream"
+}
+
+var mimeByExt = map[string]string{
+	".pdf":  "application/pdf",
+	".doc":  "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".zip":  "application/zip", ".7z": "application/x-7z-compressed", ".rar": "application/vnd.rar",
+	".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8",
+	".csv": "text/csv; charset=utf-8", ".json": "application/json; charset=utf-8",
+	".log": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8",
+	".yaml": "application/yaml; charset=utf-8", ".yml": "application/yaml; charset=utf-8",
+	".ini": "text/plain; charset=utf-8", ".conf": "text/plain; charset=utf-8",
+	".toml": "application/toml; charset=utf-8", ".sql": "text/plain; charset=utf-8",
+	".py": "text/x-python; charset=utf-8", ".go": "text/x-go; charset=utf-8",
+	".java": "text/x-java; charset=utf-8", ".c": "text/x-c; charset=utf-8",
+	".h": "text/x-c; charset=utf-8", ".cpp": "text/x-c++; charset=utf-8",
+	".hpp": "text/x-c++; charset=utf-8", ".cs": "text/x-csharp; charset=utf-8",
+	".rb": "text/x-ruby; charset=utf-8", ".rs": "text/x-rust; charset=utf-8",
+	".php": "text/x-php; charset=utf-8", ".ts": "text/plain; charset=utf-8",
+	".tsx": "text/plain; charset=utf-8", ".jsx": "text/plain; charset=utf-8",
+	".sh": "text/x-shellscript; charset=utf-8", ".bat": "text/plain; charset=utf-8",
+	".ps1": "text/plain; charset=utf-8",
+	".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4",
+	".mov": "video/quicktime", ".m4a": "audio/mp4", ".webm": "video/webm",
 }

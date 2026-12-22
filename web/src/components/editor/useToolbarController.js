@@ -4,8 +4,6 @@
 // 历史修复点注释（v21.85/89/200/220 等）全部原样保留——改动前先读懂，别删。
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { message } from '@/utils/message'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { pickAndUploadImage } from '@/api/local/desktopNativeFile'
 import { IC } from './icons'
 import { FONTS } from './constants'
 import { uploadAndInsertImageFiles } from './imageUpload'
@@ -453,19 +451,6 @@ function insertTableWithSize({ rows, cols, withHeaderRow } = {}) {
 const imageInput = ref(null)
 
 async function triggerImageUpload() {
-  if (IS_DESKTOP) {
-    const ed = props.editor
-    if (!ed) return
-    try {
-      const res = await pickAndUploadImage()
-      if (!res || res.cancelled || !res.url) return
-      ed.chain().focus().insertContent(`<img src="${res.url}" alt="图片" />`).run()
-    } catch (error) {
-      message.errorOnce(error?.response?.data?.error || error?.message || '图片上传失败，请重试')
-      console.error('Native image upload error:', error)
-    }
-    return
-  }
   imageInput.value?.click()
 }
 

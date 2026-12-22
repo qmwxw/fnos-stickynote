@@ -602,7 +602,7 @@ func readMemberManifest(payload []byte, env backup.Env) (*backup.InternalManifes
 	// v20 §106/§107 fail-closed 守卫：PORTABLE 便携包是单用户脱敏导出（无 .jwt_secret、
 	// TOTP/凭据已剔除、仅一个 users 行），绝不可被当作整站灾备归档恢复。
 	if man.BackupType == backup.BackupTypePortable {
-		return nil, fmt.Errorf("%w: 该归档是便携备份（PORTABLE），服务端整站恢复不接受；请在桌面客户端导入", ErrArchiveVerify)
+		return nil, fmt.Errorf("%w: 该归档是便携备份（PORTABLE），服务端整站恢复不接受", ErrArchiveVerify)
 	}
 	return man, nil
 }

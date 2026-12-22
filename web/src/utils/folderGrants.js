@@ -2,7 +2,6 @@
 //
 // 为什么是 sessionStorage：刷新/切页保持解锁，关闭浏览器标签页即清空，
 // 满足「解锁保持到主动退出账户或关闭浏览器」的需求；不写 localStorage。
-// 桌面端不用本模块作为权威（Go 进程内存说了算），见 stores/folder.js 的桌面分支。
 const STORAGE_KEY = 'sn_folder_grants'
 const MAX_GRANTS = 50
 

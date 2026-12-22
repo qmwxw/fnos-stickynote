@@ -14,8 +14,6 @@ vi.mock('@/api/note', () => ({
 vi.mock('@/api/request', () => ({
   default: { post: vi.fn(), get: vi.fn(), defaults: { baseURL: '' } }
 }))
-vi.mock('@/api/local/transport', () => ({ IS_DESKTOP: false }))
-vi.mock('@/api/local/desktopApi', () => ({ exportNoteMD: vi.fn() }))
 vi.mock('@/utils/notePoster', () => ({ saveBlobDownload: vi.fn() }))
 vi.mock('@/utils/message', () => ({
   message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }

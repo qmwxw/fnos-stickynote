@@ -11,9 +11,9 @@
  * **只改渲染层，绝不改存储**：
  * - 阅读/预览态：`utils/sanitize.js` 的 DOMPurify hook 用 `toDisplayUrl()` 替换 `src`
  * - 编辑态：`components/editor/extensions.js` 的 ResizableImage NodeView 用 `toDisplayUrl()`
+ * - 附件链接：`utils/sanitize.js` 的 hook 同样换算 `/uploads/…` 的 `href`
  *
  * 存储格式保持 `/uploads/…` 不变，因此：
- * - 桌面壳（IS_DESKTOP，base 恒为 `''`）行为零变化
  * - 根路径下 `toDisplayUrl()` 原样返回，行为零变化
  * - 不会把挂载前缀写进笔记正文（避免污染数据 + 跨环境不可移植）
  */

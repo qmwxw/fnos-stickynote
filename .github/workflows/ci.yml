@@ -5,9 +5,9 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
-  # 2026-12-09 方案 A：桌面绿色版默认不随包打包 WebView2 runtime（~7.8MB 轻量包），
-  # 桌面二进制交付面仍以本机/Release 为准，CI 负责全量门禁与构建验证（红线 29 断言已验）。
-  # 需要 CI 产物时可手动触发本 workflow（Actions → Run workflow），上传产物 retention-days=1。
+  # 个人笔记（StickyNote Personal）为纯 Web + FPK/Docker 交付，不包含独立桌面客户端。
+  # 本 workflow 负责 Go/Web 单测、个人模式冒烟、标准模式兼容与浏览器 E2E 全量门禁。
+  # FPK 组包由手动触发的 build-fpk.yml 执行（需官方 fnpack CLI）；本 workflow 不发布 Release/镜像。
   # 每周复核新披露的漏洞；定时扫描不能替代 push/PR 门禁。
   schedule:
     - cron: '17 2 * * 1'
@@ -330,7 +330,18 @@ jobs:
         with:
           path: server/sticky-note
           key: server-bin-${{ runner.os }}-${{ github.sha }}
-      - name: dist sync & three-suite integration tests (smoke + migrate + edge)
+      - name: prepare built web assets & personal-mode smoke (无登录/免密钥 MCP/通用附件)
+        env:
+          PERSONAL_MODE: ''
+        run: |
+          chmod +x server/sticky-note
+          rm -rf server/static/dist
+          cp -r web/dist server/static/dist
+          python3 scripts/personal_smoke_test.py server/sticky-note web/dist
+        working-directory: .
+      - name: dist sync & three-suite integration tests (smoke + migrate + edge, standard mode)
+        env:
+          PERSONAL_MODE: '0'
         run: |
           chmod +x server/sticky-note
           rm -rf server/static/dist
@@ -350,6 +361,7 @@ jobs:
         # 评审 P0-1：注入测试口令，确保 §13 TOTP 用例及后续章节在 CI 真实执行（此前缺 env 致 §13 起被跳过）。
         # 口令仅用于 CI 一次性临时实例的测试注册账号，非真实凭据；不加引号以规避凭据扫描的带引号字面量正则。
         env:
+          PERSONAL_MODE: '0'
           REQUIRE_E2E: '1'
           NOTEPAD_TEST_PASSWORD: Ci-E2e-Test-Pass-2026
         run: |

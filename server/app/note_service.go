@@ -1,7 +1,7 @@
 // Package app 是 Application Facade（离线方案 v20 §15/§16）：
 //
-//	Web(Gin Handler) / Desktop(Wails Binding) / Sync(Push/Pull) 三条入口共同下沉的业务层。
-//	只处理业务规则、权限语义、事务、调用 model；不依赖 Gin/HTTP/Wails/Vue/Cookie。
+//	Web(Gin Handler) / MCP / Sync(Push/Pull) 入口共同下沉的业务层。
+//	只处理业务规则、权限语义、事务、调用 model；不依赖 Gin/HTTP/Vue/Cookie。
 //
 // 迁移节奏（刻意渐进，不搞大爆炸）：
 //   - P0-A：NoteService 薄封装现有 model 函数（事务当前仍在 model 内），先立骨架与错误码契约；
@@ -11,11 +11,11 @@
 //     （§129 门禁清单）。加密三件与回收站/批量随后续提交逐刀接入。
 //
 // 双构造器语义（关键，勿混用）：
-//   - NewServerNoteService：服务端 Web 路径。写路径统一 version++（§56~§60）并在同事务
-//     产 ChangeLog 事件——服务端 ChangeLog 是唯一权威事件流（桌面 pull 的数据源）。
-//   - NewNoteService：桌面本地路径（兼容 P0-A 语义）。本地 version 恒为"最后已知服务端
+//   - NewServerNoteService：服务端 Web/MCP 路径。写路径统一 version++（§56~§60）并在同事务
+//     产 ChangeLog 事件——服务端 ChangeLog 是唯一权威事件流（同步 pull 的数据源）。
+//   - NewNoteService：本地/离线兼容路径（保留给既有同步与单测）。本地 version 恒为"最后已知服务端
 //     版本"，本地编辑不自增（synclocal §25 P0-1，Outbox base_version 口径）；本地库不产
-//     ChangeLog——桌面写路径经 Outbox push 到服务端后，由 push apply 统一产事件。
+//     ChangeLog——经 Outbox push 到服务端后，由 push apply 统一产事件。
 package app
 
 import (

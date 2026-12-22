@@ -46,7 +46,7 @@ fi
 # 构建启动参数数组（避免字符串拼接 + bash -c 二次解释）
 # v2.2.0 统一网关模式：-socket 启用 unix socket 监听（${TRIM_APPDEST}/app.sock），
 # 飞牛网关经此转发（gatewaySocket/gatewayPrefix 见 ui/config）；TCP -port 双轨保留
-# （WebDAV 第三方客户端 / 局域网直连 / 桌面端依赖），二者共享同一 router。
+# （WebDAV 第三方客户端 / 局域网直连 / 网关访问），二者共享同一 router。
 ARGS=(-port="${wizard_app_port}" -socket="${TRIM_APPDEST}/app.sock" -web-dir="${WEB_DIR}" -data-dir="${DATA_DIR}" -upload-dir="${UPLOAD_DIR}")
 if [ -n "${SHARE_DIRS_PARAM}" ]; then
     ARGS+=(-share-dirs="${SHARE_DIRS_PARAM}")
@@ -94,7 +94,7 @@ start_process() {
         if [ -S "${TRIM_APPDEST}/app.sock" ]; then
             return 0
         fi
-        log_msg "WARN: sticky-note alive but ${TRIM_APPDEST}/app.sock missing; sweeping and restarting"
+        log_msg "WARN: stickynote alive but ${TRIM_APPDEST}/app.sock missing; sweeping and restarting"
     fi
 
     # 启动前先清理可能残留的旧 supervisor 与未登记本应用实例（仅严格匹配本应用路径，不伤其他应用），
@@ -161,7 +161,7 @@ start_process() {
     if [ -r "${LOG_FILE}" ]; then
         last_err=$(tail -n 3 "${LOG_FILE}" 2>/dev/null | tr '\n' ' ')
     fi
-    report_ui_err "Sticky note 未能在 10s 内完成启动或未生成 app.sock，请查看 info.log：${last_err}"
+    report_ui_err "个人笔记未能在 10s 内完成启动或未生成 app.sock，请查看 info.log：${last_err}"
     return 1
 }
 

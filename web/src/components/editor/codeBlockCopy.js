@@ -14,8 +14,8 @@
 //      编辑代码后复制永远是最新内容；预览态 clone pre 去掉按钮节点再取 text（防"已复制"
 //      提示文本混入代码）。
 //   ② mousedown preventDefault——编辑态防编辑器抢焦点/光标跳到按钮处；预览态无副作用。
-//   ③ navigator.clipboard 需安全上下文（https / localhost / 桌面 WebView2 均满足），
-//      局域网 http（如 192.0.2.10:13389）下不存在 → 必须 execCommand 兜底。
+//   ③ navigator.clipboard 需安全上下文（https / localhost 均满足），
+//      局域网 http 下不存在 → 必须 execCommand 兜底。
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'

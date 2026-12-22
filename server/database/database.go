@@ -93,9 +93,9 @@ func Close() {
 	}
 }
 
-// SetDB 受控替换全局句柄（离线方案批次4·刀1 / desktop localstore 生成库切换）。
+// SetDB 受控替换全局句柄（离线方案批次4·刀1 / 本地库生成与恢复切换）。
 // 持 dbMu 写锁完成换入+旧句柄关闭，与 Init 的重初始化同一竞争纪律（v21.100）。
-// 语义约束：newDB 必须是**已按目标档位 PRAGMA 打开并回读验证**的句柄（desktop 侧
+// 语义约束：newDB 必须是**已按目标档位 PRAGMA 打开并回读验证**的句柄（本地侧
 // localstore.OpenGenDB 负责），本函数不做任何 SQL；服务端(NAS)运行路径永不调用。
 // newDB==nil 视为误用，直接拒绝且不动当前句柄。
 func SetDB(newDB *sql.DB) (old *sql.DB) {

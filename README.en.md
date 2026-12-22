@@ -1,290 +1,237 @@
 <div align="center">
 
-# Sticky note
+# StickyNote Personal
 
-**Your notes, kept in your own home.**
+**No-login rich-text notes for personal use on fnOS NAS, with all data stored locally.**
 
-A multi-user rich-text note-taking app built for fnOS NAS. Writing, search, encryption, version history, share links and backups all stay on your own disk.
+A single Go binary serves the web UI and a native, key-free MCP endpoint, with generic attachments, full-text search, version history, trash, encrypted backup and verified restore.
 
-[![Release](https://img.shields.io/github/v/release/yangzhenwei777/fnos-stickynote?display_name=tag&sort=semver&label=release)](https://github.com/yangzhenwei777/fnos-stickynote/releases)
-[![CI](https://github.com/yangzhenwei777/fnos-stickynote/actions/workflows/ci.yml/badge.svg)](https://github.com/yangzhenwei777/fnos-stickynote/actions/workflows/ci.yml)
-[![Docker Pulls](https://img.shields.io/docker/pulls/davyang/sticky-note)](https://hub.docker.com/r/davyang/sticky-note)
-[![License](https://img.shields.io/github/license/yangzhenwei777/fnos-stickynote)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Linux%20%7C%20Windows-1d5ec4)](#quick-start)
+[![License](https://img.shields.io/github/license/qmwxw/fnos-stickynote)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Linux%20%7C%20Docker-1d5ec4)](#deployment)
 
 English · [简体中文](README.md)
 
-[Features](#features) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Security](#security-and-privacy) · [Architecture](#architecture)
-
-<img src="docs/images/pc-main.jpg" alt="Sticky note desktop UI" width="100%">
+[Features](#features) · [Deployment](#deployment) · [MCP](#mcp) · [Backup and restore](#backup-and-restore) · [Security boundary](#security-boundary) · [Build from source](#build-from-source)
 
 </div>
 
 ---
 
-## Why Sticky note
+## About
 
-- **Own your data**: notes, attachments and accounts live on your NAS. No telemetry, no third-party cloud relay, and backup targets are up to you.
-- **One deployment for the whole family**: per-user data isolation, with the first registered user becoming admin.
-- **Complete without the bloat**: rich text, full-text search, note encryption, folder access lock, version history, share links, WebDAV backup and a Windows offline client in one binary.
-- **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
-- **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
+StickyNote Personal (`stickynote-personal`) is a fork of the upstream StickyNote project, licensed under AGPL-3.0-or-later. Original LICENSE, NOTICE and author attribution are preserved:
 
-> Maintained up to **2.7.6** (current baseline 2.7.4 established 2026-12-18; previous baseline 2.7.1 read-only); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
+- Upstream: <https://github.com/yangzhenwei777/fnos-stickynote>
+- Personal fork: <https://github.com/qmwxw/fnos-stickynote>
+
+Differences from the official StickyNote package:
+
+- Independent FPK identifier `stickynote-personal`, display name「个人笔记」, gateway prefix `/app/stickynote-personal` and default port `13390`. It coexists with the official app without sharing ports, directories or data.
+- No login by default: opening the web UI or the fnOS desktop icon enters the personal notebook directly using a stable internal personal account. The original login/multi-user mode remains available with `PERSONAL_MODE=0`.
+- Native Streamable HTTP MCP endpoint at `/mcp`, usable without tokens, API keys or authorization headers.
+- Complete generic attachment management (documents, archives, text/source, audio/video, images) with matching backup/restore support.
+- No standalone desktop client (no Windows/macOS/Wails build); the fnOS desktop icon is a web entry only.
 
 ## Features
 
 | Area | Capabilities |
 |---|---|
-| **Writing** | 25 formatting actions, task lists, tables, images, fonts and font sizes, text/background colors, format painter, alignment and indentation, slash commands, 3-second autosave |
-| **Reading** | Reading/edit modes, pinned header, outline sidebar, independently scrolling content and outline, pointer-based wheel routing, All-Notes folder ownership dot |
-| **Search** | SQLite FTS5 full-text index, LIKE fallback for short queries, `tag:` / `folder:` / `sort:` / `since:` / `until:` syntax |
-| **Organization** | Folder CRUD and reordering, folder access lock, trash with restore, attachment lifecycle |
-| **Security** | Per-note encryption, TOTP two-factor auth, security-question recovery, three-layer anti-brute-force, CAS conflict protection, XSS sanitization, CSP, global session revocation |
-| **History** | Snapshot before each save, 10-minute auto snapshots, read-only preview and one-click restore, count/days/size retention limits |
-| **Sharing** | Read-only public links, 1/7/30-day expiry, revocable, hashed tokens, global switch |
-| **Backup** | Scheduled WebDAV backup, encrypted `.snbak` archives, integrity checks, master-key export/import |
-| **Admin** | Disable/delete users, reset passwords, registration switch (closed by default after first admin), per-user quotas, audit logs |
-| **Clients** | Browser, PWA, responsive mobile, fnOS App / FN Connect, Windows offline client |
-| **Interop** | Markdown / HTML / TXT import, Markdown export (base64-embedded images), batch ZIP export, long-image PNG export |
-| **Experience** | Adaptive dark mode, 3-second auto-hiding desktop scrollbars, dedicated mobile layout, ~7.7 MB slim portable desktop build (system WebView2 + crash guard + optional external runtime) |
+| **Writing** | WYSIWYG rich-text editor, task lists, tables with column widths/merges, images, links, formatting tools, slash commands, autosave |
+| **Search & organize** | SQLite FTS5 full-text search, folder tree, tag management and ordering, trash |
+| **History** | Snapshot before each save, automatic snapshots, read-only preview and one-click restore |
+| **Sharing & export** | Read-only public share links, long-image PNG, Markdown and batch ZIP export; Markdown/HTML/TXT import |
+| **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, audio/video and images; multi-select, drag-and-drop, progress and retry; original filename, UUID filename, size, MIME, SHA256, owner and timestamps |
+| **Security & backup** | Per-note password encryption, folder access lock, scheduled encrypted WebDAV backups (`.snbak`), isolated verification and rollback-safe restore |
+| **Personal mode** | No-login personal session, stable account resolution, compatibility with existing single-user databases; optional standard multi-user mode |
+| **MCP** | Notes, folders, tags, history, trash, batch operations and attachments, with no keys required |
 
-## Highlights
+## Deployment
 
-### Writing
+### Option 1: fnOS FPK (primary delivery)
 
-- 25 formatting actions: headings, bold, italic, underline, strikethrough, quotes, code blocks, ordered/unordered lists, task lists, text color, background color, fonts (8) and sizes (12–32px), format painter, clear formatting, alignment, 0–5 indentation, images, tables (7 row/column/table operations with persisted column widths), links, dividers, undo/redo. Code blocks explicitly lock monospace fonts.
-- Slash commands: type `/` at the start of a paragraph to insert blocks, filter by keyword, navigate with arrow keys, confirm with Enter, close with Esc; the menu shows every item without a scrollbar, flips above the caret near the page bottom and follows the caret while scrolling.
-- Animated & embedded images: click-insert, clipboard paste and drag-drop keep GIF / animated WebP / APNG frames intact; Markdown / HTML import extracts embedded Base64 images (including animated ones) into local attachments with resolution and rollback guards.
-- Find & shortcuts: `Ctrl+F` / `Ctrl+H` open in-page find in both reading and editing views (replace in edit mode); toolbar buttons show their shortcuts on hover, plus a draggable shortcut reference panel.
-- Autosave after 3 seconds of inactivity (serial queue with edit revision protection), or `Ctrl+S`. Reading and editing modes are separate; switching without edits does not bump timestamps.
-- Markdown/HTML/TXT import with tables and task lists preserved; single-note Markdown export (with images embedded as base64), batch ZIP export, and windowed long-image PNG export.
+1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.6-fnos-amd64.fpk`).
+2. Open fnOS App Center → Manual install → upload the FPK.
+3. Confirm the LAN port in the wizard (default `13390`) and wait for the app to start.
+4. Click the「个人笔记」desktop icon:
+   - Through the fnOS gateway at `/app/stickynote-personal`, no login, registration or MCP key is needed.
+   - On the same LAN you can also open `http://<NAS_IP>:13390`.
 
-### Reading
+Notes:
 
-The reading view uses a pinned header and two independently scrolling columns:
+- Runs as the dedicated package user `stickynote-personal`; data lives in `${TRIM_PKGVAR}/data` (database, uploads, logs, temp directory and `.jwt_secret`).
+- A legacy `${TRIM_PKGVAR}/upload` directory is reused when present so upgrades keep attachments in place; fresh installs use `${TRIM_PKGVAR}/data/upload`.
+- Upgrades preserve the database, attachments and settings; the pre-upgrade script backs up the data directory first.
+- The uninstall wizard offers "keep data" (recommended) or "delete all data"; only `stickynote-personal` directories are touched, never the official StickyNote data.
+- `app/ui/config` sets `allUsers: true` for all fnOS users to see the gateway web entry. See the security boundary below.
 
-- The title, edit/view toggle and more menu stay fixed while the body scrolls.
-- The body and outline scroll independently; the outline remains visible when the body reaches the end.
-- The wheel follows the pointer: over the body it scrolls the body, over the outline it scrolls the outline. A short outline or an outline at its boundary does not drag the body.
-- Desktop note list, body and outline scrollbars appear while scrolling and hide after 3 seconds with a stable gutter; mobile hides scrollbars while keeping touch scrolling.
-- The outline is built from h1–h3, appears with at least 2 headings, and is hidden on narrow screens and mobile. Task list checkboxes can be toggled directly in reading mode.
+### Option 2: Docker (fallback)
 
-### Organization
-
-- Folders with create, rename, delete and reorder; notes can be moved or copied between folders. Selecting a note in the All Notes view lights up a blue ownership dot next to its folder in the sidebar.
-- Folder access lock: password-gated hiding from all notes, search, trash, folder counts and exports; unlock lasts for the current session (HMAC-bound to user and session version) and re-locks on logout, password change or session expiry. This is an access lock, not a second layer of content encryption.
-- Trash with restore; permanent deletion cascades to attachments, version history and share links.
-- Attachments are validated by magic number, renamed with UUIDs, and managed through a staged → attached → orphan → delete_pending lifecycle with a 24-hour recovery window.
-
-### Security
-
-- **Per-note encryption**: AES-256-GCM with PBKDF2 (600,000 iterations) and bcrypt; each note has its own salt/nonce. Ciphertext is stored; the server never stores plaintext or your note password.
-- **TOTP two-factor auth** with recovery codes, plus self-service password recovery via security questions.
-- **Anti-brute-force**: IP, username and account layers, persisted in memory and SQLite; self-registration automatically defaults to closed once the first admin is created.
-- **CAS optimistic locking**: stale saves return 409 instead of silently overwriting another device's changes.
-- **Defense in depth**: bluemonday + DOMPurify sanitization, CSP, external images stripped, plain-text list previews (eliminating `v-html` XSS), dual JWT with `token_version` global revocation.
-- **Backup security**: encrypted `.snbak` archives, per-file hashes, integrity verification before restore, encrypted WebDAV credentials, exportable master key.
-
-> Encrypted-note passwords cannot be recovered or reset by an admin. The folder access lock is a visibility lock, not content encryption; a forgotten folder password requires server-side intervention.
-
-### History and sharing
-
-- A snapshot of the previous state is stored in the same transaction before each save; changed notes get automatic snapshots every 10 minutes with hash deduplication.
-- History supports read-only preview and one-click restore; the current state is snapshotted before restoring, so the restore itself can be undone.
-- Default retention: 50 versions per note / 180 days / 2GB total, configurable in System Settings. Setting the per-note count to 0 stops new history while keeping existing history.
-- Share links (`/share?t=...`) are read-only, valid for 1/7/30 days (default 7), and revocable. Tokens are returned once at creation and stored only as SHA-256 hashes. Public pages use `noindex` / `no-store` and display only the title, content and updated time.
-- Encrypted notes cannot use history or share links.
-
-### Backup and administration
-
-- Scheduled WebDAV backups to any WebDAV provider, with configurable retention.
-- Encrypted backup archives with integrity checks; corrupt backups are rejected before restore.
-- Admin features: user disable/delete/password reset, registration switch, per-user note/storage/note-size quotas, searchable audit logs.
-
-### Clients
-
-- **Browser / PWA**: responsive desktop and mobile layouts, installable, adaptive dark mode.
-- **fnOS**: fpk installation, fnOS App / FN Connect / browser access, TCP + unix socket (`app.sock`) dual listening with two-stage orphan cleanup and self-healing across upgrades.
-- **Windows desktop**: slim portable Wails client (~7.7 MB archive) with local SQLite, atomic transactional outbox writes, incremental sync and generational store swapping, a four-way conflict center, DPAPI-encrypted credentials, portable `.snbak` backup, manual update checks, 2FA device metadata, and system WebView2 with a startup crash sentinel & tiered safe rendering (plus optional external WebView2 `156.0.4314.50` runtime pack).
-- **Docker**: `davyang/sticky-note` for `linux/amd64` and `linux/arm64`.
-
-## Screenshots
-
-| Desktop · Reading & outline | Desktop · Dark mode |
-|---|---|
-| ![Desktop reading view](docs/images/pc-main.jpg) | ![Dark mode](docs/images/pc-dark.jpg) |
-| **Desktop · Editor & `/` slash menu** | **Desktop · Version history preview** |
-| ![Rich-text editor](docs/images/pc-editor.jpg) | ![Version history](docs/images/pc-history.jpg) |
-
-**Login-free read-only share page**
-
-<img src="docs/images/pc-share.jpg" alt="Sticky note public share page" width="100%">
-
-**Mobile views (Note list · Reading view · Dark mode)**
-
-| Mobile · Note list | Mobile · Reading view | Mobile · Dark mode |
-|---|---|---|
-| ![Mobile note list](docs/images/m-list.jpg) | ![Mobile reading view](docs/images/m-note.jpg) | ![Mobile dark mode](docs/images/m-dark.jpg) |
-
-> Historical note: screenshots captured from **2.6.8**.
-
-## Quick Start
-
-### fnOS (recommended)
-
-1. Download the latest `StickyNote-<date>-<version>.fpk` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) (x86/amd64).
-2. fnOS App Center → Manual install → upload the fpk.
-3. Set the LAN port in the wizard (default `13389`; fnOS App / FN Connect use the local `app.sock` gateway); the JWT secret is generated and persisted automatically.
-4. Open the app and register the first account; it becomes admin automatically. Public self-registration is disabled by default afterward — add family accounts from Admin → Users or temporarily toggle registration in Settings.
-5. Enable TOTP in settings and set a separate password for sensitive notes.
-
-### Docker
+The repository includes `docker-compose.yaml` with an independent service/container `stickynote-personal`, port `13390` and `./data` volume:
 
 ```bash
-docker run -d --name sticky-note \
-  -p 13389:13389 \
-  -v sticky-note-data:/app/data \
+docker compose up -d --build
+```
+
+Or build and run directly:
+
+```bash
+docker build -t stickynote-personal:2.7.6 .
+docker run -d --name stickynote-personal \
+  -p 13390:13390 \
+  -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.7.6
+  stickynote-personal:2.7.6
 ```
 
-For production, pin a specific release tag (such as `2.7.6`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+- Inside the container: `PERSONAL_MODE=1`, `PORT=13390`, `DATA_DIR=/app/data`; healthcheck hits `/api/health`.
+- All state is under `/app/data` (SQLite, uploads, `.jwt_secret`).
+- No public image is published by this repository; build locally or in a private registry and finish image/version verification before production use.
 
-### Standalone binary / Build from source
-
-Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.16.0 and a Windows build environment.
+### Option 3: Standalone binary
 
 ```bash
-make build          # builds release/<version>/sticky-note for current platform
+make build
 ./release/2.7.6/sticky-note
-# http://localhost:13389 (the first registered user becomes admin)
 ```
 
-Other targets:
-
-```bash
-make cross-compile  # Linux amd64/arm64, macOS amd64/arm64
-make build-fpk      # fnOS fpk package
-```
-
-The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
-
-### Windows desktop
-
-1. Download `sticky-note-desktop-<version>-windows-amd64.zip` and its `SHA256SUMS` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases).
-2. Extract and run `sticky-note-desktop.exe` (no installer or registry writes).
-3. Portable data lives in `sticky-note-data/` next to the exe (`portable.mode`); launches directly on system WebView2 (~7.7 MB archive, zero first-run unpacking). For extreme compatibility environments, optionally drop the standalone `webview2-runtime-156.0.4314.50.tar.xz` pack from Releases next to the exe for automatic takeover.
-4. Connect to a remote NAS or use the local offline workspace; changes sync incrementally when online.
-
-### Environment variables
+Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded at build time). Common environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `13389` | Service port |
-| `DATA_DIR` | `./data` | Data directory; SQLite database and master key derive from it |
-| `UPLOAD_DIR` | `$DATA_DIR/upload` | Attachment storage directory |
-| `JWT_SECRET` | random | JWT signing secret; generated and persisted to `$DATA_DIR/.jwt_secret` when unset |
-| `COOKIE_SECURE` | auto | Force the Cookie Secure flag; defaults to HTTPS detection |
+| `PERSONAL_MODE` | enabled | Set to `0` / `false` / `off` to restore standard login/multi-user mode |
+| `PORT` | `13390` | TCP listen port |
+| `DATA_DIR` | `./data` | Data directory (SQLite, uploads, logs, temp, JWT secret) |
+| `UPLOAD_DIR` | `$DATA_DIR/upload` | Upload directory (FPK reuses legacy dir when present) |
+| `WEB_DIR` | `./www` | Frontend static assets |
+| `JWT_SECRET` | generated | Generated on first start and persisted to `$DATA_DIR/.jwt_secret` (0600) |
+| `UPLOAD_MAX_MB` | `30` | Per-file upload limit in MB |
+| `PERSONAL_USER_ID` | auto | Explicit personal account ID |
+| `PERSONAL_ALLOW_LOOPBACK` | off | Set to `1` to allow loopback access in personal mode (development/tests only) |
+| `PERSONAL_TRUSTED_CIDRS` | empty | Extra trusted non-loopback CIDRs separated by commas |
 
-> For production, enable HTTPS through the fnOS reverse proxy and set `COOKIE_SECURE=1`.
+Per-user storage quota can be adjusted with `max_storage_mb_per_user` (default `1024` MB, `0` = unlimited).
 
-## Security and Privacy
+## MCP
 
-| Layer | Measures |
-|---|---|
-| Transport | HTTPS recommended; `COOKIE_SECURE` follows HTTPS; tokens never placed in URLs |
-| Authentication | bcrypt password hashing; dual JWT; TOTP; recovery codes; security-question recovery |
-| Sessions | `token_version` global revocation on password change, logout or user disable |
-| Content | Per-note AES-256-GCM; ciphertext at rest; server never stores note passwords |
-| Input | Server and client XSS sanitization; CSP; external images stripped; tiered request-body limits (100MB note / 120MB HTTP body cap) |
-| Access | Per-user isolation; folder access lock enforced across all exits; expiring and revocable share links; `noindex` public pages |
-| Brute force | IP / username / account rate limits, persisted in memory and SQLite |
-| Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
-| Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.6; Go `govulncheck` baselines refreshed); SBOM delivery |
+When personal mode is enabled, the native MCP endpoint is:
 
-The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
+- Direct: `http://<NAS_IP>:13390/mcp`
+- fnOS gateway: `http://<fnOS_HOST>/app/stickynote-personal/mcp`
 
-## Architecture
+Properties:
 
-```mermaid
-flowchart LR
-  B[Browser / PWA] -->|HTTP :13389| S[Go server]
-  F[fnOS App / FN Connect] -->|fnOS gateway / app.sock| S
-  D[Windows desktop] -->|local SQLite + incremental sync| S
-  S --> DB[(SQLite WAL + FTS5)]
-  S --> U[Attachment storage]
-  S --> W[WebDAV encrypted backup]
+- Streamable HTTP (JSON-RPC 2.0 over HTTP POST); no `Authorization`, API key or shared secret.
+- Uses the same stable personal account as the web UI; encryption, folder lock, quota, attachment ownership and trash rules all apply.
+- Supports `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`.
+
+Example client configuration (field names vary by client):
+
+```json
+{
+  "mcpServers": {
+    "stickynote-personal": {
+      "type": "http",
+      "url": "http://192.168.1.10:13390/mcp"
+    }
+  }
+}
 ```
 
-| Layer | Technology |
-|---|---|
-| Backend | Go 1.26.12, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
-| Frontend | Vue 3.5, Vite 8.3.4 (rolldown), Element Plus 2.8, Tiptap 3.31, Pinia |
-| Desktop | Wails v2.16.0, local SQLite, system WebView2 + startup crash guard (optional external WebView2 156.0.4314.50 pack) |
-| Packaging | fnpack 1.2.3, multi-arch Docker (amd64 / arm64) |
-| Testing | Go test (race), Vitest, Playwright E2E, smoke / migration / edge scripts, VM regression |
+Available tools:
 
-## Quality
+- Notes: `note_list`, `note_search`, `note_recent`, `note_get`, `note_create`, `note_update`, `note_append`, `note_move`, `note_trash`, `note_restore`, `note_delete_permanent`, `note_batch_delete`, `note_batch_move`
+- Folders: `folder_list`, `folder_create`, `folder_update`, `folder_delete`
+- Tags: `tag_list`, `tag_create`, `tag_delete`, `tag_rename`, `tag_move`
+- History: `history_list`, `history_get`, `history_restore`
+- Trash: `trash_list`, `trash_empty`
+- Attachments: `attachment_list`, `attachment_upload`, `attachment_link`, `attachment_download`, `attachment_delete`
 
-Latest release verification (2.7.6, 2026-12-22):
+Limits and behavior:
 
-| Gate | Result |
-|---|---|
-| Go tests | server 18 / 18 test packages (22 built) + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
-| Frontend unit tests | Vitest 604 / 604 (77 files); ESLint 0 · Stylelint 0 |
-| Integration & E2E suites | Smoke 514 / 514, migration 35 / 35, edge 36 / 36, Playwright E2E 207 / 207 (§1–§55) |
-| Real-device fnOS check | Data-preserving upgrade, IPv4-only default + `app.sock` gateway (opt-in hot-toggle IPv6 listener), and slim Windows desktop client verified |
-| Desktop release gate | Slim portable zip ~7.9 MB (`exe -version=2.7.6`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
-| Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities, Go `govulncheck` baselines refreshed |
+- Arguments are validated strictly against each tool's schema (required fields, types, enums, lengths, pagination bounds); unknown fields are rejected.
+- Updates, appends, history restore, batch operations and attachment linking require the current `version`; stale versions return a conflict error instead of overwriting.
+- `attachment_upload` accepts a base64 `data` string with a **maximum of 8 MiB decoded** (the encoded string is also bounded); `attachment_download` returns base64 content up to 8 MiB.
+- `attachment_delete` refuses attachments still referenced by any note, history or trash entry.
+- Existing business rules remain in force: encrypted notes, locked folders, trash, storage quota and attachment ownership.
 
-CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
+## Attachments
 
-## Design boundaries
+- Supported types include images (JPG/PNG/GIF/WebP, etc.), PDF, Office (DOC/DOCX/XLS/XLSX/PPT/PPTX), archives (ZIP/7Z/RAR, etc.), TXT/MD/CSV/JSON, common source/config files and audio/video. To prevent same-origin active content, `HTML`, `SVG`, `JS` and `CSS` are excluded from the allowlist.
+- Upload: images get magic-number/dimension validation, other attachments are checked against the extension allowlist; files are stored under UUID names while the database records original filename, size, MIME, SHA256, owner, status and timestamps. Legacy attachments without metadata fall back to the internal filename.
+- Download and preview:
+  - Generic attachments default to `Content-Disposition: attachment` with RFC 5987 Chinese filename support and `X-Content-Type-Options: nosniff`.
+  - Images render inline (append `?download=1` to force download).
+  - PDF and text previews are served under a sandboxed `Content-Security-Policy`; Office files, archives and other types always download.
+  - Ownership is verified for every download/preview.
+- Frontend: unified attachment button, multi-select, drag-and-drop, upload queue with progress and retry, and lightweight attachment cards. Switching notes destroys the old editor instance so uploads cannot be inserted into the wrong note.
+- Gateway subpaths are handled by appBase for both root and `/app/stickynote-personal`.
 
-The following are intentionally out of scope:
+## Backup and restore
 
-- Real-time collaborative editing.
-- Real-time sync; the desktop client uses incremental sync with user-resolved conflicts.
-- Multi-tenant SaaS.
-- Encrypted notes do not enter version history and cannot be shared.
-- The folder access lock is not content encryption; there is no in-app password reset.
-- Desktop two-factor authentication requires a code on every login; trusted-device bypass is not supported.
+- Configure a WebDAV target and schedule in the app to produce encrypted `.snbak` archives.
+- Backups include the SQLite database, all valid generic attachment files and attachment metadata (original filename, MIME, SHA256, owner, etc.), no longer filtered by the old image whitelist. If a referenced attachment file is missing, backup creation fails instead of producing an incomplete archive.
+- Restore verifies archive hashes and database integrity, uses an isolated staging directory and a rollback journal; a failed restore never damages current data.
+- Restore has no desktop-client migration path; upgrades and uninstall operate only on personal-edition data.
 
-These are deliberate boundaries to keep personal and family note-taking secure, simple and maintainable.
+## Security boundary
 
-## Documentation
+**Personal mode is login-free: anyone who can reach the app can read and write all notes and attachments.** Use it only on a trusted LAN, behind the controlled fnOS gateway, or over a VPN. **Never expose the port directly to the public internet.**
 
-| Document | Contents |
-|---|---|
-| [App introduction](docs/app-introduction.md) | Feature overview, deployment and first use |
-| [Changelog](CHANGELOG.md) | Per-release changes and fixes |
-| [Security policy](SECURITY.md) | Vulnerability reporting and policy |
-| [Desktop build](desktop/README.md) | Windows client build notes |
-| [Docker image](https://hub.docker.com/r/davyang/sticky-note) | Tags, architectures and pull instructions |
+Confirm these boundaries match your environment:
 
-## Contributing
+- Requests arriving over the fnOS gateway (`app.sock`) are treated as controlled access and need no app-level login. `allUsers: true` only makes the web entry visible to all fnOS users; it does not make the app public. Verify your gateway's authentication and forwarding scope yourself.
+- Direct TCP access is accepted only from private/link-local ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) and explicitly configured `PERSONAL_TRUSTED_CIDRS`. Loopback is denied by default; set `PERSONAL_ALLOW_LOOPBACK=1` explicitly for local proxies/tests.
+- Forwarded headers such as `X-Forwarded-For` are never trusted; the decision uses the actual connection source. Even a local reverse proxy on loopback is not automatically allowed.
+- Explicit cross-site browser requests (`Sec-Fetch-Site: cross-site` or a cross-origin `Origin`) are rejected.
+- To use standard login and multi-user isolation, set `PERSONAL_MODE=0` and restart; `/mcp` is disabled in that mode.
+- If an existing database has multiple users and no saved personal account setting, personal mode refuses to guess (HTTP 503); set `PERSONAL_USER_ID` explicitly to avoid touching the wrong user's data.
 
-Issues and pull requests are welcome. Before submitting:
+## Build from source
 
-1. Search for an existing issue first.
-2. Include tests for code changes and make sure `go test ./...`, `npm run test` and `npm run lint` pass.
-3. Report security vulnerabilities privately through GitHub Security Advisories, not in a public issue.
+Requirements: Go 1.26.12+, Node.js 22+.
 
-## License
+```bash
+make build          # build frontend and binary at release/2.7.6/sticky-note
+make build-fpk      # build Linux amd64/arm64 payloads and package with official fnpack
+```
 
-This project is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+FPK notes:
 
-> Historical note: releases up to and including v2.6.3 remain available under the MIT License. The `main` branch from the relicense commit onward, and future releases, are licensed under AGPL-3.0-or-later. Previously distributed copies, images, and packages are unaffected.
+- The official fnpack CLI must be in `PATH`, or set `FNPACK=/path/to/fnpack`; `FNPACK_ARCHS="amd64"` limits architectures.
+- Signing: uses the developer certificate imported into `fnpack` by default, or set `FNPACK_KEY` and `FNPACK_CERT`. Without a certificate, set `FNPACK_NOSIGN=1` for an unsigned local-verification candidate (cannot be submitted to the fnOS store).
+- Pipeline: `scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh` (assembled in a temporary stage, source templates untouched) → `scripts/verify-fpk.sh`.
+- Outputs are in `release/v2.7.6/`, e.g. `stickynote-personal-v2.7.6-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
+- Packaging self-test: `bash scripts/test-pack-fpk.sh`.
 
----
+## Tests and quality gates
 
-<div align="center">
+```bash
+# Backend
+cd server && gofmt -l . && go vet ./... && go test ./... -count=1
 
-**Sticky note** · Keep your notes at home.
+# Frontend
+cd web && npm ci && npm run build && npm test -- --run && npm run lint
 
-If this project helps you, a star is appreciated.
+# Personal-mode end-to-end smoke (builds the binary and starts a temporary instance)
+python3 scripts/personal_smoke_test.py
 
-</div>
+# Preflight / secrets scan
+python3 scripts/ci_preflight.py --quick
+python3 scripts/check_secrets.py
+```
+
+> The legacy standard-mode scripts (`smoke_test.py`, `migrate_test_v17.py`, `edge_test.py`, `e2e_test.py`) require `PERSONAL_MODE=0`; the default personal flow is covered by `personal_smoke_test.py`.
+
+## Data and upgrades
+
+- Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`.
+- Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up data before replacing files and preserves the database, attachments and settings.
+- Uninstalling keeps data by default; it only deletes personal-edition directories when explicitly chosen in the wizard.
+- Recommended backup: scheduled WebDAV `.snbak` archives, or copy the whole data directory while the service is stopped for SQLite consistency.
+
+## License and credits
+
+- Forked from StickyNote under [AGPL-3.0-or-later](LICENSE); original [NOTICE](NOTICE) and author attribution are preserved.
+- Upstream: <https://github.com/yangzhenwei777/fnos-stickynote>
+- Personal fork: <https://github.com/qmwxw/fnos-stickynote>

@@ -30,6 +30,10 @@ describe('路由扁平化（v2.1.3）', () => {
     expect(deep, `发现多段路由，子路径网关下会被多吃一层相对基址：${deep.join(', ')}`).toEqual([])
   })
 
+  it('个人资料页在路由表中', () => {
+    expect(paths).toContain('profile')
+  })
+
   it('管理后台五个页面均在路由表中（扁平命名）', () => {
     for (const p of ['admin-users', 'admin-logs', 'admin-configs', 'admin-limits', 'admin-backup']) {
       expect(paths, `缺少路由 ${p}`).toContain(p)

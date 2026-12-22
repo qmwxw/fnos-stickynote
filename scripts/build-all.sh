@@ -12,7 +12,7 @@ APP_NAME="sticky-note"
 RELEASE_DIR="release/v${VERSION}"
 
 echo "============================================"
-echo "  多平台打包 v${VERSION}"
+echo "  个人笔记 Linux 交付二进制打包 v${VERSION}"
 echo "============================================"
 
 mkdir -p "${RELEASE_DIR}"
@@ -51,19 +51,12 @@ compile() {
     CGO_ENABLED=0 GOOS=${GOOS} GOARCH=${GOARCH} go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o "../${DIR}/sticky-note" . 2>/dev/null
     cd ..
     
-    if [ "${GOOS}" = "windows" ]; then
-        mv "${DIR}/sticky-note" "${DIR}/sticky-note.exe"
-        echo '@echo off
-cd /d "%~dp0"
-sticky-note.exe %*' > "${DIR}/start.bat"
-    else
-        echo '#!/bin/bash
+    echo '#!/bin/bash
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 chmod +x sticky-note 2>/dev/null || true
 ./sticky-note "$@"' > "${DIR}/start.sh"
-        chmod +x "${DIR}/start.sh"
-    fi
+    chmod +x "${DIR}/start.sh"
     
     cp -r web/dist/* "${DIR}/www/"
 
@@ -83,13 +76,10 @@ chmod +x sticky-note 2>/dev/null || true
 }
 
 echo ""
-echo "🔨 编译平台..."
+echo "🔨 编译平台（FPK 主交付；Docker 备用）..."
 echo ""
 compile "linux" "amd64" "linux-amd64"
 compile "linux" "arm64" "linux-arm64"
-compile "darwin" "amd64" "macos-amd64"
-compile "darwin" "arm64" "macos-arm64"
-compile "windows" "amd64" "windows-amd64"
 
 echo ""
 echo "📦 创建压缩包..."

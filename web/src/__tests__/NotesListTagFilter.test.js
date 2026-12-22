@@ -104,7 +104,6 @@ function mountList() {
         'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'el-icon': { template: '<i class="el-icon"><slot /></i>' },
         'el-skeleton': { template: '<div />' },
-        SyncInitBanner: true,
         NotePager: true,
         NoteContextMenu: true,
         FolderPickerDialog: true,

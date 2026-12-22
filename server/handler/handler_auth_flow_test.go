@@ -26,7 +26,19 @@ func TestGetSetupStatus(t *testing.T) {
 	cleanup := setupNoteDB(t)
 	defer cleanup()
 
-	t.Run("空库 needs_setup=true", func(t *testing.T) {
+	t.Run("个人模式空库无需初始化", func(t *testing.T) {
+		t.Setenv("PERSONAL_MODE", "1")
+		c, w := newNoteContext("GET", "/api/auth/setup-status", "")
+		GetSetupStatus(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("应 200, got %d", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), `"needs_setup":false`) || !strings.Contains(w.Body.String(), `"personal_mode":true`) {
+			t.Errorf("个人模式空库应 needs_setup=false personal_mode=true: %s", w.Body.String())
+		}
+	})
+	t.Run("标准模式空库 needs_setup=true", func(t *testing.T) {
+		t.Setenv("PERSONAL_MODE", "0")
 		c, w := newNoteContext("GET", "/api/auth/setup-status", "")
 		GetSetupStatus(c)
 		if w.Code != http.StatusOK {
@@ -37,6 +49,7 @@ func TestGetSetupStatus(t *testing.T) {
 		}
 	})
 	t.Run("有用户 needs_setup=false", func(t *testing.T) {
+		t.Setenv("PERSONAL_MODE", "0")
 		if _, err := model.RegisterUser("su", "Passw0rd!2026", "", ""); err != nil {
 			t.Fatal(err)
 		}

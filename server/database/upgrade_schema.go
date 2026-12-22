@@ -101,6 +101,8 @@ func ensureSchema() error {
 			user_id INTEGER NOT NULL,
 			size INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT NOT NULL DEFAULT '',
+			original_name TEXT NOT NULL DEFAULT '',
+			mime TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`); err != nil {
@@ -500,6 +502,16 @@ func ensureSchema() error {
 			return fmt.Errorf("failed to add uploads.sha256: %w", err)
 		}
 		logger.Info("Schema patched: uploads.sha256 added")
+	}
+	for _, col := range []string{"original_name", "mime"} {
+		if has, err := columnExists("uploads", col); err != nil {
+			return err
+		} else if !has {
+			if _, err := DB.Exec("ALTER TABLE uploads ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''"); err != nil {
+				return fmt.Errorf("failed to add uploads.%s: %w", col, err)
+			}
+			logger.Info("Schema patched: uploads.%s added", col)
+		}
 	}
 	// v21.66 P2：唯一管理员 DB 不变量（应用层已检查，DB 层兜底防并发竞态创建第二个管理员）。
 	// 若存量数据已存在多个管理员，索引创建失败仅记录日志，不阻断启动（数据现状优先）。

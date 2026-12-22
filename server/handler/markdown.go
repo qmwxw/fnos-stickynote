@@ -19,7 +19,7 @@ import (
 
 // 本文件原持有「文件 → 笔记」的全部转换实现（标题提取/消毒、md/txt/html → HTML、
 // GFM 任务清单直构）。v21.140 起转换与消毒实现下沉到零 gin 依赖的 `stickynote/notetext`，
-// 使**桌面离线导入**能复用同一套规则（见 desktop/import_bindings.go）。
+// 使多种导入入口复用同一套规则。
 // handler 侧保留 ImportFile 的传输层职责（multipart 解析、大小闸门、配额、落库事件）
 // 与同名薄封装，既有调用点与单测零改动。
 

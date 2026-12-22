@@ -1,0 +1,116 @@
+name: build-fpk
+
+# 个人笔记 FPK 手动组包流水线（不出 Release、不推送镜像）。
+# 触发：Actions → build-fpk → Run workflow。
+# 前置：官方 fnpack CLI 可用（PATH 中已安装，或填写 fnpack_url 下载地址）；
+#       未提供时组包步骤会明确失败并提示，不会产出残缺 FPK。
+
+on:
+  workflow_dispatch:
+    inputs:
+      archs:
+        description: "目标架构（amd64、arm64 或 amd64 arm64）"
+        required: false
+        default: "amd64"
+      fnpack_url:
+        description: "官方 fnpack CLI 二进制下载地址（runner 已安装 fnpack 时可留空）"
+        required: false
+        default: ""
+      nosign:
+        description: "生成未签名候选包（--nosign，适合手动安装验证；提交商店需关闭并在 runner 配置开发者证书）"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-fpk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+          cache: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: 准备 fnpack CLI
+        env:
+          FNPACK_URL: ${{ inputs.fnpack_url }}
+        run: |
+          set -euo pipefail
+          if ! command -v fnpack >/dev/null 2>&1; then
+            if [ -n "$FNPACK_URL" ]; then
+              mkdir -p "$RUNNER_TEMP/fnpack"
+              curl -fL --retry 3 -o "$RUNNER_TEMP/fnpack/fnpack" "$FNPACK_URL"
+              chmod +x "$RUNNER_TEMP/fnpack/fnpack"
+              echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
+            else
+              echo "::error::未找到官方 fnpack CLI：请先在 runner 安装 fnpack，或通过 fnpack_url 提供官方下载地址"
+              exit 1
+            fi
+          fi
+          fnpack --help >/dev/null
+
+      - name: 预检与基础门禁
+        run: |
+          python3 scripts/ci_preflight.py --quick
+          python3 scripts/check_secrets.py .
+          bash -n scripts/build-all.sh scripts/build-fnpack.sh scripts/pack-fpk.sh scripts/verify-fpk.sh
+
+      - name: 后端测试
+        run: go test ./... -count=1
+        working-directory: server
+
+      - name: 前端构建与测试
+        run: |
+          npm ci --registry=https://registry.npmjs.org
+          npm run build
+          npm run test
+          npm run lint
+        working-directory: web
+
+      - name: 构建载荷并生成 FPK（强制 verify-fpk）
+        env:
+          FNPACK_ARCHS: ${{ inputs.archs }}
+          FNPACK_NOSIGN: ${{ inputs.nosign }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-all.sh
+          bash scripts/build-fnpack.sh
+          VER="$(tr -d '[:space:]' < VERSION)"
+          bash scripts/verify-fpk.sh release/v"$VER"/*.fpk
+
+      - name: 生成校验和与上传产物
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          cd "release/v${VER}"
+          sha256sum *.fpk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stickynote-personal-fpk-${{ github.sha }}
+          path: |
+            release/v*/stickynote-personal-*.fpk
+            release/v*/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error

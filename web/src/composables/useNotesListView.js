@@ -17,11 +17,9 @@ import api from '@/api/request'
 import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 import DOMPurify from 'dompurify'
-import { buildSkippedParts, joinSkipped, buildDesktopExportMessage, buildWebExportAllMessage } from '@/utils/exportSummary'
-import { importNoteFile, importNoteNativeDesktop } from '@/composables/useNoteImport'
+import { buildSkippedParts, joinSkipped, buildWebExportAllMessage } from '@/utils/exportSummary'
+import { importNoteFile } from '@/composables/useNoteImport'
 import { exportNotePoster } from '@/utils/notePoster'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { exportNoteMD, exportNotesZip } from '@/api/local/desktopApi'
 
 export function useNotesListView() {
 
@@ -363,12 +361,7 @@ async function createNewNote() {
 }
 
 async function triggerImport() {
-  if (!IS_DESKTOP) {
-    fileInput.value?.click()
-    return
-  }
-  const data = await importNoteNativeDesktop(activeTag.value ? undefined : folderStore.listParam)
-  if (data) router.push({ path: '/', query: { note_id: data.id } })
+  fileInput.value?.click()
 }
 
 async function handleImportFile(e) {
@@ -441,16 +434,6 @@ async function exportSingle(note) {
         return // 用户取消
       }
     }
-    if (IS_DESKTOP) {
-      // v2.2.2 R6：桌面壳内 /notes/:id/export 未接线（LocalTransport 501），直走 Go 绑定
-      const md = await exportNoteMD(note.id, pwd)
-      saveBlob(
-        { headers: {}, data: new Blob([md], { type: 'text/markdown;charset=utf-8' }) },
-        `${note.title || '笔记'}.md`
-      )
-      message.success('导出成功')
-      return
-    }
     const resp = note.is_encrypted
       ? await api.post('/notes/' + note.id + '/export', { password: pwd }, { responseType: 'blob' })
       : await exportNote(note.id)
@@ -467,19 +450,6 @@ async function exportAll() {
   if (exportingAll.value) return
   exportingAll.value = true
   try {
-    if (IS_DESKTOP) {
-      // v2.2.2 R6：原生另存为，Go 侧直接落盘 zip（避免浏览器静默下载不可达）
-      const r = await exportNotesZip([], true)
-      if (r?.cancelled) return
-      // 开发纪律 A-15.2：桌面读 body（folders_skipped），Web 读 header，文案共用 exportSummary
-      message.success(buildDesktopExportMessage({
-        exported: r?.exported,
-        skipped: r?.skipped,
-        foldersSkipped: r?.folders_skipped,
-        savedPath: r?.path
-      }))
-      return
-    }
     const resp = await exportAllNotes()
     saveBlob(resp, 'Sticky-note-导出.zip')
     message.success(buildWebExportAllMessage({
@@ -546,20 +516,6 @@ async function batchExport() {
   batchExporting.value = true
   try {
     const ids = [...selectedIds.value]
-    if (IS_DESKTOP) {
-      // v2.2.2 R6：原生另存为，Go 侧直接落盘 zip
-      const r = await exportNotesZip(ids, false)
-      if (r?.cancelled) return
-      message.success(buildDesktopExportMessage({
-        exported: r?.exported,
-        skipped: r?.skipped,
-        foldersSkipped: r?.folders_skipped,
-        savedPath: r?.path
-      }))
-      selectedIds.value = new Set()
-      batchMode.value = false
-      return
-    }
     const resp = await batchExportNotes(ids)
     saveBlob(resp, 'Sticky-note-批量导出.zip')
     // v21.58 F-12 / v2.3.0：按后端 header 提示实际导出数量与跳过项（文案与桌面共用）

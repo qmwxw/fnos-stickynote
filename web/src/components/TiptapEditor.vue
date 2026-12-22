@@ -4,6 +4,7 @@
     class="tiptap-editor"
   >
     <EditorToolbar
+      ref="toolbarRef"
       :editor="editor"
       :tick="toolbarTick"
       :search-open="searchOpen"
@@ -190,14 +191,15 @@ import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
 import { isMarkdownPaste, mdToHtml } from './editor/pasteMarkdown'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { readDesktopClipboardPayload } from '@/api/local/desktopNativeFile'
 import { inspectHtmlImages } from '@/utils/imageDetect'
+import { message } from '@/utils/message'
 import {
   extractClipboardImageFiles,
   uploadAndInsertImageFiles,
   pasteHtmlWithEmbeddedImages
 } from './editor/imageUpload'
+import { isSupportedAttachmentFile } from './editor/attachmentUpload'
+import { isUploadUrl, toDisplayUrl } from '@/utils/uploadUrl'
 // v2.2.2 R3（R2 缺陷修复）：清理 R2 列宽缺陷遗留的「表格前纯 > 段落」。
 // 只剥紧邻表格的纯 '>' 段落，真实正文不受影响；幂等（清理后再载入无变化）。
 import { stripLegacyColWidthArtifacts } from './editor/tableColWidth'
@@ -316,6 +318,15 @@ function toggleSearchBar() {
   else openSearchBar(false)
 }
 
+function handleEditorLinkClick(_view, _pos, event) {
+  const anchor = event?.target?.closest?.('a[href]')
+  const href = anchor?.getAttribute?.('href') || ''
+  if (!anchor || !isUploadUrl(href)) return false
+  event.preventDefault?.()
+  window.open(toDisplayUrl(href), '_blank', 'noopener,noreferrer')
+  return true
+}
+
 function handleEditorKeyDown(_view, event) {
   if (handleSlashKeyDown(event)) return true
   const mod = event.ctrlKey || event.metaKey
@@ -335,12 +346,29 @@ function handleEditorKeyDown(_view, event) {
   return false
 }
 
+const toolbarRef = ref(null)
+
+function isImageFile (file) {
+  return Boolean(file && (String(file.type || '').toLowerCase().startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|apng)$/i.test(file.name || '')))
+}
+
+function splitDroppedFiles (dataTransfer) {
+  const all = Array.from(dataTransfer?.files || [])
+  if (!all.length) return { images: [], attachments: [] }
+  const images = []
+  const attachments = []
+  for (const file of all) {
+    if (isImageFile(file)) images.push(file)
+    else attachments.push(file)
+  }
+  return { images, attachments }
+}
+
 const editor = useEditor({
   editorProps: {
     // v2.7.5 统一收口粘贴管线（消除工具栏 DOM paste 与 editorProps.handlePaste 双监听竞态）：
     // 1. HTML 含内嵌动图（data:image/gif|webp|apng）且文件项无动图时优先提取 HTML 真动图（避免浏览器复制图片退化为静态 PNG）；
     // 2. 剪贴板含图片/动图文件项（兼容空 MIME）直接走动图保护上传；
-    // 3. 桌面端若 WebView2 未暴露 CF_HDROP 文件流，回退 Wails ReadClipboardPayload 读取本地复制的动图文件；
     // 4. HTML 含静态 data:image/ 内嵌图时先上传替换为 /uploads/... 再插入；
     // 5. 纯 Markdown 文本沿用 v2.2.1 官方转换。
     handlePaste: (_view, event) => {
@@ -362,26 +390,6 @@ const editor = useEditor({
         uploadAndInsertImageFiles(editor.value, files)
         return true
       }
-      if (IS_DESKTOP && !text && !html && files.length === 0) {
-        event.preventDefault()
-        readDesktopClipboardPayload().then((payload) => {
-          const ed = editor.value
-          if (!ed || !payload) return
-          if (payload.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
-            for (const url of payload.urls) {
-              ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
-            }
-          } else if (payload.kind === 'text' && payload.text) {
-            if (isMarkdownPaste(payload.text)) {
-              const converted = mdToHtml(payload.text)
-              ed.chain().focus().insertContent(converted !== payload.text ? converted : payload.text).run()
-            } else {
-              ed.chain().focus().insertContent(payload.text).run()
-            }
-          }
-        }).catch(() => { /* ignore fallback error */ })
-        return true
-      }
       if (htmlInfo.hasDataImage) {
         event.preventDefault()
         pasteHtmlWithEmbeddedImages(editor.value, html)
@@ -396,8 +404,8 @@ const editor = useEditor({
     },
     handleDrop: (view, event, _slice, moved) => {
       if (moved) return false
-      const files = extractClipboardImageFiles(event.dataTransfer)
-      if (!files.length) return false
+      const { images, attachments } = splitDroppedFiles(event.dataTransfer)
+      if (!images.length && !attachments.length) return false
       event.preventDefault()
       try {
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
@@ -405,10 +413,19 @@ const editor = useEditor({
           editor.value?.commands.setTextSelection(coords.pos)
         }
       } catch { /* fallback to current selection */ }
-      uploadAndInsertImageFiles(editor.value, files)
+      if (images.length) uploadAndInsertImageFiles(editor.value, images)
+      if (attachments.length) {
+        const unsupported = attachments.filter(file => !isSupportedAttachmentFile(file))
+        if (unsupported.length) {
+          message.errorOnce(`不支持该文件类型：${unsupported.map(f => f.name || '未命名').join('、')}`)
+        }
+        const supported = attachments.filter(file => isSupportedAttachmentFile(file))
+        if (supported.length) toolbarRef.value?.enqueueAttachmentFiles?.(supported)
+      }
       return true
     },
-    handleKeyDown: (view, event) => handleEditorKeyDown(view, event)
+    handleKeyDown: (view, event) => handleEditorKeyDown(view, event),
+    handleClick: (view, pos, event) => handleEditorLinkClick(view, pos, event)
   },
   extensions: [
     // v21.109 tiptap 3.x：StarterKit 默认内置 Link/Underline/ListKeymap——本项目对

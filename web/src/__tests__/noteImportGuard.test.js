@@ -11,7 +11,7 @@ describe('isImportedNote 导入返回体形状闸门', () => {
   })
 
   it('历史缺陷体：未接线错误对象 → false（绝不当笔记插入）', () => {
-    expect(isImportedNote({ error: '桌面版尚未支持该功能（POST /notes/import）', code: 'DESKTOP_UNMAPPED' })).toBe(false)
+    expect(isImportedNote({ error: '导入失败', code: 'IMPORT_FAILED' })).toBe(false)
   })
 
   it('无 id / id 非法 → false', () => {

@@ -18,7 +18,7 @@ import { sanitizeNoteHtml } from './sanitize'
  * - **图片绝对化**：子路径部署下相对 src 序列化进 SVG 后按 data URL 的 base 解析会 404，
  *   统一 `new URL(src, location.href)` 绝对化（只改克隆副本，不动笔记数据）。
  * - 图片全同源（sanitize 白名单仅 /uploads/）→ 无跨域 canvas 污染问题；/uploads 鉴权
- *   走 cookie 通道，浏览器自动携带（desktop/Wails 同源同理）。
+ *   走 cookie 通道，浏览器自动携带。
  * - 图片不落盘、不进备份/配额；纯前端内存产物经 saveBlob 下载（与 MD 导出同通道）。
  */
 
@@ -291,7 +291,7 @@ export function buildPosterElement (opts) {
 }
 
 /**
- * blob 触发浏览器下载（与 MD 导出同通道；桌面壳 WebView2 行为一致）。
+ * blob 触发浏览器下载（与 MD 导出同通道）。
  * @param {Blob} blob
  * @param {string} filename
  */

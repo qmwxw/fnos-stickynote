@@ -110,7 +110,6 @@ import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import {
   Lock, Unlock, FolderOpened, CopyDocument, Clock, Delete, Download, Picture, Share
 } from '@element-plus/icons-vue'
-import { IS_DESKTOP } from '@/api/local/transport'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
 
 const props = defineProps({
@@ -156,31 +155,27 @@ const menuItems = computed(() => {
     { cmd: 'move', label: '移动到', icon: FolderOpened, divided: true },
     { cmd: 'copy', label: '复制到', icon: CopyDocument, divided: true }
   )
-  if (!IS_DESKTOP) {
-    items.push({
-      cmd: 'history',
-      label: '历史版本',
-      icon: Clock,
-      divided: true,
-      disabled: !!n.is_encrypted,
-      title: n.is_encrypted ? '解密后可用' : ''
-    })
-  }
+  items.push({
+    cmd: 'history',
+    label: '历史版本',
+    icon: Clock,
+    divided: true,
+    disabled: !!n.is_encrypted,
+    title: n.is_encrypted ? '解密后可用' : ''
+  })
   items.push(
     { cmd: 'delete', label: '删除', icon: Delete, danger: true, divided: true },
     { cmd: 'download', label: '下载', icon: Download, divided: true },
     { cmd: 'export-image', label: '导出长图', icon: Picture, divided: true }
   )
-  if (!IS_DESKTOP) {
-    items.push({
-      cmd: 'share',
-      label: '分享链接',
-      icon: Share,
-      divided: true,
-      disabled: !!n.is_encrypted,
-      title: n.is_encrypted ? '解密后可用' : ''
-    })
-  }
+  items.push({
+    cmd: 'share',
+    label: '分享链接',
+    icon: Share,
+    divided: true,
+    disabled: !!n.is_encrypted,
+    title: n.is_encrypted ? '解密后可用' : ''
+  })
   return items
 })
 

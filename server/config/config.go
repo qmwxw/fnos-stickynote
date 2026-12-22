@@ -44,7 +44,7 @@ func Load(port int, dataDir, webDir, uploadDir, shareDirs string) *Config {
 			}
 		}
 		if cfg.Port <= 0 {
-			cfg.Port = 13389
+			cfg.Port = 13390
 		}
 	}
 

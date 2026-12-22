@@ -11,7 +11,6 @@
 """
 import argparse
 import datetime
-import json
 import re
 import sys
 from pathlib import Path
@@ -25,7 +24,6 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "VERSION"
 MANIFEST_FILE = ROOT / "fnpack" / "manifest"
-WAILS_FILE = ROOT / "desktop" / "wails.json"
 NOTES_DIR = ROOT / "release-notes"
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -83,22 +81,13 @@ def check(tag: str | None) -> int:
             ok("VERSION == manifest.version")
         else:
             issue(f"版本漂移：VERSION={v} vs manifest={mv}")
-    if v and WAILS_FILE.is_file():
-        try:
-            wails_data = json.loads(WAILS_FILE.read_text(encoding="utf-8"))
-            wv = ((wails_data.get("info") or {}).get("productVersion") or "").strip()
-            if wv == v:
-                ok("VERSION == desktop/wails.json productVersion")
-            else:
-                issue(f"版本漂移：VERSION={v} vs desktop/wails.json={wv}")
-        except Exception as exc:
-            issue(f"desktop/wails.json 解析失败: {exc}")
     if v:
         p = notes_path(v)
         if p.is_file() and p.read_text(encoding="utf-8").strip():
             ok(f"release-notes/{v}.md 存在且非空")
         else:
             issue(f"release-notes/{v}.md 缺失或为空（发 Release 前必须先写好）")
+    # 个人版交付前必须完成全部开发与测试；release_publish 默认 dry-run，禁止提前发布。
     if tag:
         if tag == f"v{v}":
             ok(f"tag {tag} 与 VERSION 一致")
@@ -163,12 +152,13 @@ def prepare(target: str, dry_run: bool) -> int:
         NOTES_DIR.mkdir(parents=True, exist_ok=True)
         today = datetime.date.today().strftime("%Y%m%d")
         notes_path(nxt).write_text(
-            f"# Sticky note {nxt}\n\n"
+            f"# 个人笔记（StickyNote Personal）{nxt}\n\n"
             f"> 概述（一段话：本版核心内容）\n\n"
             f"## 变更\n\n- （从 CHANGELOG.md 当版章节提炼）\n\n"
             f"## 下载\n\n| 资产 | 说明 |\n|---|---|\n"
-            f"| StickyNote-{today}-{nxt}.fpk | fnOS 应用包 |\n"
-            f"| sticky-note-{nxt}-linux-amd64.tar.gz | Linux 裸机包 |\n\n"
+            f"| stickynote-personal-v{nxt}-fnos-amd64.fpk | fnOS 应用包（amd64） |\n"
+            f"| stickynote-personal-v{nxt}-fnos-arm64.fpk | fnOS 应用包（arm64） |\n"
+            f"| sticky-note-{nxt}-linux-amd64.tar.gz | Linux 备用二进制包（可选） |\n\n"
             f"## 校验\n\nSHA256 见 Release 附件 SHA256SUMS.txt。\n",
             encoding="utf-8")
         print(f"  ✅ 已创建 release-notes/{nxt}.md 骨架（发布前补全文案）")

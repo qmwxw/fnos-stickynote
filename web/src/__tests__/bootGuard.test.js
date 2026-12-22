@@ -34,7 +34,7 @@ describe('utils/bootGuard（v21.195）', () => {
     expect(g).not.toBeNull()
     expect(g.querySelector('.boot-title').textContent).toContain('启动失败')
     expect(g.querySelector('.boot-hint').textContent).toContain('Unexpected token')
-    expect(g.querySelector('.boot-hint').textContent).toContain('sticky-note-data')
+    expect(g.querySelector('.boot-hint').textContent).toContain('重新加载')
   })
 
   it('挂载失败：重新加载出口可见且是纯 <a href>（JS 全挂也能自救）', () => {

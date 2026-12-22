@@ -76,8 +76,13 @@ describe('detectBase', () => {
     expect(detectBase()).toBe('/app/stickynote')
   })
 
-  it('两者都没有且路径非目录形态时保守回根（不猜错）', () => {
+  it('网关前缀 /app/<name> 在深路由下也能推导', () => {
     setPath('/app/stickynote/login')
+    expect(detectBase()).toBe('/app/stickynote')
+  })
+
+  it('两者都没有且路径非目录形态时保守回根（不猜错）', () => {
+    setPath('/login')
     expect(detectBase()).toBe('')
   })
 })

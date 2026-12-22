@@ -6,12 +6,11 @@
     python scripts/sync_version.py 2.6.6 --dry-run
     python scripts/sync_version.py 2.6.6
 
-只同步纯元数据（VERSION / fnpack manifest / desktop wails productVersion /
-交接包根 VERSION / 公共 overlay manifest）。changelog 必须人工编写，避免自动
+只同步纯元数据（VERSION / fnpack manifest / 交接包根 VERSION /
+公共 overlay manifest）。changelog 必须人工编写，避免自动
 生成发布文案造成事实漂移。
 """
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
@@ -19,7 +18,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-R\d+)?$")
 MANIFEST_RE = re.compile(r"^(version\s*=\s*)(\S+)\s*$", re.M)
-WAILS_RE = re.compile(r"(\"productVersion\"\s*:\s*\")([^\"]+)(\")")
 
 
 def replace(path, pattern, repl, label, changes, dry_run):
@@ -39,10 +37,7 @@ def replace(path, pattern, repl, label, changes, dry_run):
 
 def write(path, content, dry_run):
     if not dry_run:
-        if path.suffix == ".json":
-            path.write_text(content, encoding="utf-8", newline="\n")
-        else:
-            path.write_text(content, encoding="utf-8", newline="\n")
+        path.write_text(content, encoding="utf-8", newline="\n")
 
 
 def main():
@@ -74,18 +69,6 @@ def main():
     else:
         raise SystemExit(f"⛔ missing {manifest_path}")
 
-    # desktop wails.json：保留格式，只替换 productVersion 字面量。
-    wails_path = ROOT / "desktop" / "wails.json"
-    if not wails_path.is_file():
-        raise SystemExit(f"⛔ missing {wails_path}")
-    text = wails_path.read_text(encoding="utf-8-sig")
-    new_text, count = WAILS_RE.subn(rf"\g<1>{version}\g<3>", text, count=1)
-    if count == 0:
-        raise SystemExit(f"⛔ wails.json productVersion not found")
-    if new_text != text:
-        changes.append((wails_path, new_text))
-        print(f"  {'would update' if args.dry_run else 'updated'} wails.json: {wails_path}")
-
     # 交接包根 VERSION（本地存在才同步）。
     base_root = ROOT.parent
     handover_version = base_root / "VERSION"
@@ -105,10 +88,6 @@ def main():
     if not args.dry_run:
         for path, content in changes:
             write(path, content, args.dry_run)
-        # JSON 重新解析校验，防止写坏 wails.json。
-        parsed = json.loads(wails_path.read_text(encoding="utf-8-sig"))
-        if parsed["info"]["productVersion"] != version:
-            raise SystemExit("⛔ wails.json productVersion mismatch after write")
 
     print("SYNC_VERSION OK")
     return 0

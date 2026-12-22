@@ -14,14 +14,7 @@ release/
 server/static/dist/*
 !server/static/dist/index.html
 web/dist/
-web/dist-desktop/
 web/release/
-desktop/build/bin/
-desktop/build/release/
-desktop/build/webview2-runtime/
-desktop/build/windows/installer/tmp/
-desktop/frontend/dist/*
-!desktop/frontend/dist/index.html
 
 # Dependencies
 node_modules/
@@ -48,7 +41,6 @@ server/sticky-note
 server/sticky-note-server
 server/sticky-note-linux-amd64*
 server/*.exe
-desktop/build/bin/*.exe
 *.fpk
 *.tar
 *.tar.gz

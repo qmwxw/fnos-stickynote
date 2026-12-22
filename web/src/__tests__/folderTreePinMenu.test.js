@@ -135,8 +135,7 @@ describe('2.7.1 三级文件夹 store 与菜单交互', () => {
     const wUser = mount(UserContextMenu, {
       props: {
         visible: true,
-        user: { username: 'admin', role: 'admin' },
-        isDesktop: false
+        user: { username: 'admin', role: 'admin' }
       },
       global: { stubs: { Teleport: true, ElIcon: true } }
     })

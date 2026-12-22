@@ -12,7 +12,6 @@ import { noteDragState, registerFolderGroupExpander, unregisterFolderGroupExpand
 import { message } from '@/utils/message'
 import { useConfigStore } from '@/stores/config'
 import { showAbout } from '@/composables/useAbout'
-import { IS_DESKTOP } from '@/api/local/transport'
 
 export function useAppSidebar() {
   const router = useRouter()
@@ -247,7 +246,6 @@ export function useAppSidebar() {
   })
 
   return {
-    IS_DESKTOP,
     router,
     route,
     auth,

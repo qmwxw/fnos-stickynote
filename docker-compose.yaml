@@ -1,20 +1,30 @@
-version: '3.8'
+# 个人笔记（StickyNote Personal）Docker 备用部署。
+# 独立容器/端口 13390/数据卷 ./data，与官方 StickyNote（13389）并存互不冲突。
+# 安全边界：默认免登录，任何能访问该端口的人都可读写全部笔记；仅用于可信局域网、
+# 受控网关或 VPN，禁止直接映射到公网。需要登录/多用户模式时设置 PERSONAL_MODE=0。
 services:
-  sticky-note:
-    # 发布面镜像（Docker Hub：davyang/sticky-note，CI tag v* 自动发布）——用法：
-    #   STICKY_NOTE_VERSION=$(cat VERSION) docker compose up -d
-    # 纪律：生产消费必须钉具体版本，禁用 :latest 显式消费；镜像随 VERSION 递增
-    image: davyang/sticky-note:${STICKY_NOTE_VERSION:-2.2.1}
-    pull_policy: always
-    container_name: sticky-note
+  stickynote-personal:
+    build:
+      context: .
+      args:
+        VERSION: ${STICKYNOTE_PERSONAL_VERSION:-2.7.6}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    image: stickynote-personal:${STICKYNOTE_PERSONAL_VERSION:-2.7.6}
+    container_name: stickynote-personal
     ports:
-      - "13389:13389"
+      - "13390:13390"
     volumes:
       - ./data:/app/data
     environment:
-      - PORT=13389
+      - PERSONAL_MODE=1
+      - PORT=13390
       - DATA_DIR=/app/data
-      # JWT_SECRET 留空即可：程序未设置时自动生成随机密钥并持久化到 .jwt_secret（0600）
-      # 如需固定密钥（多副本共享会话），请自行生成：openssl rand -hex 32
+      # JWT_SECRET 留空即可：首次启动自动生成随机密钥并持久化到 data/.jwt_secret（0600）
       - TZ=Asia/Shanghai
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:13390/api/health || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
     restart: unless-stopped

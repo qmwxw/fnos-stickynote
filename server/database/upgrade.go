@@ -194,6 +194,8 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 			user_id INTEGER NOT NULL,
 			size INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT NOT NULL DEFAULT '',
+			original_name TEXT NOT NULL DEFAULT '',
+			mime TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`,

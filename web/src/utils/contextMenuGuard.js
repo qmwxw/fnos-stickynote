@@ -1,5 +1,5 @@
 /**
- * contextMenuGuard.js —— v2.7.3-3 全局浏览器原生右键菜单守卫（方案 A，Web + Windows 桌面统一生效）。
+ * contextMenuGuard.js —— v2.7.3-3 全局浏览器原生右键菜单守卫（方案 A，Web 端统一生效）。
  *
  * 设计原则：
  * - 在冒泡阶段拦截浏览器默认右键菜单（不 stopPropagation），确保应用内自绘右键菜单

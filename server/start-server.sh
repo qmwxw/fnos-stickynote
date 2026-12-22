@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# 停止13389端口的服务
-echo "Stopping any existing service on port 13389..."
-PID=$(lsof -t -i :13389)
+# 停止13390端口的服务
+echo "Stopping any existing service on port 13390..."
+PID=$(lsof -t -i :13390)
 if [ -n "$PID" ]; then
   kill $PID
   echo "Stopped existing service (PID: $PID)"
@@ -10,5 +10,5 @@ if [ -n "$PID" ]; then
 fi
 
 # 启动服务
-echo "Starting Notepad server..."
+echo "Starting StickyNote Personal server..."
 go run main.go

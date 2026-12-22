@@ -350,8 +350,23 @@
         v-html="IC.image"
       />
     </button>
-    <button class="tb-btn" title="上传附件" :disabled="attachmentBusy" @mousedown.prevent @click="attachmentInput?.click()">📎</button>
-    <input ref="attachmentInput" type="file" multiple style="display:none" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.7z,.rar,.txt,.md,.csv,.json,.mp3,.wav,.mp4,.mov,.m4a,.webm" @change="handleAttachmentSelect">
+    <button
+      class="tb-btn"
+      title="上传附件（支持多选、拖拽、失败重试）"
+      :disabled="attachmentBusy"
+      @mousedown.prevent
+      @click="attachmentInput?.click()"
+    >
+      📎
+    </button>
+    <input
+      ref="attachmentInput"
+      type="file"
+      multiple
+      style="display:none"
+      :accept="ATTACHMENT_ACCEPT"
+      @change="handleAttachmentSelect"
+    >
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('blockquote') }"
@@ -606,6 +621,13 @@
       style="display:none"
       @change="handleImageSelect"
     >
+    <AttachmentUploadQueue
+      :tasks="attachmentTasks"
+      :done-count="attachmentDoneCount"
+      :can-retry="canRetryAttachmentTask"
+      @clear="clearFinishedAttachmentTasks"
+      @retry="retryAttachmentTask"
+    />
   </div>
 </template>
 
@@ -615,14 +637,21 @@
 // （script 体机械搬移，零行为变化）；本文件保留模板 + scoped 样式 + 模板直接引用的
 // IC/FONTS/FONT_SIZES/ColorPicker。editor 实例与工具栏重渲染 tick 仍由父组件传入
 // （editor 非响应式，事务后父组件递增 toolbarTick → computeds 依赖 tick 失效重算）。
-import { ref } from 'vue'
-import api from '@/api/request'
+import { ref, computed } from 'vue'
 import { message } from '@/utils/message'
 import ColorPicker from '../ColorPicker.vue'
 import TableGridPicker from './TableGridPicker.vue'
+import AttachmentUploadQueue from './AttachmentUploadQueue.vue'
 import { IC } from './icons'
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from './constants'
 import { useToolbarController } from './useToolbarController'
+import {
+  ATTACHMENT_ACCEPT,
+  insertAttachmentCard,
+  isEditorUsableForUpload,
+  isSupportedAttachmentFile,
+  uploadAttachmentFile
+} from './attachmentUpload'
 
 const props = defineProps({
   editor: {
@@ -645,25 +674,102 @@ const props = defineProps({
 })
 
 const attachmentInput = ref(null)
-const attachmentBusy = ref(false)
+const attachmentTasks = ref([])
+let attachmentTaskSeq = 0
+const attachmentBusy = computed(() => attachmentTasks.value.some(t => t.status === 'uploading'))
+const attachmentDoneCount = computed(() => attachmentTasks.value.filter(t => t.status === 'done').length)
+
+function canRetryAttachmentTask (task) {
+  return task.status === 'error' && task.retryable && isEditorUsableForUpload(task.editor)
+}
+
+async function runAttachmentTask (task) {
+  task.status = 'uploading'
+  task.progress = 0
+  task.error = ''
+  task.retryable = false
+  try {
+    const meta = await uploadAttachmentFile(task.file, {
+      onProgress: (p) => { task.progress = p }
+    })
+    if (!isEditorUsableForUpload(task.editor)) {
+      task.status = 'error'
+      task.retryable = false
+      task.error = '笔记已切换，未插入'
+      message.info('笔记已切换，该附件未插入，请在原笔记中重新上传')
+      return
+    }
+    if (!insertAttachmentCard(task.editor, meta)) {
+      task.status = 'error'
+      task.retryable = false
+      task.error = '编辑器不可用'
+      return
+    }
+    task.progress = 100
+    task.status = 'done'
+  } catch (err) {
+    task.status = 'error'
+    task.retryable = true
+    task.error = err?.response?.data?.error || err?.message || '附件上传失败'
+    message.errorOnce(task.error)
+  }
+}
+
+async function enqueueAttachmentFiles (files) {
+  const list = Array.from(files || [])
+  if (!list.length) return
+  const editorAtStart = props.editor
+  const tasks = []
+  for (const file of list) {
+    if (!isSupportedAttachmentFile(file)) {
+      message.errorOnce(`不支持该文件类型：${file.name || ''}`)
+      continue
+    }
+    const task = {
+      id: ++attachmentTaskSeq,
+      file,
+      name: file.name || '附件',
+      size: file.size || 0,
+      status: 'uploading',
+      progress: 0,
+      error: '',
+      retryable: false,
+      editor: editorAtStart
+    }
+    attachmentTasks.value.push(task)
+    tasks.push(task)
+  }
+  for (const task of tasks) {
+    if (task.editor !== props.editor) {
+      task.status = 'error'
+      task.error = '笔记已切换，未插入'
+      task.retryable = false
+      continue
+    }
+    await runAttachmentTask(task)
+  }
+}
+
 async function handleAttachmentSelect(event) {
   const files = Array.from(event.target.files || [])
   event.target.value = ''
-  attachmentBusy.value = true
-  try {
-    for (const file of files) {
-      try {
-        const form = new FormData()
-        form.append('file', file)
-        const { data } = await api.post('/upload', form)
-        if (!/^\/uploads\/[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/.test(data?.url || '')) throw new Error('附件上传失败')
-        props.editor.chain().focus().insertContent({ type: 'paragraph', content: [{ type: 'text', text: '📎 ' + file.name, marks: [{ type: 'link', attrs: { href: data.url } }] }] }).run()
-      } catch (err) {
-        message.errorOnce(err?.response?.data?.error || err.message || '附件上传失败')
-      }
-    }
-  } finally { attachmentBusy.value = false }
+  await enqueueAttachmentFiles(files)
 }
+
+async function retryAttachmentTask (task) {
+  if (!canRetryAttachmentTask(task)) {
+    task.retryable = false
+    task.error = '笔记已切换，无法重试'
+    return
+  }
+  await runAttachmentTask(task)
+}
+
+function clearFinishedAttachmentTasks () {
+  attachmentTasks.value = attachmentTasks.value.filter(t => t.status === 'uploading' || t.status === 'error')
+}
+
+defineExpose({ enqueueAttachmentFiles })
 
 const emit = defineEmits(['toggle-search', 'open-shortcuts'])
 

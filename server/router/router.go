@@ -78,6 +78,7 @@ func Setup(uploadDir string, webDir string) http.Handler {
 	r.GET("/health", handler.Health)
 	r.POST("/mcp", middleware.RateLimit(10, 20), middleware.MaxBodySize(16<<20), handler.MCP)
 	r.GET("/mcp", func(c *gin.Context) { c.Status(http.StatusMethodNotAllowed) })
+	r.DELETE("/mcp", func(c *gin.Context) { c.Status(http.StatusMethodNotAllowed) })
 
 	// 上传文件受保护访问（v20.7）：替换旧 r.Static 公开路由
 	r.GET("/uploads/:name", middleware.RequireAuth(), handler.ServeUpload)
@@ -178,6 +179,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.PUT("/notes/:id/pin", handler.PinNote)
 		// 配额（v19.1）：返回当前用户的笔记数/存储占用/上限
 		auth.GET("/quota", handler.GetQuota)
+		// 通用附件管理：分页列表（含关联笔记）与安全删除（引用中拒绝删除）
+		auth.GET("/attachments", handler.ListAttachments)
+		auth.DELETE("/attachments/:filename", handler.DeleteAttachment)
 		// 笔记加密（v20.0）：加锁/解锁/验证密码
 		auth.PUT("/notes/:id/encrypt", handler.EncryptNote)
 		auth.DELETE("/notes/:id/encrypt", handler.DecryptNote)

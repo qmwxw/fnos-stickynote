@@ -1,9 +1,9 @@
 package database
 
-// redline23_upgradefilter_test.go —— 红线 23「Desktop 误执行 Server-only Migration」的**负向断言**。
+// redline23_upgradefilter_test.go —— 红线 23「本地库误执行 Server-only Migration」的**负向断言**。
 //
 // 台账原缺口：桌面**有意**跑服务端迁移栈且钉版 localstoreAppVersion="1.0.174"
-// （desktop/startup_localstore.go:32,93），升级防降级与超版本 skip 均存在
+// 本地库启动链，升级防降级与超版本 skip 均存在
 // （database/upgrade.go:47-64），但**全部只有正例、无一条负向断言** —— 坑仅记于 README。
 // 也就是说：若有人把 `u.version > appVersion` 的 skip 改成 `<`，测试**全绿**；
 // 若把防降级检查删掉，测试**也全绿**。这是「护栏没有牙齿」。

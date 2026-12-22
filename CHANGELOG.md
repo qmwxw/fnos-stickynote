@@ -6,9 +6,18 @@
 
 ## 2.7.6
 
+### 个人笔记（StickyNote Personal 发行版）
+
+- 独立标识 `stickynote-personal`、显示名「个人笔记」、网关前缀 `/app/stickynote-personal`、默认端口 `13390`，可与官方 StickyNote 并存且不共享端口/目录/数据。
+- 默认免登录个人模式：复用稳定内部账号与既有单用户数据库；多用户库未配置账号时拒绝猜测（503）并支持 `PERSONAL_USER_ID`；`PERSONAL_MODE=0` 可恢复标准登录/多用户模式。直接 TCP 仅接受私有/链路本地来源，默认拒绝回环，不信任转发头，并拒绝显式跨站浏览器请求。
+- 原生 Streamable HTTP MCP 端点 `/mcp`，免 Token/API Key/鉴权头，提供 32 个覆盖笔记、文件夹、标签、历史、回收站、批量操作与附件的工具，严格校验 schema 与乐观锁版本，复用加密/文件夹锁/配额/归属/回收站规则；附件 base64 上限 8 MiB。
+- 完整通用附件管理：扩展名白名单（排除 HTML/SVG/JS/CSS）、原始文件名/UUID/大小/MIME/SHA256/归属元数据、安全下载头与 RFC 5987 中文文件名、PDF/文本沙箱预览、前端多选/拖拽/队列/重试/卡片，以及对应备份恢复。
+- 移除 Windows/macOS/Wails 独立桌面客户端及相关构建链；飞牛桌面图标仅作为 Web 入口。主要交付改为飞牛 FPK（Linux amd64/arm64），Docker 作为备用部署。
+- CI 增加个人模式端到端冒烟与手动 FPK 构建工作流；Docker 工作流仅本地校验，不自动推送镜像或发布正式版本。
+
 - Public IPv6 listener disabled by default (`listen_ipv6=false`): the server now binds IPv4 (`tcp4 0.0.0.0:<port>`) plus the fnOS gateway unix socket (`app.sock`) by default, eliminating accidental public IPv6 port exposure on NAS devices while keeping fnOS App / FN Connect / LAN IPv4 access unaffected.
 - Hot-toggle IPv6 listener with explicit risk confirmation: administrators can enable or disable `listen_ipv6` anytime under **System Config → All Configs** (`/admin-configs`) without restarting the app; the IPv6 listener runs independently with `IPV6_V6ONLY=1` so toggling never interrupts IPv4 traffic, and enabling requires acknowledging an explicit security risk warning.
-- Container healthcheck alignment: updated `Dockerfile` and `build-docker.sh` `HEALTHCHECK` URLs to `http://127.0.0.1:13389/api/health` for deterministic IPv4 loopback probing.
+- Container healthcheck alignment: updated `Dockerfile` and `build-docker.sh` `HEALTHCHECK` URLs to `http://127.0.0.1:13390/api/health` for deterministic IPv4 loopback probing (personal edition port).
 - No breaking schema changes, no new runtime dependencies.
 
 ## 2.7.5

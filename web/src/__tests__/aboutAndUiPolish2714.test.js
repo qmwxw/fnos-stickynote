@@ -3,16 +3,7 @@ import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const openReleasePageMock = vi.fn()
 const apiGetMock = vi.fn()
-
-vi.mock('@/api/local/transport', () => ({
-  IS_DESKTOP: false
-}))
-
-vi.mock('@/api/local/desktopApi', () => ({
-  openReleasePage: (...args) => openReleasePageMock(...args)
-}))
 
 vi.mock('@/api/request', () => ({
   default: {
@@ -73,10 +64,11 @@ describe('2.7.1-4 关于弹窗 GitHub 入口与 UI 样式优化', () => {
     expect(githubBtn.exists()).toBe(true)
     expect(githubBtn.attributes('aria-label')).toBe('访问 GitHub 公开仓库')
 
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     await githubBtn.trigger('click')
-    expect(openReleasePageMock).toHaveBeenCalledTimes(1)
-    expect(openReleasePageMock).toHaveBeenCalledWith(GITHUB_REPO_URL)
-    expect(GITHUB_REPO_URL).toBe('https://github.com/yangzhenwei777/fnos-stickynote')
+    expect(openSpy).toHaveBeenCalledTimes(1)
+    expect(openSpy).toHaveBeenCalledWith(GITHUB_REPO_URL, '_blank', 'noopener,noreferrer')
+    expect(GITHUB_REPO_URL).toBe('https://github.com/qmwxw/fnos-stickynote')
     // 点外链不强制关闭弹窗
     expect(aboutVisible.value).toBe(true)
 
@@ -86,7 +78,8 @@ describe('2.7.1-4 关于弹窗 GitHub 入口与 UI 样式优化', () => {
 
     // 直接调用 openGithubRepo / closeAbout 契约
     openGithubRepo()
-    expect(openReleasePageMock).toHaveBeenCalledTimes(2)
+    expect(openSpy).toHaveBeenCalledTimes(2)
+    openSpy.mockRestore()
     closeAbout()
     expect(aboutVisible.value).toBe(false)
 

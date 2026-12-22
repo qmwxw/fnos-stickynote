@@ -1,11 +1,8 @@
 import { ref } from 'vue'
 import { TextSelection } from '@tiptap/pm/state'
 import { message } from '@/utils/message'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { readDesktopClipboardText, readDesktopClipboardPayload } from '@/api/local/desktopNativeFile'
 import { inspectHtmlImages, MIME_TO_EXT } from '@/utils/imageDetect'
 import { uploadAndInsertImageFiles, pasteHtmlWithEmbeddedImages } from './imageUpload'
-import { isMarkdownPaste, mdToHtml } from './pasteMarkdown'
 import {
   hasMultiSelection,
   extractMultiSelectionText,
@@ -94,12 +91,6 @@ export function useEditorContextMenu (editor, onOpenSearch) {
   }
 
   async function readPlainClipboardText () {
-    if (IS_DESKTOP) {
-      try {
-        const text = await readDesktopClipboardText()
-        if (typeof text === 'string') return { ok: true, text }
-      } catch { /* fallback below */ }
-    }
     try {
       if (navigator?.clipboard?.readText) {
         const text = await navigator.clipboard.readText()
@@ -179,36 +170,6 @@ export function useEditorContextMenu (editor, onOpenSearch) {
         return
       }
       case 'paste': {
-        if (IS_DESKTOP) {
-          try {
-            const payload = await readDesktopClipboardPayload()
-            if (payload?.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
-              for (const url of payload.urls) {
-                ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
-              }
-              if (payload.skipped_files > 0) {
-                message.info(`已跳过 ${payload.skipped_files} 个不支持或超限的剪贴板文件`)
-              }
-              return
-            }
-            if (payload?.kind === 'text' && payload.text) {
-              if (isMarkdownPaste(payload.text)) {
-                const html = mdToHtml(payload.text)
-                ed.chain().focus().insertContent(html !== payload.text ? html : payload.text).run()
-              } else {
-                ed.chain().focus().insertContent(payload.text).run()
-              }
-              return
-            }
-            if (payload?.skipped_files > 0) {
-              message.warning('剪贴板文件格式不受支持或超出大小限制')
-              ed.commands.focus()
-              return
-            }
-            ed.commands.focus()
-            return
-          } catch { /* fallback below */ }
-        }
         try {
           if (navigator?.clipboard?.read) {
             const clipItems = await navigator.clipboard.read()

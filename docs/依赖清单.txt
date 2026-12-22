@@ -1,5 +1,5 @@
 ================================================================================
-Sticky note 依赖清单（SBOM）— StickyNote-2.7.6（v? / VERSION 2.7.6）
+个人笔记依赖清单（SBOM）— stickynote-personal-2.7.6（v? / VERSION 2.7.6）
 ================================================================================
 生成日期：2026-12-22
 生成器：scripts/sbom_gate.py --gen（本文件由脚本生成，请勿手改；依赖有变动请重跑并同步交付面副本）
@@ -8,7 +8,7 @@ Sticky note 依赖清单（SBOM）— StickyNote-2.7.6（v? / VERSION 2.7.6）
   npm：web/package.json 声明区间 + node_modules 实装版本 → 44 项直接依赖（27 dependencies + 17 devDependencies）
 
 【对比口径】与上一版对比须**逐包比名称与区间**，行数相等不等于零变更；本清单由 `scripts/sbom_gate.py --check` 与权威树交叉核对（CI backend job 常驻）。
-【范围】NAS fpk 交付面（server + web）。desktop 模块（Wails/x-crypto 等）依赖树由 CI 单列 `依赖清单-desktop.txt`（artifact），不入本清单。
+【范围】个人笔记交付面（server + web，含 FPK 与 Docker 备用部署），无独立桌面客户端依赖树。
 ================================================================================
 
 

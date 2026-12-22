@@ -149,17 +149,17 @@ func SyncUpload(c *gin.Context) {
 	}
 	defer src.Close()
 	if isImage {
-	if _, verr := app.ValidateImageStream(ext, src); verr != nil {
-		switch {
-		case errors.Is(verr, app.ErrImageTooLargeDim):
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension), "code": syncspec.CodeBatchProtocol})
-		case errors.Is(verr, app.ErrImageCorrupt):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝", "code": syncspec.CodeBatchProtocol})
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+		if _, verr := app.ValidateImageStream(ext, src); verr != nil {
+			switch {
+			case errors.Is(verr, app.ErrImageTooLargeDim):
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension), "code": syncspec.CodeBatchProtocol})
+			case errors.Is(verr, app.ErrImageCorrupt):
+				c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝", "code": syncspec.CodeBatchProtocol})
+			default:
+				c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+			}
+			return
 		}
-		return
-	}
 	}
 	// magic 嗅探消费了前 512B，重开全量流做哈希落盘。
 	src2, err := file.Open()
@@ -199,7 +199,12 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	if !exists {
-		if err := model.RecordUploadHashed(name, uid, file.Size, computed); err != nil {
+		originalName := sanitizeSyncOriginalName(strings.TrimSpace(c.PostForm("original_name")), name)
+		mimeType := app.AttachmentMIME(ext)
+		if isImage {
+			mimeType = app.AllowedUploadExts[ext]
+		}
+		if err := model.RecordUploadWithMeta(name, uid, file.Size, computed, originalName, mimeType); err != nil {
 			_ = os.Remove(savePath)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "记录上传文件失败", "code": "INTERNAL"})
 			return
@@ -218,6 +223,20 @@ func SyncUpload(c *gin.Context) {
 // checkAttachmentRefs push 校验（ADR-004 R3）：payload refs 必须已在服务端存在且归属本人。
 // 返回缺失清单；非空时 op 以 ATTACHMENT_NOT_FOUND 拒绝且**不登记 op**（同 op_id 可在
 // 客户端重传后原样重试——op_id 幂等语义不被结构性失败消费，R3 自恢复路径的前提）。
+func sanitizeSyncOriginalName(name, fallback string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.Trim(name, ". ")
+	if name == "" || name == "." || name == ".." {
+		return fallback
+	}
+	return name
+}
+
 func checkAttachmentRefs(uid int64, refs []syncspec.AttachmentRef) []string {
 	var missing []string
 	for _, r := range refs {

@@ -20,7 +20,7 @@
          且必须内联（任何外部文件都可能正是加载失败的那一个）。
 
          ① 基址自举：把 <base href> 按「实际挂载点」钉好。
-            - fnOS Web 桌面：type:url + port 直连 http://host:13389/ → base = "/"
+            - fnOS Web 桌面：type:url + port 直连 http://host:13390/ → base = "/"
             - fnOS 手机 App / 远程访问：经网关 /app/<appname>/ 子路径加载 → base = "/app/<appname>/"
             旧口径把资源写成根绝对路径 /assets/…，子路径下被解析到宿主根 → 飞牛主站
             回 404 + text/html → <script type="module"> MIME 不符被拒 → Vue 永不挂载。

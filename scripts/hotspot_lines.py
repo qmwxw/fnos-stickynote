@@ -4,7 +4,7 @@
 
 单一事实源位于 src/scripts/hotspot_lines.py（CI 与本地 tools/ 包装器共用）：
   1. 扫描 web/src 下全部 *.vue（软上限 800 行）
-  2. 扫描 server/ 与 desktop/ 下全部非测试 *.go（排除 *_test.go；软上限 700 行）
+  2. 扫描 server/ 下全部非测试 *.go（排除 *_test.go；软上限 700 行）
   3. 实测行数超限且未在 docs/技术债清单.md「索引」表登记（类别=巨型文件，状态!=已偿还）→ FAIL
   4. 已登记文件行数与清单登记值漂移 → WARN（提示刷新，不阻断）
   5. 豁免登记文件缺少「文件行数豁免登记」注释 → WARN（仅提醒，不阻断）
@@ -32,12 +32,11 @@ SRC_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_SRC = os.path.join(SRC_ROOT, "web", "src")
 GO_DIRS = [
     os.path.join(SRC_ROOT, "server"),
-    os.path.join(SRC_ROOT, "desktop"),
 ]
 TD_FILE = os.path.join(SRC_ROOT, "docs", "技术债清单.md")
 
 SKIP_DIRS = {
-    "node_modules", "dist", "dist-desktop", "build", "release",
+    "node_modules", "dist", "build", "release",
     "vendor", "static", "frontend", ".git", "__pycache__",
 }
 

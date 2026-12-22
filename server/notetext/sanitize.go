@@ -1,11 +1,8 @@
 // Package notetext —— 笔记文本的**纯逻辑**转换与消毒（零 gin 依赖）。
 //
-// 为什么单独成包：同一套「文件 → 笔记(title, html)」管线要被**两个宿主**复用：
-//   - 服务端在线导入：server/handler.ImportFile（HTTP multipart）
-//   - 桌面离线导入：desktop.LocalService.ImportNote（Wails Binding）
-//
-// 放在 handler 里会让桌面为了两个纯函数拖入 gin/HTTP 栈；各自复制一份则必然漂移。
-// 因此把与传输层无关的部分下沉到本包，handler 保留同名薄封装（既有调用点与测试零改动）。
+// 为什么单独成包：同一套「文件 → 笔记(title, html)」管线与内容消毒规则需要被多个
+// 传输/调用层复用（HTTP 导入 handler、MCP 工具与导出路径）。放在 handler 里会把业务
+// 逻辑与 gin/HTTP 栈耦合；因此把与传输层无关的部分下沉到本包，handler 保留同名薄封装。
 //
 // 内容纪律：本包代码自 server/handler/sanitize.go 与 markdown.go **原样搬移**，
 // 语义与输出逐字节不变（搬移保真由 server/handler 既有测试继续把关）。
@@ -101,6 +98,7 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	// 链接：仅安全协议 + 站内相对路径
 	p.AllowElements("a")
 	p.AllowAttrs("href").OnElements("a")
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^sn-attachment-card$`)).OnElements("a")
 	p.AllowURLSchemes("http", "https", "mailto")
 	p.AllowRelativeURLs(true)
 

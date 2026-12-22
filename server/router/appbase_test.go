@@ -31,6 +31,7 @@ func TestAppBasePrefix(t *testing.T) {
 		{"根上传图片", "/uploads/x.png", "", ""},
 
 		{"子路径首页", "/app/stickynote/", "", "/app/stickynote"},
+		{"个人版子路径首页", "/app/stickynote-personal/", "", "/app/stickynote-personal"},
 		{"子路径前端路由", "/app/stickynote/login", "", "/app/stickynote"},
 		{"子路径深路由", "/app/stickynote/notes/123", "", "/app/stickynote"},
 		{"子路径静态资源", "/app/stickynote/assets/index-abc.js", "", "/app/stickynote"},

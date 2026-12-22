@@ -3,7 +3,7 @@
 
 借鉴 fn-knock release-finalize：固定交付件名单（多一件少一件都失败），
 生成机器可读的 release-manifest.json 与顶层 SHA256SUMS.txt（fpk + linux tar.gz 两行，
-与 notepad-fullstack-test L5 口径一致）。桌面件不在自动 Release 名单内（用户决策 2）。
+与 notepad-fullstack-test L5 口径一致）。个人版不包含桌面客户端资产；主交付为 FPK，备用二进制包可选。
 
 用法:
   python3 release_finalize.py --assets-dir DIR --version V --tag vX.Y.Z \
@@ -108,9 +108,9 @@ def selftest() -> int:
             except SystemExit as e:
                 failures.append(f"{desc}: 预期成功却失败: {e}")
 
-    good = dict(version="2.3.3", tag="v2.3.3", commit="a" * 40,
-                fpk_name="StickyNote-20261103-2.3.3.fpk",
-                tar_name="sticky-note-2.3.3-linux-amd64.tar.gz")
+    good = dict(version="2.7.6", tag="v2.7.6", commit="a" * 40,
+                fpk_name="stickynote-personal-v2.7.6-fnos-amd64.fpk",
+                tar_name="sticky-note-2.7.6-linux-amd64.tar.gz")
 
     expect_ok("正常路径", present=list(good[k] for k in ("fpk_name", "tar_name")), **good)
     expect_fail("缺 fpk 资产", present=[good["tar_name"]], **good)

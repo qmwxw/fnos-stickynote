@@ -35,7 +35,7 @@ setup_fixture() {
     # 管道缓冲区）。这里撑到同级尺寸，保证「grep -q 提前退出 → 上游 EPIPE」类竞态
     # 在自测中必现而非侥幸通过（2026-11-03 CI 演练 Broken pipe 事故回针）。
     {
-        printf 'appname               = stickynote\nversion               = 0.0.1\nplatform              = x86\ndesktop_uidir         = ui\nos_min_version        = 1.2.0\n'
+        printf 'appname               = stickynote-personal\nversion               = 0.0.1\nplatform              = x86\ndesktop_uidir         = ui\nos_min_version        = 1.2.0\n'
         i=1
         while [ "$i" -le 4000 ]; do
             printf 'checksum-file-%04d    = 0123456789abcdef0123456789abcdef\n' "$i"
@@ -65,6 +65,7 @@ setup_fixture() {
     cat > "${root}/fake-fnpack" <<'FNEOF'
 #!/bin/bash
 set -euo pipefail
+printf '%s\n' "$*" > "${FAKE_ARGS_FILE:-.fnpack-args}"
 case "${FAKE_MODE:-ok}" in
   wrong-platform)
     sed -i 's/^platform.*/platform              = arm/' manifest ;;
@@ -92,10 +93,12 @@ run_pack() {
     local root="$1"; shift
     local out
     out="$( \
-    VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote" \
+    VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote-personal" \
     ARCH="amd64" PLATFORM="x86" LABEL="fnos-amd64" \
     RELEASE_DIR="${root}/release/v0.0.1" SRC_ROOT="${root}" \
     FNPACK="${root}/fake-fnpack" VERIFY_FPK_BIN="${root}/fake-verify.sh" \
+    FNPACK_NOSIGN="${FNPACK_NOSIGN:-0}" \
+    FAKE_ARGS_FILE="${root}/.fnpack-args" \
       bash "${PACK}" 2>&1 )"
     local rc=$?
     printf '%s' "$out"
@@ -123,14 +126,14 @@ echo "===== 组包链自测（假 fnpack + 故障注入） ====="
 
 # 1) 正常路径
 setup_fixture "${WORK}/t1"
-if out="$(run_pack "${WORK}/t1")" && [ -f "${WORK}/t1/release/v0.0.1/stickynote-v0.0.1-fnos-amd64.fpk" ]; then
-    pass_case "正常路径产出 ${FPK_NAME:-stickynote}-v0.0.1-fnos-amd64.fpk"
+if out="$(run_pack "${WORK}/t1")" && [ -f "${WORK}/t1/release/v0.0.1/stickynote-personal-v0.0.1-fnos-amd64.fpk" ]; then
+    pass_case "正常路径产出 stickynote-personal-v0.0.1-fnos-amd64.fpk"
 else
     fail_case "正常路径失败：$(printf '%s' "$out" | tail -3 | tr '\n' '|')"
 fi
 
 # 1b) 授权文件必须随 fpk 分发
-fpk1="${WORK}/t1/release/v0.0.1/stickynote-v0.0.1-fnos-amd64.fpk"
+fpk1="${WORK}/t1/release/v0.0.1/stickynote-personal-v0.0.1-fnos-amd64.fpk"
 if [ -f "$fpk1" ]; then
     if tar -xOzf "$fpk1" app.tgz > "${WORK}/t1/app.tgz" 2>/dev/null \
        && tar -tzf "${WORK}/t1/app.tgz" | grep -Eq '^(\./)?LICENSE$' \
@@ -144,7 +147,7 @@ fi
 # 2) fnpack 篡改 platform → 核心后置断言拦截
 setup_fixture "${WORK}/t2"
 out="$( cd "${WORK}/t2" && \
-VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote" \
+VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote-personal" \
 ARCH="amd64" PLATFORM="x86" LABEL="fnos-amd64" \
 RELEASE_DIR="${WORK}/t2/release/v0.0.1" SRC_ROOT="${WORK}/t2" \
 FNPACK="${WORK}/t2/fake-fnpack" VERIFY_FPK_BIN="${WORK}/t2/fake-verify.sh" \
@@ -158,7 +161,7 @@ fi
 # 3) fnpack 多塞一个二进制 → server/ 唯一性断言拦截
 setup_fixture "${WORK}/t3"
 out="$( cd "${WORK}/t3" && \
-VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote" \
+VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote-personal" \
 ARCH="amd64" PLATFORM="x86" LABEL="fnos-amd64" \
 RELEASE_DIR="${WORK}/t3/release/v0.0.1" SRC_ROOT="${WORK}/t3" \
 FNPACK="${WORK}/t3/fake-fnpack" VERIFY_FPK_BIN="${WORK}/t3/fake-verify.sh" \
@@ -172,7 +175,7 @@ fi
 # 4) verify-fpk 失败 → 中止交付
 setup_fixture "${WORK}/t4"
 out="$( cd "${WORK}/t4" && \
-VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote" \
+VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote-personal" \
 ARCH="amd64" PLATFORM="x86" LABEL="fnos-amd64" \
 RELEASE_DIR="${WORK}/t4/release/v0.0.1" SRC_ROOT="${WORK}/t4" \
 FNPACK="${WORK}/t4/fake-fnpack" VERIFY_FPK_BIN="${WORK}/t4/fake-verify.sh" \
@@ -201,6 +204,30 @@ if grep -q '^version               = 0.0.1$' "${WORK}/t7/fnpack/manifest" \
     pass_case "源 fnpack/manifest 零改动（无 .bak 残留）"
 else
     fail_case "源 fnpack/manifest 被组包改动或残留 .bak"
+fi
+
+# 8) 未签名候选包模式：--nosign 必须透传给 fnpack，且仍走完整 verify
+setup_fixture "${WORK}/t8"
+if out="$(FNPACK_NOSIGN=1 run_pack "${WORK}/t8")" \
+   && [ -f "${WORK}/t8/release/v0.0.1/stickynote-personal-v0.0.1-fnos-amd64.fpk" ] \
+   && grep -q '^build --nosign$' "${WORK}/t8/.fnpack-args"; then
+    pass_case "FNPACK_NOSIGN=1 透传 --nosign 并产出候选包"
+else
+    fail_case "nosign 模式失败：$(printf '%s' "$out" | tail -3 | tr '\n' '|')"
+fi
+
+# 9) 只给 key 不给 cert → 前置失败，避免误用已导入证书或静默降级
+setup_fixture "${WORK}/t9"
+out="$(cd "${WORK}/t9" && \
+VERSION="0.0.1" APP_NAME="sticky-note" FPK_NAME="stickynote-personal" \
+ARCH="amd64" PLATFORM="x86" LABEL="fnos-amd64" \
+RELEASE_DIR="${WORK}/t9/release/v0.0.1" SRC_ROOT="${WORK}/t9" \
+FNPACK="${WORK}/t9/fake-fnpack" VERIFY_FPK_BIN="${WORK}/t9/fake-verify.sh" \
+FNPACK_KEY="${WORK}/t9/only.key" bash "${PACK}" 2>&1)"
+if [ $? -ne 0 ] && printf '%s' "$out" | grep -F "FNPACK_KEY 与 FNPACK_CERT 必须同时设置" >/dev/null; then
+    pass_case "签名参数不完整时明确拒绝"
+else
+    fail_case "不完整签名参数未按预期拒绝：$(printf '%s' "$out" | tail -2 | tr '\n' '|')"
 fi
 
 echo ""

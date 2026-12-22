@@ -17,6 +17,7 @@ export const useAuthStore = defineStore('auth', () => {
   // 会让本store 初始化中断 → 根组件渲染中断 → 纯白屏（2026-10-08 绿色版实证）。
   // readJSON 对毒值/非法 JSON 一律清键并回落 null，见 utils/storage.js。
   const user = ref(readJSON('user'))
+  const personalMode = ref(readJSON('personal_mode') === true)
 
   const isAuthenticated = computed(() => !!user.value)
   const isAdmin = computed(() => user.value?.role === 'admin')
@@ -38,6 +39,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function setPersonalMode(enabled) {
+    personalMode.value = !!enabled
+    try { localStorage.setItem('personal_mode', enabled ? 'true' : 'false') } catch { /* ignore */ }
+  }
+
   function clearAuth() {
     user.value = null
     clearTokens()
@@ -48,7 +54,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   // ⭐ v21.218（212 实机深度核查）：**仅写入展示态**，不碰 token、不改登出锁定。
   //
-  // 用途：桌面端 Go 侧会话有效（AuthStatus.logged_in=true）但前端展示态被清时，
   // 由 Go 随 AuthStatus 直下发的 session_user 直接恢复 UI。
   //
   // 为什么必须独立于 setAuth：
@@ -117,6 +122,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     user,
+    personalMode,
+    setPersonalMode,
     isAuthenticated,
     isAdmin,
     login,

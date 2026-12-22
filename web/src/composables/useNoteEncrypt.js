@@ -2,11 +2,7 @@ import { ref, computed } from 'vue'
 import { message } from '@/utils/message'
 import { encryptNote, decryptNote, verifyEncrypt, getNote } from '@/api/note'
 import api from '@/api/request'
-// v2.2.2 R2（桌面同步）：桌面壳内 /api 走 Wails 绑定、/notes/:id/export 未接线且
-// window.open 在壳内只弹空窗（Wails 不处理 NewWindowRequested）——桌面下载改走桥接；
-// blob 落盘通道与长图导出共用 saveBlobDownload（WebView2 原生下载行为，两端一致）。
-import { IS_DESKTOP } from '@/api/local/transport'
-import { exportNoteMD } from '@/api/local/desktopApi'
+// blob 落盘通道与长图导出共用 saveBlobDownload。
 import { saveBlobDownload } from '@/utils/notePoster'
 
 /**
@@ -128,19 +124,11 @@ export function useNoteEncrypt(currentNote, syncNoteInList, onExportImage) {
     }
   }
 
-  // v2.2.2 R2 下载通道统一：
-  //   桌面 → 桥接 ExportNoteMD（导出面在壳内不可达，见 desktop/export_bindings.go）
-  //   Web  → GET/POST /notes/:id/export 走 axios blob（鉴权头随请求、文件名确定，
-  //          且与非加密旧实现 window.open 相比不再依赖弹窗与 Cookie 通道）
+  // 下载走 GET/POST /notes/:id/export 的 axios blob（鉴权头随请求、文件名确定）
   async function downloadNoteFile(password) {
     const id = currentNote.value.id
     const filename = (currentNote.value.title || '未命名') + '.md'
     try {
-      if (IS_DESKTOP) {
-        const md = await exportNoteMD(id, password)
-        saveBlobDownload(new Blob([md], { type: 'text/markdown;charset=utf-8' }), filename)
-        return
-      }
       const resp = password
         ? await api.post('/notes/' + id + '/export', { password }, { responseType: 'blob' })
         : await api.get('/notes/' + id + '/export', { responseType: 'blob' })

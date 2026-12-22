@@ -10,7 +10,7 @@
 ### 备份内容（对比 v21.89 只备 DB 的缺口，M-04）：
 ###   1. data/notepad.db（SQLite 主库）
 ###   2. data/notepad.db-wal / -shm（WAL 边车文件，直接 cp 主库不带它们会丢最近事务）
-###   3. upload/（用户附件，升级不应丢）
+###   3. data/upload/（当前默认附件目录）与旧版 upload/（历史兼容目录），升级不应丢
 ###   4. .jwt_secret（丢失会导致重启后全部 token 失效、用户被强制下线）
 ###
 ### 校验：备份后尝试 sqlite3 PRAGMA integrity_check（VM 上有 sqlite3 时）；
@@ -34,7 +34,7 @@ fi
 # v21.58 P6 沿用：mktemp -d 安全创建唯一目录（防预测目录名 symlink/race）；
 # v21.52 P14 沿用：备份含用户笔记与账户数据，目录 700 / 文件 600。
 umask 077
-BACKUP_DIR="$(mktemp -d "${SHARE_ROOT}/sticky-note-upgrade-backup.XXXXXX")" || {
+BACKUP_DIR="$(mktemp -d "${SHARE_ROOT}/stickynote-personal-upgrade-backup.XXXXXX")" || {
   echo "错误：创建安全备份目录失败（阻断升级）" >&2
   exit 1
 }
@@ -86,11 +86,19 @@ else
   [ -f "${DB_FILE}-shm" ] && cp -- "${DB_FILE}-shm" "${BACKUP_DIR}/notepad.db-shm" && chmod 600 "${BACKUP_DIR}/notepad.db-shm"
 fi
 
-# 2. 附件目录（存在时整目录拷贝）
+# 2. 附件目录（存在时整目录拷贝）：当前默认 data/upload + 旧版兼容 upload。
+if [ -d "${TRIM_PKGVAR}/data/upload" ]; then
+  cp -r -- "${TRIM_PKGVAR}/data/upload" "${BACKUP_DIR}/data-upload" || {
+    rm -rf -- "${BACKUP_DIR}"
+    echo "错误：data/upload 附件目录备份失败（阻断升级）" >&2
+    exit 1
+  }
+  chmod 700 "${BACKUP_DIR}/data-upload"
+fi
 if [ -d "${TRIM_PKGVAR}/upload" ]; then
   cp -r -- "${TRIM_PKGVAR}/upload" "${BACKUP_DIR}/upload" || {
     rm -rf -- "${BACKUP_DIR}"
-    echo "错误：附件目录备份失败（阻断升级）" >&2
+    echo "错误：历史 upload 附件目录备份失败（阻断升级）" >&2
     exit 1
   }
   chmod 700 "${BACKUP_DIR}/upload"
@@ -121,7 +129,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
 fi
 
 # 5. 只保留最近 3 份备份，防共享目录被备份文件撑爆
-ls -1dt "${SHARE_ROOT}"/sticky-note-upgrade-backup.* 2>/dev/null | tail -n +4 | xargs -r rm -rf --
+ls -1dt "${SHARE_ROOT}"/stickynote-personal-upgrade-backup.* 2>/dev/null | tail -n +4 | xargs -r rm -rf --
 
-echo "升级前备份完成：${BACKUP_DIR}（DB+WAL+upload+.jwt_secret，目录 700/文件 600）"
+echo "升级前备份完成：${BACKUP_DIR}（DB+data/upload+历史 upload+.jwt_secret，目录 700/文件 600）"
 exit 0

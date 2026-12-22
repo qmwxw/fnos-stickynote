@@ -1,6 +1,6 @@
 #!/bin/bash
 # build-linux.sh — FPK 交付路径的 Linux 生产二进制构建（纪律 1.2/1.5）
-# 产物：server/sticky-note-linux-amd64（build_fpk.py 组包取的就是它）
+# 产物：server/sticky-note-linux-amd64（本地快速构建；正式 FPK 请用 scripts/build-all.sh）
 # 四要素：CGO_ENABLED=0 -trimpath -ldflags="-s -w" + 版本号注入（VERSION 唯一事实源）
 
 set -e

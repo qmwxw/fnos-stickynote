@@ -5,8 +5,6 @@ import {
   encryptFolder, decryptFolder, unlockFolder
 } from '@/api/folder'
 import { message } from '@/utils/message'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { listFolderUnlockStatus } from '@/api/local/desktopApi'
 import { saveGrant, removeGrant, clearGrants, grantedFolderIds } from '@/utils/folderGrants'
 
 /**
@@ -18,9 +16,8 @@ export const useFolderStore = defineStore('folder', () => {
   const folders = ref([]) // [{id, name, sort_order, note_count, is_default, is_encrypted, created_at}]
   const activeFolderId = ref('all')
   const loaded = ref(false)
-  // 本会话已解锁的文件夹 id（Web 由 sessionStorage 令牌支撑；桌面由 Go 进程内存支撑）
-  // Web 端同步初始化，保证首屏 loadFolders 前解锁态已就绪；桌面端异步回填（Go 是权威）。
-  const unlockedFolderIds = ref(IS_DESKTOP ? [] : grantedFolderIds())
+  // 本会话已解锁的文件夹 id（由 sessionStorage 令牌支撑，首屏同步初始化）
+  const unlockedFolderIds = ref(grantedFolderIds())
   // 锁定/解锁后通知列表与笔记视图刷新
   const notesRefreshTick = ref(0)
   // 锁定事件：{ folderId, tick }，NotesView 据此关闭正在查看的笔记
@@ -203,15 +200,6 @@ export const useFolderStore = defineStore('folder', () => {
   }
 
   async function restoreUnlocks() {
-    if (IS_DESKTOP) {
-      try {
-        const ids = await listFolderUnlockStatus()
-        unlockedFolderIds.value = Array.isArray(ids) ? ids.map(Number).filter(n => n > 0) : []
-      } catch {
-        unlockedFolderIds.value = []
-      }
-      return
-    }
     unlockedFolderIds.value = grantedFolderIds()
   }
 

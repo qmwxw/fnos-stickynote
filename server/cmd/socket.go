@@ -10,12 +10,12 @@ import (
 
 // 统一网关模式（v2.2.0）：fnOS 官方推荐形态——应用监听 unix socket，
 // 飞牛网关（校验 OS 登录态后）经 socket 转发请求，App/FN Connect/浏览器三端统一入口。
-// TCP :13389 双轨并存（WebDAV 第三方客户端、局域网直连、桌面端依赖），禁止停用。
+// TCP :13390 双轨并存（WebDAV 第三方客户端、局域网直连与统一网关），禁止停用。
 // 方案依据：docs/统一网关模式演进方案-20261020.md §1.1。
 
 // DefaultSocketPath 返回统一网关模式的默认 unix socket 路径。
 // fnOS 部署环境注入 TRIM_APPDEST（应用安装目录，如 /var/apps/stickynote）；
-// 未注入（本地开发 / Windows 测试 / 桌面端）返回空串 = socket 监听禁用。
+// 未注入（本地开发 / 容器部署）返回空串 = socket 监听禁用。
 func DefaultSocketPath() string {
 	dest := strings.TrimSpace(os.Getenv("TRIM_APPDEST"))
 	if dest == "" {

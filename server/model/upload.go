@@ -16,11 +16,127 @@ import (
 // Upload 上传文件归属记录（v18.5）：删用户时按此表物理清理文件。
 // user_id 外键 CASCADE——用户删除后记录自动清除，文件清理由 handler 按清单执行。
 type Upload struct {
-	ID        int64     `json:"id"`
-	Filename  string    `json:"filename"`
-	UserID    int64     `json:"user_id"`
-	Size      int64     `json:"size"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           int64     `json:"id"`
+	Filename     string    `json:"filename"`
+	UserID       int64     `json:"user_id"`
+	Size         int64     `json:"size"`
+	Sha256       string    `json:"sha256"`
+	OriginalName string    `json:"original_name"`
+	Mime         string    `json:"mime"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// RecordUploadWithMeta stores upload ownership plus original filename and MIME metadata.
+func RecordUploadWithMeta(filename string, userID, size int64, sha256, originalName, mimeType string) error {
+	_, err := database.DB.Exec(
+		"INSERT OR IGNORE INTO uploads (filename, user_id, size, sha256, original_name, mime) VALUES (?, ?, ?, ?, ?, ?)",
+		filename, userID, size, sha256, originalName, mimeType,
+	)
+	return err
+}
+
+// GetUploadInfo returns full metadata for an upload row; found=false when absent.
+func GetUploadInfo(filename string) (*Upload, bool, error) {
+	u := &Upload{}
+	err := database.DB.QueryRow(`SELECT id, filename, user_id, size, COALESCE(sha256, ''), COALESCE(original_name, ''), COALESCE(mime, ''), COALESCE(status, ''), created_at
+		FROM uploads WHERE filename = ?`, filename).Scan(&u.ID, &u.Filename, &u.UserID, &u.Size, &u.Sha256, &u.OriginalName, &u.Mime, &u.Status, &u.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return u, true, nil
+}
+
+// ListUploadsPage returns paginated uploads for a user, optionally restricted to one note.
+func ListUploadsPage(userID int64, page, pageSize int, noteID *int64) ([]Upload, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	where := "u.user_id = ?"
+	args := []any{userID}
+	if noteID != nil {
+		where += " AND EXISTS (SELECT 1 FROM note_uploads nu WHERE nu.filename = u.filename AND nu.note_id = ?)"
+		args = append(args, *noteID)
+	}
+	var total int
+	if err := database.DB.QueryRow("SELECT COUNT(*) FROM uploads u WHERE "+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `SELECT u.id, u.filename, u.user_id, u.size, COALESCE(u.sha256, ''), COALESCE(u.original_name, ''), COALESCE(u.mime, ''), COALESCE(u.status, ''), u.created_at
+		FROM uploads u WHERE ` + where + " ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?"
+	args = append(args, pageSize, (page-1)*pageSize)
+	rows, err := database.DB.Query(query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []Upload{}
+	for rows.Next() {
+		var u Upload
+		if err := rows.Scan(&u.ID, &u.Filename, &u.UserID, &u.Size, &u.Sha256, &u.OriginalName, &u.Mime, &u.Status, &u.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, u)
+	}
+	return items, total, rows.Err()
+}
+
+// UploadNoteRef identifies a note (active or trashed) referencing an upload.
+type UploadNoteRef struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Trashed bool   `json:"trashed"`
+}
+
+// ListUploadNoteRefs returns notes currently referencing an upload, including trash.
+func ListUploadNoteRefs(filename string) ([]UploadNoteRef, error) {
+	rows, err := database.DB.Query(`SELECT n.id, n.title, n.deleted_at IS NOT NULL
+		FROM note_uploads nu JOIN notes n ON n.id = nu.note_id
+		WHERE nu.filename = ? ORDER BY n.id`, filename)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	refs := []UploadNoteRef{}
+	for rows.Next() {
+		var r UploadNoteRef
+		if err := rows.Scan(&r.ID, &r.Title, &r.Trashed); err != nil {
+			return nil, err
+		}
+		refs = append(refs, r)
+	}
+	return refs, rows.Err()
+}
+
+// UploadInUse reports whether any note, trash item or history version references the file.
+func UploadInUse(filename string) (bool, error) {
+	var n int
+	if err := database.DB.QueryRow("SELECT COUNT(*) FROM note_uploads WHERE filename = ?", filename).Scan(&n); err != nil {
+		return true, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	pattern := "/uploads/" + filename
+	if err := database.DB.QueryRow("SELECT COUNT(*) FROM note_history WHERE instr(content, ?) > 0", pattern).Scan(&n); err != nil {
+		return true, err
+	}
+	return n > 0, nil
+}
+
+// DeleteUploadRecord removes one user's upload row (caller removes the file first).
+func DeleteUploadRecord(filename string, userID int64) error {
+	_, err := database.DB.Exec("DELETE FROM uploads WHERE filename = ? AND user_id = ?", filename, userID)
+	return err
 }
 
 // RecordUpload 上传成功后落库一条归属记录（sha256=” 兼容旧调用——由回填/补算收敛）。

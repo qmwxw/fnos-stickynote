@@ -9,7 +9,7 @@ import { fileURLToPath, URL } from 'node:url'
 export default defineConfig(() => ({
   // v2.1.2 移动端启动卡死根治 —— 基址按构建形态隔离：
   // - Web 构建用相对基址 './'：资源路径按「当前文档 URL」解析，从而同时适配
-  //   ① fnOS Web 桌面（type:url + port 直连 http://host:13389/，站点根）
+  //   ① fnOS Web 桌面（type:url + port 直连 http://host:13390/，站点根）
   //   ② fnOS 手机 App / 远程访问（经网关以 /app/<appname>/ 子路径加载）
   //   旧口径是根绝对路径 '/assets/…'，子路径下会被解析到宿主根 → 登录飞牛主站
   //   返回 404+text/html → <script type="module"> MIME 不符被拒执行 → 永久卡启动页。
@@ -125,9 +125,9 @@ export default defineConfig(() => ({
   server: {
     port: 3000,
     proxy: {
-      '/api': 'http://localhost:13389',
+      '/api': 'http://localhost:13390',
       // dev 代理补 /uploads：本地 dev 下笔记内图片直连后端上传目录（仅 dev server 配置，不影响构建产物）
-      '/uploads': 'http://localhost:13389'
+      '/uploads': 'http://localhost:13390'
     }
   },
   // v21.54 P1-A：Vitest 配置——jsdom 环境 + 处理 CSS（element-plus 按需样式在测试中静默处理，不抛 Unknown extension）

@@ -274,7 +274,7 @@ function onPointerDown (e) {
   dragStart = { x: e.clientX, y: e.clientY, tx: tx.value, ty: ty.value }
   moved = false
   dragging.value = true
-  try { stage.value?.setPointerCapture(e.pointerId) } catch { /* WebView2/旧内核兜底：无 capture 也可拖 */ }
+  try { stage.value?.setPointerCapture(e.pointerId) } catch { /* 旧内核兜底：无 capture 也可拖 */ }
 }
 
 function onPointerMove (e) {

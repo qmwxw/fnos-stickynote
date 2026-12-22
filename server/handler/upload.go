@@ -5,14 +5,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"mime"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -41,8 +42,6 @@ func userUploadLock(uid int64) *sync.Mutex {
 func releaseUserUploadLock(uid int64) {
 	uploadLocks.Delete(uid)
 }
-
-
 
 func Upload(c *gin.Context) {
 	maxMB := envInt("UPLOAD_MAX_MB", 30)
@@ -83,18 +82,21 @@ func Upload(c *gin.Context) {
 	}
 	// defer 兜底：未来在本函数内新增提前 return 也不会泄漏句柄（v18.3）
 	defer fh.Close()
+	mimeType := app.AttachmentMIME(ext)
 	if isImage {
-	if _, verr := app.ValidateImageStream(ext, fh); verr != nil {
-		switch {
-		case errors.Is(verr, app.ErrImageTooLargeDim):
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension)})
-		case errors.Is(verr, app.ErrImageCorrupt):
-			c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝"})
-		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝"})
+		if detected, verr := app.ValidateImageStream(ext, fh); verr != nil {
+			switch {
+			case errors.Is(verr, app.ErrImageTooLargeDim):
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension)})
+			case errors.Is(verr, app.ErrImageCorrupt):
+				c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝"})
+			default:
+				c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝"})
+			}
+			return
+		} else {
+			mimeType = detected
 		}
-		return
-	}
 
 	}
 
@@ -154,10 +156,12 @@ func Upload(c *gin.Context) {
 	}
 	contentSHA := hex.EncodeToString(hasher.Sum(nil))
 
+	originalName := sanitizeOriginalFilename(file.Filename, filename)
+
 	// 落库归属记录（v18.5）：删用户时按表物理清理文件。
 	// v21.58 F-08：落库失败必须回滚——删文件 + 返回 500，否则产生无归属孤儿文件。
 	if userID, exists := c.Get("userID"); exists {
-		if err := model.RecordUploadHashed(filename, userID.(int64), file.Size, contentSHA); err != nil {
+		if err := model.RecordUploadWithMeta(filename, userID.(int64), file.Size, contentSHA, originalName, mimeType); err != nil {
 			logger.Error("Upload: record upload failed for %s: %v", filename, err)
 			_ = os.Remove(savePath)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "记录上传文件失败"})
@@ -166,11 +170,12 @@ func Upload(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"url": "/uploads/" + filename,
-		"filename": filename,
-		"original_name": file.Filename,
-		"size": file.Size,
-		"sha256": contentSHA,
+		"url":           "/uploads/" + filename,
+		"filename":      filename,
+		"original_name": originalName,
+		"size":          file.Size,
+		"mime":          mimeType,
+		"sha256":        contentSHA,
 	})
 	logger.Info("Upload: saved as %s", filename)
 }
@@ -186,7 +191,8 @@ func SaveUploadedImageBytes(userID int64, ext string, data []byte) (filename, ur
 		return "", "", fmt.Errorf("文件超过大小限制（%dMB）", maxMB)
 	}
 	ext = strings.ToLower(ext)
-	if _, err := app.ValidateImageBytes(ext, data); err != nil {
+	imageMIME, err := app.ValidateImageBytes(ext, data)
+	if err != nil {
 		return "", "", err
 	}
 
@@ -216,7 +222,7 @@ func SaveUploadedImageBytes(userID int64, ext string, data []byte) (filename, ur
 	}
 	sum := sha256.Sum256(data)
 	contentSHA := hex.EncodeToString(sum[:])
-	if err := model.RecordUploadHashed(filename, userID, int64(len(data)), contentSHA); err != nil {
+	if err := model.RecordUploadWithMeta(filename, userID, int64(len(data)), contentSHA, filename, imageMIME); err != nil {
 		_ = os.Remove(savePath)
 		return "", "", err
 	}
@@ -235,6 +241,59 @@ func RollbackUploadedFiles(userID int64, filenames []string) {
 		}
 		_ = model.DeleteUploadByFilename(safe, userID)
 	}
+}
+
+// sanitizeOriginalFilename keeps a displayable original name with no path or control characters.
+func sanitizeOriginalFilename(name, fallback string) string {
+	name = strings.TrimSpace(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.Trim(name, ". ")
+	if name == "" || name == "." || name == ".." {
+		name = fallback
+	}
+	if len(name) > 255 {
+		name = truncateUTF8(name, 255)
+	}
+	return name
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
+
+func uploadDisplayName(u *model.Upload, filename string) string {
+	if u != nil && strings.TrimSpace(u.OriginalName) != "" {
+		return sanitizeOriginalFilename(u.OriginalName, filename)
+	}
+	return filename
+}
+
+func uploadMime(u *model.Upload, filename string) string {
+	if u != nil && strings.TrimSpace(u.Mime) != "" {
+		return strings.TrimSpace(u.Mime)
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	if m, ok := app.AllowedUploadExts[ext]; ok {
+		return m
+	}
+	return app.AttachmentMIME(ext)
+}
+
+func isInlineTextMIME(m string) bool {
+	m = strings.ToLower(strings.TrimSpace(strings.Split(m, ";")[0]))
+	return strings.HasPrefix(m, "text/") || m == "application/json" || m == "application/xml" ||
+		m == "application/yaml" || m == "application/toml"
 }
 
 // ServeUpload 受保护的文件访问（v20.7），替代旧 /uploads 公开静态路由。
@@ -288,36 +347,81 @@ func ServeUpload(c *gin.Context) {
 		return
 	}
 
-	if _, err := os.Stat(path); os.IsNotExist(err) {
+	meta, exists, metaErr := model.GetUploadInfo(name)
+	if metaErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "not found"})
+		return
+	}
+	if !exists {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
 
-	// 文件归属校验（v20.8 审计修复）：防止已登录用户通过 UUID 猜测访问他人上传文件。
-	// 管理员可跨用户访问（便于排查），非本人且非管理员返回 404。
-	// v21.67 P1-03：改为 fail-closed——owner==0（无 uploads 归属记录，可能为已删用户
-	// 残留文件）也拒绝访问，杜绝「删用户后文件删除失败仍可被其他登录用户访问」。
-	if userID, exists := c.Get("userID"); exists {
-		uid := userID.(int64)
-		owner, _ := model.GetUploadOwner(name)
-		isAdmin := false
-		if role, ok := c.Get("role"); ok && role.(string) == "admin" {
-			isAdmin = true
-		}
-		if !isAdmin && (owner == 0 || owner != uid) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-			return
-		}
+	// 文件归属校验（fail-closed）：无归属记录同样拒绝，管理员可跨用户排查。
+	uid, hasUser := c.Get("userID")
+	if !hasUser {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return
+	}
+	isAdmin := false
+	if role, ok := c.Get("role"); ok && role.(string) == "admin" {
+		isAdmin = true
+	}
+	if !isAdmin && (meta.UserID == 0 || meta.UserID != uid.(int64)) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
 	}
 
-	if app.AllowedAttachmentExts[strings.ToLower(filepath.Ext(name))] {
+	ext := strings.ToLower(filepath.Ext(name))
+	isImage := false
+	if _, ok := app.AllowedUploadExts[ext]; ok {
+		isImage = true
+	}
+	mimeType := uploadMime(meta, name)
+	originalName := uploadDisplayName(meta, name)
+	preview := c.Query("preview") == "1"
+	forceDownload := c.Query("download") == "1"
+
+	setAttachment := func() {
 		c.Header("Content-Type", "application/octet-stream")
 		c.Header("X-Content-Type-Options", "nosniff")
-		downloadName := c.Query("filename")
-		if downloadName == "" || len(downloadName) > 255 || filepath.Base(downloadName) != downloadName || strings.ContainsAny(downloadName, "/\\\\\r\n") || !strings.EqualFold(filepath.Ext(downloadName), filepath.Ext(name)) {
-			downloadName = name
-		}
-		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
+		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": originalName}))
 	}
-	c.File(path)
+
+	switch {
+	case isImage && !forceDownload:
+		// 图片保持内联供笔记编辑器渲染；magic number 在入库时已校验。
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.File(realPath)
+		return
+	case preview && mimeType == "application/pdf" && !forceDownload:
+		// PDF 仅以隔离方式内联预览，禁止脚本与同源权限。
+		c.Header("Content-Type", "application/pdf")
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "sandbox; default-src 'none'; object-src 'none'")
+		c.File(realPath)
+		return
+	case preview && isInlineTextMIME(mimeType) && !forceDownload && !isImage:
+		baseMime := strings.TrimSpace(strings.Split(mimeType, ";")[0])
+		if baseMime == "" || strings.Contains(baseMime, "html") || strings.Contains(baseMime, "svg") || strings.Contains(baseMime, "javascript") {
+			baseMime = "text/plain"
+		}
+		if strings.HasPrefix(baseMime, "text/") || baseMime == "application/json" || baseMime == "application/xml" || baseMime == "application/yaml" || baseMime == "application/toml" {
+			if strings.HasPrefix(baseMime, "text/") && baseMime != "text/plain" && baseMime != "text/markdown" && baseMime != "text/csv" {
+				baseMime = "text/plain"
+			}
+		} else {
+			baseMime = "text/plain"
+		}
+		c.Header("Content-Type", baseMime+"; charset=utf-8")
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
+		c.File(realPath)
+		return
+	default:
+		setAttachment()
+		c.File(realPath)
+	}
 }

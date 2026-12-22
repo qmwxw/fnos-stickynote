@@ -1,7 +1,7 @@
 // notetext 包单测：锁定「文件 → (标题, 消毒 HTML)」这一条**双宿主共用**管线的对外契约。
 //
 // 为什么必须单独测：本包是服务端在线导入（handler.ImportFile）与桌面离线导入
-// （desktop.LocalService.ImportNote）的**唯一**转换实现。包内函数只有薄封装被
+// 的**唯一**转换实现。包内函数只有薄封装被
 // handler 既有测试覆盖，而 Convert / SizeLimitForConfig 是本轮新增的对外契约，
 // 没有测试就会成为"改了没人拦"的盲区。
 package notetext

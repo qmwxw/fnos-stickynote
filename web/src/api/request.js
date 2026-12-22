@@ -54,7 +54,7 @@ export function clearTokens() {
 const api = axios.create({
   // v2.1.2：API 基址跟随挂载点。根路径 → '/api'（与原口径一致）；
   // 子路径（fnOS 网关 /app/<appname>/）→ '/app/<appname>/api'，
-  // 否则请求会落到宿主根、被飞牛主站接管。桌面壳恒为 '/api'，行为不变。
+  // 否则请求会落到宿主根、被飞牛主站接管。
   baseURL: apiBase()
 })
 
@@ -64,7 +64,7 @@ api.interceptors.request.use(config => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
-  // v2.3.0：Web 端文件夹解锁令牌（桌面端由 Go 进程内存裁决，此头会被 transport 忽略）
+  // v2.3.0：文件夹解锁令牌（随请求头携带，用于加密文件夹访问校验）
   const grants = grantHeader()
   if (grants) {
     config.headers['X-Folder-Grants'] = grants
@@ -164,12 +164,35 @@ api.interceptors.response.use(
     const skipRefresh = NO_REFRESH_PATHS.some(p => url.includes(p))
 
     if (status === 401 && !skipRefresh && !err.config.__retried) {
+      let renewed = false
       try {
         await refreshSession()
-        err.config.__retried = true
-        return api(err.config) // 刷新成功，重试原请求（请求拦截会自动带新 token）
+        renewed = true
       } catch {
-        // refresh 失效，走下方登出清理
+        // refresh 失效：免登录个人模式下尝试重新建立个人会话（不要求用户登录）
+      }
+      if (!renewed && !url.includes('/auth/personal-session')) {
+        try {
+          const { data } = await axios.post(`${apiBase()}/auth/personal-session`, {}, {
+            headers: { 'X-Personal-Session': '1' }
+          })
+          if (data?.enabled && data?.access_token) {
+            setTokens(data.access_token, data.refresh_token, false)
+            if (data.user) {
+              localStorage.setItem('user', JSON.stringify(data.user))
+              if (data.user.id) localStorage.setItem('userId', String(data.user.id))
+            }
+            localStorage.setItem('personal_mode', 'true')
+            localStorage.removeItem(LOGGED_OUT_KEY)
+            renewed = true
+          }
+        } catch {
+          // 个人模式不可用（标准认证或网络拒绝）：走下方登录跳转
+        }
+      }
+      if (renewed) {
+        err.config.__retried = true
+        return api(err.config)
       }
     }
 

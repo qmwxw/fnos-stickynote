@@ -2,7 +2,6 @@ import { ref } from 'vue'
 import { message } from '@/utils/message'
 import { insertNoteRespectingPin } from '@/utils/note'
 import api from '@/api/request'
-import { pickAndImportNote } from '@/api/local/desktopNativeFile'
 
 /**
  * isImportedNote — 导入接口返回体形状校验（纵深防御）。
@@ -32,7 +31,7 @@ export function isImportedNote (data) {
  *
  * ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：新增 folderId 参数。
  * 导入应当落在**用户发起导入时所在的文件夹**，而不是恒定的「我的笔记」。
- * 通过 FormData 的 `folder_id` 字段传给 transport（Web 端 handler 忽略、桌面端消费）。
+ * 通过 FormData 的 `folder_id` 字段传给后端，用于指定导入落点文件夹。
  * 省略该参数 ⇒ 不传 ⇒ 两端都保持旧行为（「我的笔记」），**向后兼容**。
  *
  * 返回：导入成功的笔记对象；失败返回 null（提示已由本函数发出）。
@@ -63,28 +62,6 @@ export async function importNoteFile (file, folderId) {
     return data
   } catch (e) {
     message.error(e.response?.data?.error || '导入失败')
-    return null
-  }
-}
-
-export async function importNoteNativeDesktop (folderId) {
-  try {
-    const res = await pickAndImportNote(folderId)
-    if (!res || res.cancelled) return null
-    const data = res.note
-    if (!isImportedNote(data)) {
-      message.error('导入失败：未返回有效的笔记数据')
-      return null
-    }
-    const skipped = Number(res.skipped_images || 0)
-    if (skipped > 0) {
-      message.warning(`导入成功（其中 ${skipped} 张异常或超限图片已跳过）`)
-    } else {
-      message.success('导入成功')
-    }
-    return data
-  } catch (e) {
-    message.error(e?.response?.data?.error || e?.message || String(e) || '导入失败')
     return null
   }
 }

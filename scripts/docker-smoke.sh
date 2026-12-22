@@ -6,7 +6,7 @@ IMAGE="${1:?image required}"
 PLATFORM="${2:?platform required}"
 EXPECTED_VERSION="${3:?version required}"
 NAME="sn-candidate-${PLATFORM//\//-}-$$"
-PORT="${SMOKE_PORT:-13389}"
+PORT="${SMOKE_PORT:-13390}"
 
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -18,12 +18,12 @@ actual_version="$(docker inspect --format '{{ index .Config.Labels "org.opencont
   echo "镜像版本标签不符: $actual_version != $EXPECTED_VERSION" >&2
   exit 1
 }
-[[ "$(docker inspect --format '{{ .Config.User }}' "$IMAGE")" == "sticky-note" ]] || {
-  echo "镜像未以 sticky-note 非 root 用户运行" >&2
+[[ "$(docker inspect --format '{{ .Config.User }}' "$IMAGE")" == "stickynote-personal" ]] || {
+  echo "镜像未以 stickynote-personal 非 root 用户运行" >&2
   exit 1
 }
 
-docker run -d --name "$NAME" --platform "$PLATFORM" -p "127.0.0.1:${PORT}:13389" "$IMAGE" >/dev/null
+docker run -d --name "$NAME" --platform "$PLATFORM" -p "127.0.0.1:${PORT}:13390" "$IMAGE" >/dev/null
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null; then
     echo "候选容器冒烟通过: $IMAGE ($PLATFORM)"

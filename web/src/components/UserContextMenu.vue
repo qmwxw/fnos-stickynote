@@ -16,7 +16,7 @@
         <span class="sn-item-icon"><el-icon><User /></el-icon></span>
         <span>个人中心</span>
       </button>
-      <template v-if="user?.role === 'admin' && !isDesktop">
+      <template v-if="user?.role === 'admin'">
         <button
           class="sn-ctx-item"
           type="button"
@@ -89,15 +89,17 @@
         </span>
         <span>关于</span>
       </button>
-      <div class="sn-ctx-divider" />
-      <button
-        class="sn-ctx-item"
-        type="button"
-        @click="choose('logout')"
-      >
-        <span class="sn-item-icon"><el-icon><SwitchButton /></el-icon></span>
-        <span>退出登录</span>
-      </button>
+      <template v-if="!personalMode">
+        <div class="sn-ctx-divider" />
+        <button
+          class="sn-ctx-item"
+          type="button"
+          @click="choose('logout')"
+        >
+          <span class="sn-item-icon"><el-icon><SwitchButton /></el-icon></span>
+          <span>退出登录</span>
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>
@@ -108,16 +110,18 @@ import {
   User, UserFilled, Setting, FolderOpened, Document, SwitchButton
 } from '@element-plus/icons-vue'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
+import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   placement: { type: String, default: 'top-start' }, // 'top-start' | 'right-start'
   triggerEl: { type: Object, default: null },
-  user: { type: Object, default: null },
-  isDesktop: { type: Boolean, default: false }
+  user: { type: Object, default: null }
 })
 
 const emit = defineEmits(['close', 'command'])
+const auth = useAuthStore()
+const personalMode = computed(() => auth.personalMode)
 const menuRef = ref(null)
 const pos = ref({ left: 8, top: 8 })
 

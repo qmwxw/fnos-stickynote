@@ -100,7 +100,7 @@ def build_body(ver, go_rows, npm_rows, label=None, gen_date=None):
     total = len(deps) + len(devs)
     bar = "=" * 80
     o = [bar,
-         f"Sticky note 依赖清单（SBOM）— {label or ('StickyNote-' + ver)}（{dev_code(ver)} / VERSION {ver}）",
+         f"个人笔记依赖清单（SBOM）— {label or ('stickynote-personal-' + ver)}（{dev_code(ver)} / VERSION {ver}）",
          bar,
          f"生成日期：{gen_date or datetime.date.today().isoformat()}",
          "生成器：scripts/sbom_gate.py --gen（本文件由脚本生成，请勿手改；依赖有变动请重跑并同步交付面副本）",
@@ -111,8 +111,7 @@ def build_body(ver, go_rows, npm_rows, label=None, gen_date=None):
          "",
          "【对比口径】与上一版对比须**逐包比名称与区间**，行数相等不等于零变更；"
          "本清单由 `scripts/sbom_gate.py --check` 与权威树交叉核对（CI backend job 常驻）。",
-         "【范围】NAS fpk 交付面（server + web）。desktop 模块（Wails/x-crypto 等）依赖树由 CI 单列"
-         " `依赖清单-desktop.txt`（artifact），不入本清单。",
+         "【范围】个人笔记交付面（server + web，含 FPK 与 Docker 备用部署），无独立桌面客户端依赖树。",
          bar, "", "",
          f"一、Go 模块清单（go list -m all，{len(go_rows)} 行）", bar]
     o += go_rows

@@ -13,20 +13,18 @@ import { useNotes } from '@/composables/useNotes'
 import { useNoteSearch } from '@/composables/useNoteSearch'
 import { useNoteEncrypt } from '@/composables/useNoteEncrypt'
 import { useAutoSave } from '@/composables/useAutoSave'
-import { useNoteImport, importNoteNativeDesktop } from '@/composables/useNoteImport'
+import { useNoteImport } from '@/composables/useNoteImport'
 import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNoteOutline'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
-import { stripHtml, splitTags, toggleTaskItemInHtml, insertNoteRespectingPin } from '@/utils/note'
+import { stripHtml, splitTags, toggleTaskItemInHtml } from '@/utils/note'
 import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 // v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
 import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
 import { getNote, moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
-import { installSyncRefreshPolling } from '@/api/local/desktopApi'
-import { IS_DESKTOP } from '@/api/local/transport'
 
 export function useNotesView() {
 const router = useRouter()
@@ -347,26 +345,7 @@ async function createNewNote() {
 }
 
 async function triggerImport() {
-  if (!IS_DESKTOP) {
-    fileInput.value?.click()
-    return
-  }
-  // v2.7.3-2：桌面端改走 Wails 原生文件对话框，彻底规避 WebView2 <input type="file"> 关闭后 MoveFocus 闪退
-  ensureFreshContent()
-  if (isDirty.value && currentNote.value) {
-    const saved = await saveBeforeSwitch(currentNote.value)
-    if (!saved) return
-  }
-  const imported = await importNoteNativeDesktop(tagStore.activeTag ? undefined : folderStore.listParam)
-  if (!imported) return
-  insertNoteRespectingPin(notes.value, imported)
-  currentNote.value = { ...imported }
-  currentTagInput.value = []
-  resetBaseline(currentNote.value)
-  isDirty.value = false
-  editMode.value = false
-  sidebarOpen.value = false
-  clearSaveState()
+  fileInput.value?.click()
 }
 
 async function handleImportFile(e) {
@@ -384,7 +363,7 @@ async function handleImportFile(e) {
   //
   // ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：传入当前所在文件夹
   // `folderStore.listParam`（'all' 时为 undefined，正是「不指定文件夹」语义）。
-  // 桌面端经 FormData 的 folder_id 落到 Go 侧；标签筛选态与桌面/列表页一致不指定文件夹（落默认「我的笔记」）。
+  // 经 FormData 的 folder_id 指定导入落点；标签筛选态不指定文件夹（落默认「我的笔记」）。
   const imported = await _import(e, notes, currentNote, currentTagInput, tagStore.activeTag ? undefined : folderStore.listParam)
   if (!imported) return
   resetBaseline(currentNote.value)
@@ -814,7 +793,6 @@ onBeforeRouteLeave(async (to, from, next) => {
 
 const notesRootRef = ref(null)
 let stopAutoContrast = null
-let stopSyncRefresh = null
 
 onMounted(async () => {
   checkMobile()
@@ -859,20 +837,6 @@ onMounted(async () => {
   // v21.118 评审修复（问题①）：暗色下按 WCAG 4.5:1 保色相提亮低对比文字（仅显示层，不改存储/导出）
   await nextTick()
   stopAutoContrast = installAutoContrast(notesRootRef.value)
-  // v21.153（R-1 通知接线）：桌面后台同步每完成一轮 → 重载列表与文件夹。
-  // 背景：首登自动 Bootstrap 换库完成后前端零通知，列表/侧栏停留空态直到重启（192 真机实证）。
-  // isDirty 时跳过本轮避免打断编辑（下一轮自然补上）；Web 构建下 install 内部自guards。
-  if (IS_DESKTOP) {
-    stopSyncRefresh = installSyncRefreshPolling(() => {
-      if (isDirty.value) return
-      folderStore.loadFolders()
-      tagStore.loadTags()
-      // Wave 2 (W2-F5)：已续载多页时不强行打回第 1 页（仅首页态全量刷新）
-      if (notes.value.length <= 20) {
-        loadNotes(searchQuery.value, tagStore.activeTag, listFolderParam.value)
-      }
-    })
-  }
 })
 
 onUnmounted(() => {
@@ -881,7 +845,6 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleGlobalFindKeydown, true)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   if (stopAutoContrast) { stopAutoContrast(); stopAutoContrast = null }
-  if (stopSyncRefresh) { stopSyncRefresh(); stopSyncRefresh = null }
   if (outlineScrollTimer) { clearTimeout(outlineScrollTimer); outlineScrollTimer = null }
   // 2.6.7：离开笔记页时清除文件夹蓝点提示，避免残留在左侧列表
   folderStore.setNoteFolderHint(null)

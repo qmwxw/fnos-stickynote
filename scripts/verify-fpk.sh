@@ -249,6 +249,77 @@ PYEOF
   done
   [ "$CRLF_BAD" = "0" ] && ok "生命周期钩子与配置全部 LF（cmd/ wizard/ config/）"
 
+  # 8f) 个人版交付隔离断言：包标识/网关前缀/权限/端口/卸载白名单不得与官方版混淆
+  APPNAME="$("$PY" - "$(cygpath -w "$MF" 2>/dev/null || echo "$MF")" <<'PYEOF'
+import sys
+for line in open(sys.argv[1], encoding="utf-8", errors="ignore"):
+    if "=" in line:
+        k, v = line.split("=", 1)
+        if k.strip() == "appname":
+            print(v.strip())
+            break
+PYEOF
+)"
+  if [ "$APPNAME" = "stickynote-personal" ]; then
+    if "$PY" - "$(cygpath -w "$TMP/app_inner/$UIDIR/config" 2>/dev/null || echo "$TMP/app_inner/$UIDIR/config")" <<'PYEOF'
+import json, sys
+cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+entry = (cfg.get(".url") or {}).get("stickynote-personal.Application") or {}
+assert entry.get("type") == "url", entry
+assert entry.get("gatewaySocket") == "app.sock", entry
+assert entry.get("gatewayPrefix") == "/app/stickynote-personal", entry
+assert entry.get("url") == "/app/stickynote-personal", entry
+assert entry.get("allUsers") is True, entry
+PYEOF
+    then
+      ok "ui/config 指向个人版独立 Web 入口 /app/stickynote-personal（未登录直达）"
+    else
+      fail "ui/config 个人版入口配置不完整或误用官方标识"
+    fi
+
+    if "$PY" - "$(cygpath -w "$TMP/config/privilege" 2>/dev/null || echo "$TMP/config/privilege")" \
+              "$(cygpath -w "$TMP/config/resource" 2>/dev/null || echo "$TMP/config/resource")" <<'PYEOF'
+import json, sys
+priv = json.load(open(sys.argv[1], encoding="utf-8"))
+assert priv.get("defaults", {}).get("run-as") == "package", priv
+assert priv.get("username") == "stickynote-personal", priv
+assert priv.get("groupname") == "stickynote-personal", priv
+res = json.load(open(sys.argv[2], encoding="utf-8"))
+shares = res.get("data-share", {}).get("shares") or []
+assert any(s.get("name") == "stickynote-personal" for s in shares), res
+PYEOF
+    then
+      ok "privilege/resource 使用独立用户与共享目录 stickynote-personal"
+    else
+      fail "privilege/resource 未使用个人版独立用户或共享目录"
+    fi
+
+    if grep -q '13390' "$TMP/cmd/main" && grep -q 'server/sticky-note' "$TMP/cmd/main"; then
+      ok "cmd/main 默认端口 13390 且启动路径与包内二进制一致"
+    else
+      fail "cmd/main 默认端口或二进制启动路径异常"
+    fi
+    if grep -q '13389' "$TMP/wizard/upgrade" || grep -q '13389' "$TMP/wizard/install" || grep -q '13389' "$TMP/wizard/config"; then
+      fail "wizard 仍残留官方默认端口 13389"
+    else
+      ok "wizard 默认端口统一为个人版 13390"
+    fi
+    for hook in uninstall_init uninstall_callback; do
+      if grep -q 'stickynote-personal' "$TMP/cmd/$hook" \
+         && grep -q 'stickynote-personal-upgrade-backup' "$TMP/cmd/$hook" \
+         && ! grep -q 'sticky-note-upgrade-backup' "$TMP/cmd/$hook"; then
+        ok "$hook 仅清理个人版目录与备份，不触碰官方版"
+      else
+        fail "$hook 卸载白名单/备份前缀未隔离个人版与官方版"
+      fi
+    done
+    if [ -f "$TMP/app_inner/LICENSE" ] && [ -f "$TMP/app_inner/NOTICE" ]; then
+      ok "AGPL LICENSE / NOTICE 随包分发"
+    else
+      fail "app 内缺少 LICENSE 或 NOTICE"
+    fi
+  fi
+
   rm -rf "$TMP"
   echo ""
 done

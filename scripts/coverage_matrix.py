@@ -11,13 +11,12 @@
   1. 功能面：
      - 解析 server/router/router.go 得到全部后端 API 端点（Method + Path + 权限层）
      - 解析 web/src/router/index.js 得到全部前端页面路由
-     - 解析 web/src/api/local/transport.js 得到桌面 LocalTransport 路由覆盖情况
-  2. 测试面：收集 scripts 四套件 + server/*_test.go + desktop/*_test.go + web/src/__tests__/*.test.js
+  2. 测试面：收集 scripts 四套件 + server/*_test.go + web/src/__tests__/*.test.js
   3. 覆盖判定（2026-12-16 升级，消灭假阳性与假阴性）：
      - 后端 API 同时校验「路径匹配」与「HTTP Method 上下文匹配」（GET 命中不得让 DELETE/PUT 误判为已覆盖）
      - 路径参数段支持 Python f-string 表达式 `{...}` 与 Go 字符串拼接 `"+...+"`
      - 排除 Go 路由注册本身（router/auth/admin/apiPublic.METHOD(...) 不计为测试调用）
-  4. 输出：覆盖明细、硬缺口清单、桌面 LocalTransport 契约对照。
+  4. 输出：覆盖明细与硬缺口清单。
 """
 import argparse
 import os
@@ -71,27 +70,15 @@ def parse_frontend_routes():
     return sorted(set(routes))
 
 
-def parse_desktop_transport_routes():
-    """提取 web/src/api/local/transport.js 中显式接线的 (METHOD, pattern) 数量。"""
-    p = os.path.join(SRC_ROOT, "web", "src", "api", "local", "transport.js")
-    if not os.path.exists(p):
-        return []
-    src = open(p, encoding="utf-8", errors="replace").read()
-    routes = []
-    for m in re.finditer(r"\[\s*'([A-Z]+)'\s*,\s*/([^/]+)/", src):
-        routes.append((m.group(1), m.group(2)))
-    return routes
-
-
 # ---------------- 2. 收集测试语料 ----------------
 def collect_corpus():
     files = []
-    for f in ("smoke_test.py", "migrate_test_v17.py", "edge_test.py", "e2e_test.py", "stress_p1b.py"):
+    for f in ("personal_smoke_test.py", "smoke_test.py", "migrate_test_v17.py", "edge_test.py", "e2e_test.py", "stress_p1b.py"):
         p = os.path.join(SRC_ROOT, "scripts", f)
         if os.path.exists(p):
             files.append(p)
-    # server + desktop Go 单测
-    for sub in ("server", "desktop"):
+    # server Go 单测
+    for sub in ("server",):
         base = os.path.join(SRC_ROOT, sub)
         if not os.path.isdir(base):
             continue
@@ -252,7 +239,6 @@ def main():
 
     apis = parse_backend_apis()
     routes = parse_frontend_routes()
-    desktop_routes = parse_desktop_transport_routes()
     corpus = collect_corpus()
 
     api_hit = [(a, hits_api(a["path"], a["method"], corpus)) for a in apis]
@@ -263,8 +249,8 @@ def main():
     out = []
     out.append("# 便签项目 · 测试覆盖率矩阵（Method + Path 联合校验）")
     out.append("")
-    out.append("> 生成方式：解析 `server/router/router.go`、`web/src/router/index.js` 与 `web/src/api/local/transport.js`，")
-    out.append("> 扫描 `scripts/`、`server/*_test.go`、`desktop/*_test.go`、`web/src/__tests__/*.test.js` 语料，")
+    out.append("> 生成方式：解析 `server/router/router.go` 与 `web/src/router/index.js`，")
+    out.append("> 扫描 `scripts/`、`server/*_test.go`、`web/src/__tests__/*.test.js` 语料，")
     out.append("> 以 **(HTTP Method, Path) 联合命中** 判定覆盖（排除路由注册行，消除 GET 掩盖 PUT/DELETE 假阳性）。")
     out.append("")
     out.append("## 一、总体")
@@ -279,7 +265,6 @@ def main():
         f"| 前端页面路由 | {len(routes)} | {len(route_cov)} | {len(routes) - len(route_cov)} | "
         f"{len(route_cov) / max(len(routes), 1) * 100:.1f}% |"
     )
-    out.append(f"| 桌面 LocalTransport 显式接线路由 | {len(desktop_routes)} | — | — | 见 `localTransport.test.js` |")
     out.append("")
 
     def table(title, items, key):

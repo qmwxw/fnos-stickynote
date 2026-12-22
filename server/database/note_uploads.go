@@ -208,6 +208,9 @@ func orphanGraceDuration() time.Duration {
 	return time.Duration(n) * time.Hour
 }
 
+// UploadHeldBySnapshot reports whether a not-yet-expired snapshot still references the file.
+func UploadHeldBySnapshot(filename string) bool { return orphanHeldBySnapshot(filename) }
+
 // orphanHeldBySnapshot 批次5 §73：文件被未失效 Bootstrap 快照 Hold 时 GC 跳过。
 // 查询失败按"持有"处理（fail-closed，宁漏删不误删快照引用件）。
 func orphanHeldBySnapshot(filename string) bool {

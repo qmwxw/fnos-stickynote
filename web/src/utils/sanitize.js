@@ -67,8 +67,17 @@ function getNotePurify() {
       }
     }
     if (node.tagName === 'A' && node.getAttribute('href')) {
+      const href = node.getAttribute('href') || ''
+      if (isUploadUrl(href)) {
+        node.setAttribute('href', toDisplayUrl(href))
+        node.setAttribute('class', 'sn-attachment-card')
+      } else if (node.hasAttribute('class')) {
+        node.removeAttribute('class')
+      }
       node.setAttribute('target', '_blank')
       node.setAttribute('rel', 'noopener noreferrer')
+    } else if (node.hasAttribute && node.hasAttribute('class')) {
+      node.removeAttribute('class')
     }
     if (node.tagName === 'TD' || node.tagName === 'TH') {
       for (const attr of ['colspan', 'rowspan']) {
@@ -92,7 +101,7 @@ function getNotePurify() {
 }
 
 const ALLOWED_TAGS = ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'span', 'mark', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col', 'a', 'img', 'div', 'label', 'input']
-const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel', 'colspan', 'rowspan']
+const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel', 'colspan', 'rowspan', 'class']
 
 export function sanitizeNoteHtml(html) {
   const cleaned = stripLegacyColWidthArtifacts(getNotePurify().sanitize(html || '', {

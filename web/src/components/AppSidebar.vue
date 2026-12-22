@@ -253,7 +253,6 @@
       :placement="collapsed ? 'right-start' : 'top-start'"
       :trigger-el="userMenu.triggerEl"
       :user="user"
-      :is-desktop="IS_DESKTOP"
       @close="closeUserMenu"
       @command="handleUserCmd"
     />
@@ -278,7 +277,6 @@ import UserContextMenu from '@/components/UserContextMenu.vue'
 import { useAppSidebar } from '@/composables/useAppSidebar'
 
 const {
-  IS_DESKTOP,
   router,
   route,
   config,

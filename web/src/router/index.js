@@ -117,7 +117,6 @@ routes.push(...legacyAdminRedirects)
 const router = createRouter({
   // v2.1.2 移动端子路径根治：history 基址跟随实际挂载点。
   // 根路径（fnOS Web 桌面直连）→ ''；子路径（/app/<appname>/ 网关）→ '/app/<appname>'。
-  // 桌面壳恒为 ''，行为与历史完全一致。
   history: createWebHistory(detectBase()),
   routes
 })
@@ -129,14 +128,23 @@ let personalAttempted = false
 router.beforeEach(async (to, from, next) => {
   const auth = useAuthStore()
 
-  if (!auth.isAuthenticated && !personalAttempted && !localStorage.getItem(LOGGED_OUT_KEY) && to.name !== "Share") {
+  if (!auth.isAuthenticated && !personalAttempted && to.name !== "Share") {
     personalAttempted = true
     try {
       const { data } = await getPersonalSession()
       if (data.enabled && data.user) {
+        auth.setPersonalMode(true)
         auth.setAuth({ access: data.access_token, refresh: data.refresh_token }, data.user)
+      } else if (data.enabled === false && !data.error) {
+        auth.setPersonalMode(false)
       }
-    } catch (e) { console.error("Personal session unavailable", e) }
+    } catch (e) {
+      if (e.response?.status === 403) {
+        auth.setPersonalMode(false)
+      } else {
+        console.error("Personal session unavailable", e)
+      }
+    }
   }
 
   // 无本地会话状态时，尝试用 refresh cookie 恢复会话（自动登录）；

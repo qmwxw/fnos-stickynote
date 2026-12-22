@@ -42,14 +42,6 @@ vi.mock('@/api/note', () => ({
   verifyNotePassword: vi.fn()
 }))
 
-vi.mock('@/api/local/desktopApi', () => ({
-  installSyncRefreshPolling: vi.fn(() => () => {})
-}))
-
-vi.mock('@/api/local/transport', () => ({
-  IS_DESKTOP: false
-}))
-
 vi.mock('@/utils/autoContrast', () => ({
   installAutoContrast: vi.fn(() => () => {})
 }))
@@ -117,7 +109,6 @@ function mountNotesView() {
         'el-empty': { template: '<div />' },
         DragResizer: true,
         NoteSidebar: true,
-        SyncInitBanner: true,
         NoteContextMenu: true,
         FolderPickerDialog: true,
         NoteHistoryDialog: true,

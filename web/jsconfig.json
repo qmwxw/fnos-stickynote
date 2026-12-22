@@ -9,5 +9,5 @@
     }
   },
   "include": ["src/**/*.js", "src/**/*.vue"],
-  "exclude": ["node_modules", "dist", "dist-desktop"]
+  "exclude": ["node_modules", "dist"]
 }

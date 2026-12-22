@@ -1,22 +1,15 @@
 // useAbout.js —— 「关于」弹窗（A5+D4，2026-09-23；v2.7.1-4 升级为 AboutDialog 组件，底栏左侧增 GitHub 仓库入口）：
-// 桌面（VITE_DESKTOP=1）走 Wails 绑定 GetVersion（sync_bindings.go:453，main.Version ldflags 注入）；
-// Web 走 /api/version（handler.GetVersion，登录面 {version, build_time, git_commit}）。
+// 版本来自 /api/version（handler.GetVersion，{version, build_time, git_commit}）。
 // 版本取不到不阻塞弹窗（纯展示面），如实显示不带版本号。
 import { ref } from 'vue'
-import { IS_DESKTOP } from '@/api/local/transport'
-import { openReleasePage } from '@/api/local/desktopApi'
 import api from '@/api/request'
 
-export const GITHUB_REPO_URL = 'https://github.com/yangzhenwei777/fnos-stickynote'
+export const GITHUB_REPO_URL = 'https://github.com/qmwxw/fnos-stickynote'
 
 export const aboutVisible = ref(false)
 export const aboutVersion = ref('')
 
 export async function fetchAppVersion () {
-  if (IS_DESKTOP && window.go && window.go.main && window.go.main.LocalService) {
-    const v = await window.go.main.LocalService.GetVersion()
-    return v || ''
-  }
   const { data } = await api.get('/version')
   return (data && data.version) || ''
 }
@@ -35,7 +28,7 @@ export function closeAbout () {
 }
 
 export function openGithubRepo () {
-  return openReleasePage(GITHUB_REPO_URL)
+  window.open(GITHUB_REPO_URL, '_blank', 'noopener,noreferrer')
 }
 
 export async function showAbout () {

@@ -16,7 +16,7 @@ func openRawForSwapTest(path string) (*sql.DB, error) {
 }
 
 // TestSetDBSwapSemantics 验证受控换句柄：换入后全局=新句柄、返回旧句柄、nil 拒绝不动全局。
-// （desktop localstore 启动链依赖此语义，绑定测试见 desktop/startup_localstore_test.go。）
+// （本地库启动链依赖此语义。）
 func TestSetDBSwapSemantics(t *testing.T) {
 	dir := t.TempDir()
 	if err := Init(filepath.Join(dir, "first.db"), "1.0.174"); err != nil {

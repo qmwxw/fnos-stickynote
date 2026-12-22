@@ -18,7 +18,7 @@ import sys
 SCAN_EXTS = (".py", ".sh", ".ps1", ".go", ".js", ".ts", ".vue")
 
 PRUNE_DIRS = {"node_modules", "dist", "build", "release", ".git", "__pycache__",
-              "venv", ".venv", "vendor", ".pnpm-store", "coverage", "dist-desktop"}
+              "venv", ".venv", "vendor", ".pnpm-store", "coverage"}
 
 TEST_PATH_MARKERS = ("__tests__", "__test__", "/testdata/", "test-data", "fixtures")
 TEST_NAME_PATTERNS = ("_test.go", "_test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts")

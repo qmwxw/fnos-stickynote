@@ -2,6 +2,8 @@ package restore
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -332,6 +334,152 @@ func TestFinalizeIdempotent(t *testing.T) {
 	second, err := model.MarkRestoreFinalized("dup-1")
 	if err != nil || second {
 		t.Fatalf("second finalize want false(幂等跳过), got %v err=%v", second, err)
+	}
+}
+
+func TestRestorePreservesGenericAttachmentsAndMetadata(t *testing.T) {
+	dataDir, uploadDir, dbPath := buildInstance(t)
+	if err := os.MkdirAll(uploadDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pdfBytes := []byte("%PDF-1.4 generic attachment payload")
+	pdfSum := sha256.Sum256(pdfBytes)
+	pdfSha := hex.EncodeToString(pdfSum[:])
+	legacyPng := []byte("legacy-png-bytes")
+
+	mustDB := func(q string, args ...any) {
+		t.Helper()
+		if _, err := database.DB.Exec(q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	mustDB(`INSERT INTO note_folders(user_id,name,sort_order) VALUES(1,'工作资料',1)`)
+	mustDB(`INSERT INTO notes(user_id,title,content,folder_id) VALUES(1,'合同','<p>pdf</p>',1)`)
+	mustDB(`INSERT INTO note_tags(note_id,tag) VALUES(2,'重要')`)
+	mustDB(`INSERT INTO note_history(note_id,user_id,title,content,tags,content_hash,size_bytes,source) VALUES(2,1,'合同旧版','<p>old</p>','重要','hash-1',12,'user')`)
+	mustDB(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES(?,?,?,?,?,?,'attached')`,
+		"doc.pdf", 1, len(pdfBytes), pdfSha, "项目合同.pdf", "application/pdf")
+	mustDB(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES(?,?,?,?,?,'','attached')`,
+		"legacy.png", 1, len(legacyPng), "", "")
+	mustDB(`INSERT INTO note_uploads(note_id,filename) VALUES(2,'doc.pdf'),(2,'legacy.png')`)
+	if err := os.WriteFile(filepath.Join(uploadDir, "doc.pdf"), pdfBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "legacy.png"), legacyPng, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	archive, bid := makeArchive(t, dataDir, uploadDir)
+
+	// 备份后篡改元数据、删除附件并写入额外文件；恢复应完整回到备份时点。
+	addNote(t, "post-backup")
+	mustDB(`UPDATE uploads SET original_name='changed.pdf', mime='text/plain' WHERE filename='doc.pdf'`)
+	if err := os.Remove(filepath.Join(uploadDir, "doc.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "after-backup.txt"), []byte("extra"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := New(defaultOpts(dataDir, uploadDir, dbPath))
+	if err := c.Run(Request{RestoreID: "generic-1", BackupID: bid, ArchiveBytes: archive}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	var folderName, tag, histTitle string
+	if err := database.DB.QueryRow(`SELECT name FROM note_folders WHERE id=1`).Scan(&folderName); err != nil || folderName != "工作资料" {
+		t.Fatalf("folder restore got %q err=%v", folderName, err)
+	}
+	if err := database.DB.QueryRow(`SELECT tag FROM note_tags WHERE note_id=2`).Scan(&tag); err != nil || tag != "重要" {
+		t.Fatalf("tag restore got %q err=%v", tag, err)
+	}
+	if err := database.DB.QueryRow(`SELECT title FROM note_history WHERE note_id=2`).Scan(&histTitle); err != nil || histTitle != "合同旧版" {
+		t.Fatalf("history restore got %q err=%v", histTitle, err)
+	}
+
+	var orig, mime, sha, status string
+	if err := database.DB.QueryRow(`SELECT original_name,mime,sha256,status FROM uploads WHERE filename='doc.pdf'`).Scan(&orig, &mime, &sha, &status); err != nil {
+		t.Fatal(err)
+	}
+	if orig != "项目合同.pdf" || mime != "application/pdf" || sha != pdfSha || status != "attached" {
+		t.Fatalf("generic metadata not restored: orig=%q mime=%q sha=%q status=%q", orig, mime, sha, status)
+	}
+	var oldOrig, oldMime string
+	if err := database.DB.QueryRow(`SELECT original_name,mime FROM uploads WHERE filename='legacy.png'`).Scan(&oldOrig, &oldMime); err != nil {
+		t.Fatal(err)
+	}
+	if oldOrig != "" || oldMime != "" {
+		t.Fatalf("legacy image row should keep empty metadata: orig=%q mime=%q", oldOrig, oldMime)
+	}
+	gotPDF, err := os.ReadFile(filepath.Join(uploadDir, "doc.pdf"))
+	if err != nil {
+		t.Fatalf("restored doc.pdf missing: %v", err)
+	}
+	if string(gotPDF) != string(pdfBytes) {
+		t.Fatal("restored doc.pdf content mismatch")
+	}
+	gotSum := sha256.Sum256(gotPDF)
+	if hex.EncodeToString(gotSum[:]) != sha {
+		t.Fatal("restored attachment sha256 mismatch vs db metadata")
+	}
+	if got, err := os.ReadFile(filepath.Join(uploadDir, "legacy.png")); err != nil || string(got) != string(legacyPng) {
+		t.Fatalf("legacy image attachment not restored: %v", err)
+	}
+	if exists(filepath.Join(uploadDir, "after-backup.txt")) {
+		t.Fatal("post-backup extra attachment should not survive restore")
+	}
+}
+
+func TestRestoreRollbackKeepsPostBackupAttachments(t *testing.T) {
+	dataDir, uploadDir, dbPath := buildInstance(t)
+	if err := os.MkdirAll(uploadDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.DB.Exec(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES('old.txt',1,3,'','old.txt','text/plain','attached')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.DB.Exec(`INSERT INTO note_uploads(note_id,filename) VALUES(1,'old.txt')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "old.txt"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive, bid := makeArchive(t, dataDir, uploadDir)
+
+	addNote(t, "post-backup-note")
+	if _, err := database.DB.Exec(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES('new.txt',1,3,'','new.txt','text/plain','attached')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "new.txt"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := New(defaultOpts(dataDir, uploadDir, dbPath))
+	c.failAt = func(next State) error {
+		if next == StateMigrated {
+			return errors.New("injected attachment rollback failure")
+		}
+		return nil
+	}
+	err := c.Run(Request{RestoreID: "rb-attach", BackupID: bid, ArchiveBytes: archive})
+	if err == nil || !strings.Contains(err.Error(), "injected") {
+		t.Fatalf("expected injected error, got %v", err)
+	}
+	if noteCount(t) != 2 {
+		t.Fatalf("post-backup note should survive rollback, count=%d", noteCount(t))
+	}
+	if got, err := os.ReadFile(filepath.Join(uploadDir, "new.txt")); err != nil || string(got) != "new" {
+		t.Fatalf("post-backup attachment should survive rollback: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(uploadDir, "old.txt")); err != nil || string(got) != "old" {
+		t.Fatalf("pre-backup attachment should be intact after rollback: %v", err)
+	}
+	if _, err := database.DB.Exec(`SELECT 1 FROM uploads WHERE filename='new.txt'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := database.DB.QueryRow(`SELECT COUNT(*) FROM uploads WHERE filename='new.txt'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("post-backup upload metadata should survive rollback: n=%d err=%v", n, err)
 	}
 }
 

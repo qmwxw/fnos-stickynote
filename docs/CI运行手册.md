@@ -35,10 +35,10 @@ python scripts/ci_preflight.py --public-root <public-repo>
 
 | 类型 | 典型症状 | 第一处置 |
 |---|---|---|
-| 元数据漂移 | `VERSION` 与 `fnpack/manifest`、`wails.json`、公共 overlay 不一致 | 跑 `ci_preflight.py --quick`；修正后重跑 |
+| 元数据漂移 | `VERSION` 与 `fnpack/manifest`、`web/package.json`、Docker 版本口径不一致 | 跑 `ci_preflight.py --quick`；修正后重跑 |
 | 依赖告警 | govulncheck/npm audit 新增 advisory | 核实影响面；能升级则升级；否则 baseline + DUE |
 | 测试 race / TempDir | Linux race、目录删除失败、随机失败 | 查并发收尾顺序；不得放宽断言 |
-| 构建资产/缓存 | WebView2、runtime、dist 哈希不一致 | 查缓存 key、钉版清单、构建脚本是否双源 |
+| 构建资产/缓存 | 前端 dist、内嵌静态资源或 FPK 载荷哈希/内容不一致 | 查缓存 key、构建脚本与 `scripts/build-all.sh` 是否双源 |
 | 工具链/协议 | govulncheck 找不到 go、扫描输出不完整 | 先修工具可用性与协议校验，再看漏洞 |
 | 网络/发布面 | push、Release、Docker 上传连接重置 | 最多重试 2 次；仍失败转人工 |
 | 配额/权限 | artifact/storage quota、token 权限 | 降低保留期/体积；检查权限最小化 |
@@ -60,11 +60,14 @@ python scripts/ci_preflight.py --public-root <public-repo>
 - 发布前检查：
   ```bash
   python scripts/ci_preflight.py --quick
-  python scripts/release_publish.py --dry-run --repo <owner>/<repo> --tag v2.6.6 --assets <file>...
+  python scripts/release_publish.py --dry-run --repo qmwxw/fnos-stickynote --tag v2.7.6 --assets <file>...
   ```
 - Release 资产名使用 ASCII，避免 GitHub API 对非 ASCII 名称做归一。
 - Docker 正式 tag 发布前，同 commit 必须有成功 CI。
-- 私有仓 Docker workflow 保持 disabled，避免与公开仓竞争同一镜像标签。
+- 个人版仓库不发布公共镜像；`docker-publish.yml` 仅支持手动触发本地构建候选镜像并实启冒烟，不登录仓库、不推送镜像。需要私有仓库镜像时须另行人工确认并操作。
+- FPK 组包由手动触发的 `build-fpk` workflow 执行，需官方 fnpack CLI（可预装或填写 `fnpack_url`）；默认 `nosign=true` 生成用于手动安装验证的未签名候选包，正式上架/发布前须配置开发者证书并将 workflow 输入设为 `nosign=false`（本地等价于 `FNPACK_NOSIGN=0`，并设置 `FNPACK_KEY`/`FNPACK_CERT` 或使用 fnpack 已导入证书）重新签名。
+- 本地 FPK 组包：`make build-fpk`（或 `scripts/build-all.sh` + `FNPACK=/path/to/fnpack scripts/build-fnpack.sh`）；无证书时设置 `FNPACK_NOSIGN=1`，有证书时设置 `FNPACK_KEY` / `FNPACK_CERT` 或使用 fnpack 已导入证书。
+- 未完成全部开发与测试前不得发布 Release 或镜像。
 
 ## 6. 测试稳定性守则
 

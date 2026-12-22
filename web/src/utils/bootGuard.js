@@ -36,7 +36,7 @@ export function showBootFailure (summary) {
   if (title) { title.textContent = 'Sticky note 启动失败'; title.style.color = '#c45656' }
   if (hint) {
     hint.textContent = (summary ? `错误摘要：${summary}` : '应用初始化时发生异常。') +
-      ' 可尝试重新加载；若反复出现，请在「账号与设备」查看同步状态，或删除程序目录下的 sticky-note-data\\webview2 后重启（不影响本机笔记数据）。'
+      ' 可尝试重新加载；若反复出现，请检查网络与浏览器后重试，或联系 NAS 管理员查看应用日志（不会影响已保存的笔记数据）。'
   }
   const reload = el('boot-reload')
   if (reload) reload.style.display = 'inline-block'

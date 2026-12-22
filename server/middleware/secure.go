@@ -20,7 +20,7 @@ const BootFallbackHash = "sha256-C2qFUGeWuqS80N1g2xmQsO6p70uoGAUoBv75e9IeVTo="
 // fnOS 桌面通过 iframe 嵌入应用，设置后桌面图标将无法打开」，v20.8 审计却在响应头
 // 单方面加了 frame-ancestors 'self'，两者口径冲突。
 // 而 'self' 只在**同源**时放行：`type: url` + `port` 直连是跨端口
-// （5666 桌面 vs 13389 应用），不同源 ⇒ 经 iframe 包装的客户端会被直接拦截。
+// （5666 飞牛桌面 vs 13390 个人笔记），不同源 ⇒ 经 iframe 包装的客户端会被直接拦截。
 // 点击劫持防护由 CSP 其余指令 + Referrer-Policy: no-referrer + X-Content-Type-Options 承担；
 // 如需恢复 frame-ancestors，必须先确认所有加载链路（桌面 Web / 手机 App / 远程访问）都同源。
 //

@@ -329,11 +329,6 @@
       </div>
     </div>
 
-    <!-- v21.166 计划项2（X5 延伸）：换代/全量同步窗口提示。
-         首登 Bootstrap 换代 10~60s，期间列表可能暂空 —— 明确告知"在同步、别重复操作"，
-         避免用户误判为 205 刚修的"首装列表恒空"复发。组件自判桌面端，Web 端不渲染。 -->
-    <SyncInitBanner />
-
     <div class="notes-list-toolbar">
       <div
         class="search-box"
@@ -699,7 +694,6 @@
 // （script 体机械搬移，零行为变化）；本文件保留模板 + scoped 样式 + 模板直接引用
 // 的图标/子组件/工具函数。历史修复点见 useNotesListView.js 内注释。
 import { Plus, Document, Search, Edit, Delete, Clock, Tickets, Download, Upload, Folder, Files, ArrowDown, Check, Setting, Lock } from '@element-plus/icons-vue'
-import SyncInitBanner from '@/components/SyncInitBanner.vue'
 import NotePager from '@/components/NotePager.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import FolderPickerDialog from '@/components/FolderPickerDialog.vue'

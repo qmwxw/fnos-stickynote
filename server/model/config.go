@@ -39,6 +39,7 @@ var internalConfigKeys = map[string]bool{
 	"note_uploads_fk_added":    true,
 	"title_entities_unescaped": true,
 	"orphan_snapshots_purged":  true,
+	"personal_user_id":         true,
 }
 
 // IsInternalConfigKey 判断 key 是否为系统内部标记旗标。

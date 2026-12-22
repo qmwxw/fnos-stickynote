@@ -8,16 +8,15 @@
     python scripts/ci_preflight.py --public-root D:/path/to/public-repo
 
 设计目标：
-1) 元数据单一事实源：VERSION / manifest / wails / 根 VERSION 不允许漂移。
+1) 元数据单一事实源：VERSION / fnpack manifest / 根 VERSION 不允许漂移。
 2) 发布面一致性：Docker 正式 tag 必须是 X.Y.Z；预发布 -R 不允许触发正式 tag。
 3) 基础文本卫生：Go/Python/YAML/PowerShell 文件必须有 EOF 换行。
-4) 桌面端方案 A 轻量构建策略与 CI 门禁链路一致。
+4) 个人版 FPK 交付配置（包名/入口/网关前缀/端口）与 CI 门禁链路一致。
 5) 可选运行 SBOM 门禁与凭据扫描，保证 push 前能复现 CI 的低成本门禁。
 
 退出码：0=通过；1=发现阻断项；2=脚本自身无法运行。
 """
 import argparse
-import json
 import os
 import re
 import subprocess
@@ -57,20 +56,6 @@ def check_version_metadata(problems):
             print(f"  manifest version OK = {manifest_version}")
     else:
         add_problem(problems, "manifest", f"missing {manifest_path}")
-
-    wails_path = ROOT / "desktop" / "wails.json"
-    if wails_path.is_file():
-        try:
-            wails_version = json.loads(read_text(wails_path))["info"]["productVersion"]
-        except Exception as exc:
-            add_problem(problems, "wails.json", f"cannot parse productVersion: {exc}")
-        else:
-            if wails_version != version:
-                add_problem(problems, "wails.json", f"{wails_version} != VERSION {version}")
-            else:
-                print(f"  wails productVersion OK = {wails_version}")
-    else:
-        add_problem(problems, "wails.json", f"missing {wails_path}")
 
     # 交接包根 VERSION（可选）：本地常有，但公共仓/CI checkout 没有。
     base_root = ROOT.parent
@@ -121,7 +106,7 @@ def check_text_hygiene(problems):
     for suffix in TEXT_SUFFIXES:
         for path in ROOT.rglob(f"*{suffix}"):
             rel = path.relative_to(ROOT).as_posix().lower()
-            if any(part in rel for part in ("node_modules/", ".git/", "release/", "dist/", "dist-desktop/", "build/bin/", "__pycache__/")):
+            if any(part in rel for part in ("node_modules/", ".git/", "release/", "dist/", "build/bin/", "__pycache__/")):
                 continue
             try:
                 if not path.is_file() or path.stat().st_size == 0:
@@ -137,24 +122,50 @@ def check_text_hygiene(problems):
         print("  tracked text files end with newline")
 
 
-def check_desktop_build_policy(problems):
-    print("== 4. 桌面轻量构建与 CI 策略 ==")
-    build_path = ROOT / "desktop" / "scripts" / "build-desktop.ps1"
+def check_personal_packaging_policy(problems):
+    print("== 4. 个人版 FPK 交付配置 ==")
+    manifest_path = ROOT / "fnpack" / "manifest"
+    ui_config_path = ROOT / "fnpack" / "app" / "ui" / "config"
     ci_path = ROOT / ".github" / "workflows" / "ci.yml"
-    if not build_path.is_file() or not ci_path.is_file():
-        add_problem(problems, "desktop policy", "missing build script or CI workflow")
+    if not manifest_path.is_file() or not ui_config_path.is_file() or not ci_path.is_file():
+        add_problem(problems, "personal packaging", "missing manifest, ui config or CI workflow")
         return
-    build_text = read_text(build_path)
-    ci_text = read_text(ci_path)
-    for token in ("-PackRuntimeOnly", "-BundleWebView2", "Test-Wv2XzClean", "zip slim portable gate OK"):
-        if token not in build_text:
-            add_problem(problems, "desktop build script", f"missing Plan A guard token: {token}")
-    if "build-desktop.ps1" not in ci_text or "check-no-listen.ps1" not in ci_text:
-        add_problem(problems, "ci desktop job", "missing build-desktop.ps1 or check-no-listen.ps1 invocation")
-    if "WebView2 预打包资产 SHA256 校验" in ci_text:
-        add_problem(problems, "ci desktop job", "obsolete prepack WebView2 runtime step still present in ci.yml")
-    if not any(p.startswith(("desktop ", "ci desktop")) for p in problems):
-        print("  desktop Plan A slim build & CI gate OK")
+    manifest = read_text(manifest_path)
+    if not re.search(r"^appname\s*=\s*stickynote-personal\s*$", manifest, re.M):
+        add_problem(problems, "manifest appname", "must be stickynote-personal (independent from upstream app)")
+    if not re.search(r"^display_name\s*=\s*个人笔记\s*$", manifest, re.M):
+        add_problem(problems, "manifest display_name", "must be 个人笔记")
+    if not re.search(r"^desktop_uidir\s*=\s*ui\s*$", manifest, re.M):
+        add_problem(problems, "manifest desktop_uidir", "must declare web UI dir ui")
+    if not re.search(r"^desktop_applaunchname\s*=\s*stickynote-personal\.Application\s*$", manifest, re.M):
+        add_problem(problems, "manifest desktop_applaunchname", "must point to web entry stickynote-personal.Application")
+    ui_text = read_text(ui_config_path)
+    for token in ("stickynote-personal.Application", "/app/stickynote-personal", "gatewaySocket", "app.sock"):
+        if token not in ui_text:
+            add_problem(problems, "ui config", f"missing gateway entry token: {token}")
+    main_text = read_text(ROOT / "fnpack" / "cmd" / "main") if (ROOT / "fnpack" / "cmd" / "main").is_file() else ""
+    if "13390" not in main_text:
+        add_problem(problems, "fnpack/cmd/main", "missing default personal port 13390")
+    if "desktop" in main_text.lower() or "wails" in main_text.lower():
+        add_problem(problems, "fnpack/cmd/main", "desktop client residue found")
+    docker_wf = ROOT / ".github" / "workflows" / "docker-publish.yml"
+    if not docker_wf.is_file():
+        add_problem(problems, "workflow", "missing manual docker verification workflow")
+    else:
+        docker_text = read_text(docker_wf)
+        if "workflow_dispatch:" not in docker_text:
+            add_problem(problems, "docker workflow", "must be manually triggered only (workflow_dispatch)")
+        if "push: true" in docker_text or "docker/login-action" in docker_text:
+            add_problem(problems, "docker workflow", "must not push images or require registry login by default")
+        if "davyang/sticky-note" in docker_text:
+            add_problem(problems, "docker workflow", "upstream image reference residue found")
+    fpk_wf = ROOT / ".github" / "workflows" / "build-fpk.yml"
+    if not fpk_wf.is_file():
+        add_problem(problems, "workflow", "missing manually triggered build-fpk workflow")
+    elif "workflow_dispatch:" not in read_text(fpk_wf):
+        add_problem(problems, "build-fpk workflow", "must be manually triggered")
+    if not any(p.startswith(("manifest", "personal packaging", "ui config", "fnpack/cmd/main", "workflow", "docker workflow", "build-fpk workflow")) for p in problems):
+        print("  personal FPK packaging config OK")
 
 
 def run_gate(problems, label, args, cwd=ROOT):
@@ -188,7 +199,7 @@ def main():
         return 1
     check_public_root(problems, args.public_root)
     check_text_hygiene(problems)
-    check_desktop_build_policy(problems)
+    check_personal_packaging_policy(problems)
 
     if not args.quick:
         run_gate(problems, "hotspot lines selftest", [sys.executable, "scripts/hotspot_lines.py", "--selftest"])

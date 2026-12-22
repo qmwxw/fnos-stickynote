@@ -41,7 +41,7 @@ func contractSentinel(name string) error {
 	}
 }
 
-// Web 与 Wails localTransport 消费同一份 fixture，防止双端错误映射独立漂移。
+// 后端错误码与前端错误映射消费同一份 fixture，防止两端错误映射独立漂移。
 func TestWebErrorContract(t *testing.T) {
 	raw, err := os.ReadFile("../../web/src/__tests__/fixtures/error-contract.json")
 	if err != nil {

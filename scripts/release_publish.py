@@ -6,9 +6,9 @@
 
 用法示例：
     python scripts/release_publish.py \
-      --repo owner/repo --tag v2.6.6 \
-      --assets release/StickyNote.fpk release/StickyNote-desktop.zip \
-               release/SHA256SUMS.txt release/StickyNote-source.tar.gz
+      --repo qmwxw/fnos-stickynote --tag v2.7.6 \
+      --assets release/v2.7.6/stickynote-personal-v2.7.6-fnos-amd64.fpk \
+               release/v2.7.6/SHA256SUMS.txt
 
     python scripts/release_publish.py ... --publish
 
@@ -17,6 +17,7 @@
 2) 资产文件必须存在、非空、名称 ASCII。
 3) 若资产中包含 SHA256SUMS.txt，脚本会反向核对其余资产的 SHA256。
 4) 真实发布需要 GITHUB_TOKEN 或 GH_TOKEN；令牌只从环境变量读取，不落日志。
+5) 个人版仅在全部开发与测试完成后由维护者显式执行，禁止 CI 自动发布。
 """
 import argparse
 import hashlib
@@ -40,7 +41,7 @@ def github_request(method, url, token, headers=None, body=None, timeout=300):
     all_headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "sticky-note-release",
+        "User-Agent": "stickynote-personal-release",
     }
     if headers:
         all_headers.update(headers)
@@ -134,8 +135,8 @@ def main():
     api = f"https://api.github.com/repos/{args.repo}/releases"
     payload = json.dumps({
         "tag_name": args.tag,
-        "target_commitish": "main",
-        "name": args.title or f"Sticky Note {args.tag.lstrip('v')}",
+        "target_commitish": "develop",
+        "name": args.title or f"个人笔记 {args.tag.lstrip('v')}",
         "body": args.body or "",
         "draft": False,
         "prerelease": False,

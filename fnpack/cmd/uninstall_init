@@ -57,12 +57,12 @@ if [ "${delete_choice}" = "yes" ]; then
     if [ -n "${SHARE_ROOT}" ] && [ -d "${SHARE_ROOT}" ]; then
         REAL_SHARE="$(realpath -e -- "${SHARE_ROOT}" 2>/dev/null || true)"
         if [ -n "${REAL_SHARE}" ]; then
-            for bk in "${REAL_SHARE}"/sticky-note-upgrade-backup.*; do
+            for bk in "${REAL_SHARE}"/stickynote-personal-upgrade-backup.*; do
                 [ -e "${bk}" ] || continue
                 rbk="$(realpath -e -- "${bk}" 2>/dev/null || true)"
                 [ -n "${rbk}" ] || continue
                 case "$(basename "${rbk}")" in
-                    sticky-note-upgrade-backup.*)
+                    stickynote-personal-upgrade-backup.*)
                         rm -rf -- "${rbk}" && echo "init: removed upgrade backup ${rbk}" >> "${DEBUG_LOG}"
                         ;;
                     *)

@@ -4,8 +4,8 @@ import { useFolderStore } from '@/stores/folder'
 /**
  * useNoteDragMove — v2.7.2 PC 端笔记长按拖拽至左侧文件夹移动控制器（跨路由视图共享）。
  *
- * 采用 Mouse/Pointer 长按（200ms）+ 轻量标题浮标，避免原生 HTML5 DnD 在 Windows WebView2 下
- * 的闪烁、整卡残影及无法定时展开折叠父文件夹的问题。
+ * 采用 Mouse/Pointer 长按（200ms）+ 轻量标题浮标，避免原生 HTML5 DnD 的闪烁、
+ * 整卡残影及无法定时展开折叠父文件夹的问题。
  */
 const HOLD_MS = 200
 const CANCEL_MOVE_PX = 6

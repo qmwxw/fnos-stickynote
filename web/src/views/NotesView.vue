@@ -453,6 +453,7 @@
           >
             <TiptapEditor
               v-if="!previewMode"
+              :key="currentNote?.id ?? 'draft'"
               ref="editorRef"
               v-model="currentNote.content"
               @ready="syncBaselineContent"

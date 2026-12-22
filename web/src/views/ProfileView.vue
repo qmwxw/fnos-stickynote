@@ -23,7 +23,6 @@
         </div>
         <div class="menu-list">
           <div
-            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'password' }"
             @click="activeTab = 'password'"
@@ -32,7 +31,6 @@
             <span>密码修改</span>
           </div>
           <div
-            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'security' }"
             @click="activeTab = 'security'"
@@ -49,7 +47,6 @@
             <span>用量</span>
           </div>
           <div
-            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'totp' }"
             @click="activeTab = 'totp'"
@@ -57,46 +54,19 @@
             <el-icon><Key /></el-icon>
             <span>两步验证</span>
           </div>
-          <div
-            v-if="IS_DESKTOP"
-            class="menu-item"
-            :class="{ active: activeTab === 'account' }"
-            @click="activeTab = 'account'"
-          >
-            <el-icon><Connection /></el-icon>
-            <span>账号与设备</span>
-          </div>
-          <div
-            v-if="IS_DESKTOP"
-            class="menu-item"
-            :class="{ active: activeTab === 'sync' }"
-            @click="activeTab = 'sync'"
-          >
-            <el-icon><Refresh /></el-icon>
-            <span>同步与冲突</span>
-          </div>
-          <div
-            v-if="IS_DESKTOP"
-            class="menu-item"
-            :class="{ active: activeTab === 'portable' }"
-            @click="activeTab = 'portable'"
-          >
-            <el-icon><FolderOpened /></el-icon>
-            <span>便携备份</span>
-          </div>
         </div>
       </div>
 
       <div class="profile-content">
         <div
-          v-if="!IS_DESKTOP && activeTab === 'password'"
+          v-if="activeTab === 'password'"
           class="tab-panel"
         >
           <ProfilePasswordPanel />
         </div>
 
         <div
-          v-else-if="!IS_DESKTOP && activeTab === 'security'"
+          v-else-if="activeTab === 'security'"
           class="tab-panel"
         >
           <ProfileSecurityPanel />
@@ -110,31 +80,10 @@
         </div>
 
         <div
-          v-else-if="!IS_DESKTOP && activeTab === 'totp'"
+          v-else-if="activeTab === 'totp'"
           class="tab-panel"
         >
           <ProfileTotpPanel />
-        </div>
-
-        <div
-          v-else-if="activeTab === 'account'"
-          class="tab-panel"
-        >
-          <DesktopAccountCard />
-        </div>
-
-        <div
-          v-else-if="activeTab === 'sync'"
-          class="tab-panel"
-        >
-          <ConflictCenterCard />
-        </div>
-
-        <div
-          v-else-if="activeTab === 'portable'"
-          class="tab-panel"
-        >
-          <PortableBackupCard />
         </div>
       </div>
     </div>
@@ -143,18 +92,14 @@
 
 <script setup>
 import { ref } from 'vue'
-import { IS_DESKTOP } from '@/api/local/transport'
-import PortableBackupCard from '@/components/PortableBackupCard.vue'
-import ConflictCenterCard from '@/components/ConflictCenterCard.vue'
-import DesktopAccountCard from '@/components/DesktopAccountCard.vue'
 import ProfilePasswordPanel from '@/components/profile/ProfilePasswordPanel.vue'
 import ProfileSecurityPanel from '@/components/profile/ProfileSecurityPanel.vue'
 import ProfileQuotaPanel from '@/components/profile/ProfileQuotaPanel.vue'
 import ProfileTotpPanel from '@/components/profile/ProfileTotpPanel.vue'
-import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection } from '@element-plus/icons-vue'
+import { UserFilled, Key, QuestionFilled, TrendCharts } from '@element-plus/icons-vue'
 import '@/styles/profile-panels.css'
 
-const activeTab = ref(IS_DESKTOP ? 'account' : 'password')
+const activeTab = ref('password')
 </script>
 
 <style scoped>

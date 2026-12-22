@@ -12,6 +12,8 @@
 #   FPK_NAME        fpk 标识 = manifest.appname（默认 stickynote）
 #   RELEASE_DIR     必须已含 ${APP_NAME}-${VERSION}-linux-${ARCH}/{sticky-note,www/}
 #   FNPACK          fnpack 可执行文件路径（本地 Windows exe / CI Linux 二进制）
+#   FNPACK_NOSIGN   设为 1/true/yes 时调用 `fnpack build --nosign`（本地/候选未签名包）
+#   FNPACK_KEY / FNPACK_CERT  可选的开发者私钥与证书路径（未设置且未 nosign 时用 fnpack 已导入证书）
 #   VERIFY_FPK_BIN  产物校验脚本（默认 $SRC_ROOT/scripts/verify-fpk.sh；自测可注入假实现）
 #
 # 行为：组包污染门禁 → 复制模板到临时 stage（源 fnpack/manifest 永不被修改，
@@ -125,7 +127,24 @@ done
 cp "${SRC_ROOT}/LICENSE" "${SRC_ROOT}/NOTICE" "${STAGE}/app/"
 
 # 5) fnpack build（在 stage 内执行，避免向 Windows exe 传 POSIX 路径的转换坑）
-( cd "${STAGE}" && "${FNPACK}" build ) || fail "fnpack build 失败"
+FNPACK_NOSIGN="${FNPACK_NOSIGN:-0}"
+case "$(printf '%s' "$FNPACK_NOSIGN" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on)
+        log "使用未签名构建（fnpack build --nosign；仅用于本地/候选包，不可提交商店）"
+        ( cd "${STAGE}" && "${FNPACK}" build --nosign ) || fail "fnpack build 失败"
+        ;;
+    *)
+        if [ -n "${FNPACK_KEY:-}" ] || [ -n "${FNPACK_CERT:-}" ]; then
+            [ -n "${FNPACK_KEY:-}" ] && [ -n "${FNPACK_CERT:-}" ] \
+                || fail "FNPACK_KEY 与 FNPACK_CERT 必须同时设置（或用 FNPACK_NOSIGN=1 生成未签名候选包）"
+            [ -f "${FNPACK_KEY}" ] || fail "找不到开发者私钥：${FNPACK_KEY}"
+            [ -f "${FNPACK_CERT}" ] || fail "找不到开发者证书：${FNPACK_CERT}"
+            ( cd "${STAGE}" && "${FNPACK}" build --key "${FNPACK_KEY}" --cert "${FNPACK_CERT}" ) || fail "fnpack build 失败"
+        else
+            ( cd "${STAGE}" && "${FNPACK}" build ) || fail "fnpack build 失败"
+        fi
+        ;;
+esac
 
 built="$(find "${STAGE}" -maxdepth 1 -type f -name '*.fpk' | head -n1)"
 [ -n "$built" ] || fail "fnpack 未产出 fpk"

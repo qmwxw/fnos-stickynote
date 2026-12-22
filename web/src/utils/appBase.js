@@ -3,7 +3,7 @@
  *
  * ## 背景
  * 本应用有两条加载链路：
- *   1. fnOS Web 桌面：`ui/config` 的 `type: url` + `port` → 直连 `http://<host>:13389/`，**站点根**。
+ *   1. fnOS Web 桌面：`ui/config` 的 `type: url` + `port` → 直连 `http://<host>:13390/`，**站点根**。
  *   2. fnOS 手机 App / 远程访问：无法直连任意端口，经网关以**子路径**加载，
  *      形如 `/app/<appname>/…`。
  *
@@ -14,12 +14,10 @@
  * 该 bundle 内，故连「重新加载」都不出现）。
  *
  * ## 推导优先级
- * 1. **桌面壳**（`IS_DESKTOP`）：恒返回 `''`。Wails assetserver 就在根，
- *    保持与历史完全一致的路径语义（**桌面端零行为变化**）。
- * 2. 服务端注入的 `<meta name="sn-app-base" content="/app/stickynote">`：
+ * 1. 服务端注入的 `<meta name="sn-app-base" content="/app/stickynote">`：
  *    服务端能从请求路径推算前缀时注入（见 `server/router/router.go`）。
- * 3. `<base href>` 元素：同上，服务端注入。
- * 4. 兜底：当前路径以 `/` 结尾时取其目录部分（`/app/stickynote/` → `/app/stickynote`），
+ * 2. `<base href>` 元素：同上，服务端注入。
+ * 3. 兜底：`/app/<name>` 网关前缀取其前缀；当前路径以 `/` 结尾时取其目录部分，
  *    否则返回 `''`（多级深路由且无注入时保守回根，不猜错）。
  *
  * ## 返回值约定
@@ -60,8 +58,6 @@ export function normalizeBase (raw) {
  * @returns {string} `''` 表示站点根
  */
 export function detectBase () {
-  // 桌面壳：恒根，保持历史语义
-
   if (typeof document === 'undefined' || typeof window === 'undefined') return ''
 
   // ① 服务端注入的 meta（最可靠）

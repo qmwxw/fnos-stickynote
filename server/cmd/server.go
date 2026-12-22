@@ -92,6 +92,7 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// v21.93 P1：DB 就绪后再初始化登录防爆破——此前该动作挂在 handler 包级 init()
 	// 中，执行早于 database.Init，导致「从 DB 恢复未过期失败记录」从未真正执行。
 	handler.InitLoginGuard()
+	handler.InitPersonalAccount()
 
 	// v21.101：启动期一次性排序自愈——历史「移动至顶部」缺陷可能留下重复 sort_order，
 	// 在此按 (sort_order, id) 规范化为 1..n。幂等，无修正时零写入。
@@ -315,9 +316,9 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// TCP（WebDAV 第三方客户端 / 局域网直连 / 桌面端）+ unix socket（飞牛网关转发），
 	// 两个 listener 共享同一 router（appBaseHandler 已按请求前缀自适应，无需区分来源）。
 	// v21.90 P0（N-03/M-01 审计核对）：HTTP Server 超时对全部监听通道同时生效。
-	newHTTPServer := func() *http.Server {
+	newHTTPServerWithHandler := func(h http.Handler) *http.Server {
 		return &http.Server{
-			Handler:           r,
+			Handler:           h,
 			ReadHeaderTimeout: 10 * time.Second,  // 头部读取超时（Slowloris 主防线）
 			ReadTimeout:       60 * time.Second,  // 请求体读取（v21.93 注释同步：大导入上限已由 256MB 收敛为 128MB，60s 足够）
 			WriteTimeout:      120 * time.Second, // 响应写出（导出 ZIP/大笔记放宽）
@@ -325,7 +326,9 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 			MaxHeaderBytes:    1 << 20,           // 1MB 头上限
 		}
 	}
+	newHTTPServer := func() *http.Server { return newHTTPServerWithHandler(r) }
 	srv := newHTTPServer()
+	var unixSrv *http.Server
 
 	var cleanupOnce sync.Once
 	drainBgAndCloseDB := func() {
@@ -381,7 +384,8 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- srv.Serve(tcpLn) }()
 	if unixLn != nil {
-		go func() { serveErr <- srv.Serve(unixLn) }()
+		unixSrv = newHTTPServerWithHandler(handler.MarkGatewayRequest(r))
+		go func() { serveErr <- unixSrv.Serve(unixLn) }()
 	}
 
 	// 优雅关闭（v20.8 审计优化）：监听 SIGTERM/SIGINT，
@@ -398,6 +402,11 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 
 		if err := srv.Shutdown(ctx); err != nil {
 			logger.Error("Server forced to shutdown: %v", err)
+		}
+		if unixSrv != nil {
+			if err := unixSrv.Shutdown(ctx); err != nil {
+				logger.Error("Gateway server forced to shutdown: %v", err)
+			}
 		}
 		ipv6Mgr.Shutdown(ctx)
 		cleanupUnixSocket(socketPath) // v2.2.0：优雅退出摘除 socket 文件（幂等，方案 §1.1 #4）
