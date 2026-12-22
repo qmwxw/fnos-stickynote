@@ -4,6 +4,9 @@ import (
  "bytes"
  "crypto/subtle"
  "encoding/json"
+ "encoding/base64"
+ "mime/multipart"
+ "path/filepath"
  "io"
  "html"
  "net/http"
@@ -56,9 +59,11 @@ func MCP(c *gin.Context) {
   tool("note_search","Search visible notes",gin.H{"q":str,"page":integer,"page_size":integer},[]string{"q"}),
   tool("note_get","Read a note",gin.H{"id":integer},[]string{"id"}),
   tool("folder_list","List folders",gin.H{},nil),
+  tool("attachment_list","List files owned by the configured account",gin.H{},nil),
   tool("tag_list","List tags",gin.H{},nil),
  }
  if write { tools=append(tools,
+  tool("attachment_upload","Upload a file (base64, maximum 8 MiB); returns a link for note content",gin.H{"filename":str,"data":str},[]string{"filename","data"}),
   tool("note_create","Create a note with HTML content",gin.H{"title":str,"content":str,"tags":str,"folder_id":integer},[]string{"title"}),
   tool("note_update","Replace note content using current version",gin.H{"id":integer,"title":str,"content":str,"tags":str,"version":integer},[]string{"id","title","content","tags","version"}),
   tool("note_append","Append plain text without replacing existing content; requires current version",gin.H{"id":integer,"text":str,"version":integer},[]string{"id","text","version"}),
@@ -85,11 +90,20 @@ func MCP(c *gin.Context) {
   for _,k:=range []string{"q","page","page_size"} {
    if raw,ok:=p.Arguments[k];ok {var v string;if json.Unmarshal(raw,&v)!=nil {v=string(raw)};q.Set(k,v)}
   }
+  if p.Name=="attachment_list" {
+   names,err:=model.ListUploadsByUser(uid)
+   if err!=nil {fail(-32603,"Unable to list attachments");return}
+   files:=[]gin.H{}
+   for _,name:=range names {size,sha,owner,exists,err:=model.GetUploadMeta(name);if err==nil && exists && owner==uid {files=append(files,gin.H{"filename":name,"url":"/uploads/"+name,"size":size,"sha256":sha})}}
+   data,_:=json.Marshal(files)
+   reply(gin.H{"content":[]gin.H{{"type":"text","text":string(data)}}});return
+  }
   switch p.Name {
   case "note_list","note_search": h=ListNotes
   case "note_get": h=GetNote
   case "folder_list": h=ListFolders
   case "tag_list": h=GetAllTags
+  case "attachment_upload": if write {h=Upload;method="POST"}
   case "note_create": if write {h=CreateNote;method="POST"}
   case "note_update":
    var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
@@ -129,6 +143,22 @@ func MCP(c *gin.Context) {
   inner.Request.Header.Set("Content-Type","application/json")
   inner.Request.Body=io.NopCloser(bytes.NewReader(body))
   inner.Request.ContentLength=int64(len(body))
+  if p.Name=="attachment_upload" {
+   var name,encoded string
+   if json.Unmarshal(p.Arguments["filename"],&name)!=nil || json.Unmarshal(p.Arguments["data"],&encoded)!=nil || name=="" || filepath.Base(name)!=name || strings.ContainsAny(name,"\\\r\n") || len(encoded)>12<<20 {fail(-32602,"Invalid filename or file size");return}
+   data,err:=base64.StdEncoding.DecodeString(encoded)
+   if err!=nil || len(data)>8<<20 {fail(-32602,"Invalid base64 or file exceeds 8 MiB");return}
+   var buf bytes.Buffer
+   mw:=multipart.NewWriter(&buf)
+   part,err:=mw.CreateFormFile("file",name)
+   if err!=nil {fail(-32602,"Invalid filename");return}
+   if _,err=part.Write(data);err!=nil {fail(-32603,"Unable to prepare upload");return}
+   if err=mw.Close();err!=nil {fail(-32603,"Unable to prepare upload");return}
+   inner.Request.Header.Set("Content-Type",mw.FormDataContentType())
+   inner.Request.Body=io.NopCloser(&buf)
+   inner.Request.ContentLength=int64(buf.Len())
+   defer func(){if inner.Request.MultipartForm!=nil {_=inner.Request.MultipartForm.RemoveAll()}}()
+  }
   inner.Params=gin.Params{{Key:"id",Value:strconv.FormatInt(id,10)}}
   inner.Set("userID",uid);inner.Set("username",user.Username);inner.Set("role",user.Role);inner.Set("tokenVersion",user.TokenVersion)
   h(inner)
