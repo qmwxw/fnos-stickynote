@@ -37,7 +37,7 @@ cross-compile: web
 	@echo "==> Cross-compile complete"
 
 clean:
-	rm -rf $(OUTPUT_DIR) server/static/dist web/dist web/dist-desktop
+	rm -rf $(OUTPUT_DIR) server/static/dist web/dist
 
 dev-server:
 	@echo "==> Stopping any existing service on port 8904..."

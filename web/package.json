@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "vite build --mode desktop --outDir dist-desktop",
     "preview": "vite preview",
     "test": "vitest run --config vitest.config.js",
     "test:watch": "vitest --config vitest.config.js",
