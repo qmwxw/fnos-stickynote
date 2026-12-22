@@ -5,6 +5,7 @@ import (
  "crypto/subtle"
  "encoding/json"
  "io"
+ "html"
  "net/http"
  "net/http/httptest"
  "net/url"
@@ -60,6 +61,7 @@ func MCP(c *gin.Context) {
  if write { tools=append(tools,
   tool("note_create","Create a note with HTML content",gin.H{"title":str,"content":str,"tags":str,"folder_id":integer},[]string{"title"}),
   tool("note_update","Replace note content using current version",gin.H{"id":integer,"title":str,"content":str,"tags":str,"version":integer},[]string{"id","title","content","tags","version"}),
+  tool("note_append","Append plain text without replacing existing content; requires current version",gin.H{"id":integer,"text":str,"version":integer},[]string{"id","text","version"}),
   tool("note_trash","Move note to trash",gin.H{"id":integer},[]string{"id"}),
   tool("note_restore","Restore note from trash",gin.H{"id":integer},[]string{"id"}))
  }
@@ -92,11 +94,29 @@ func MCP(c *gin.Context) {
   case "note_update":
    var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
    if write && version>0 {h=UpdateNote;method="PUT"}
+  case "note_append":
+   var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
+   if write && version>0 {h=UpdateNote;method="PUT"}
   case "note_trash": if write {h=DeleteNote;method="DELETE"}
   case "note_restore": if write {h=RestoreNote;method="POST"}
   }
   if h==nil {fail(-32602,"Unknown or disabled tool, or invalid version");return}
-  if strings.Contains("|note_get|note_update|note_trash|note_restore|","|"+p.Name+"|") && id<=0 {fail(-32602,"Positive note id required");return}
+  if strings.Contains("|note_get|note_update|note_append|note_trash|note_restore|","|"+p.Name+"|") && id<=0 {fail(-32602,"Positive note id required");return}
+  if p.Name=="note_append" {
+   var version int64
+   var addition string
+   _=json.Unmarshal(p.Arguments["version"],&version)
+   if json.Unmarshal(p.Arguments["text"],&addition)!=nil || strings.TrimSpace(addition)=="" {fail(-32602,"Nonempty text required");return}
+   note,err:=model.GetNote(id,uid)
+   if err!=nil || note==nil || note.IsEncrypted {fail(-32602,"Note unavailable or encrypted");return}
+   locked,err:=model.FolderLockedForNote(id,uid,nil)
+   if err!=nil || locked {fail(-32602,"Note unavailable or locked");return}
+   if note.Version!=version {reply(gin.H{"content":[]gin.H{{"type":"text","text":"Version conflict: reload note before appending"}},"isError":true});return}
+   p.Arguments=map[string]json.RawMessage{}
+   for k,v:=range map[string]any{"title":note.Title,"tags":note.Tags,"version":version,"content":note.Content+"<p>"+strings.ReplaceAll(html.EscapeString(addition),"\n","<br>")+"</p>"} {
+    p.Arguments[k],_=json.Marshal(v)
+   }
+  }
   delete(p.Arguments,"id")
   body,_:=json.Marshal(p.Arguments)
   // Reuse the existing handlers, including folder locks, sanitation, quotas and version checks.
