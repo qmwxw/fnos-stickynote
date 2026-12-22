@@ -41,6 +41,12 @@ func releaseUserUploadLock(uid int64) {
 	uploadLocks.Delete(uid)
 }
 
+var attachmentExts = map[string]bool{
+ ".pdf":true, ".doc":true, ".docx":true, ".xls":true, ".xlsx":true, ".ppt":true, ".pptx":true,
+ ".zip":true, ".7z":true, ".rar":true, ".txt":true, ".md":true, ".csv":true, ".json":true,
+ ".mp3":true, ".wav":true, ".mp4":true, ".mov":true, ".m4a":true, ".webm":true,
+}
+
 func Upload(c *gin.Context) {
 	maxMB := envInt("UPLOAD_MAX_MB", 30)
 	file, err := c.FormFile("file")
@@ -66,8 +72,9 @@ func Upload(c *gin.Context) {
 
 	// 扩展名白名单（共享单一事实源 app.AllowedUploadExts）
 	ext := strings.ToLower(filepath.Ext(file.Filename))
-	if _, ok := app.AllowedUploadExts[ext]; !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp、apng 格式"})
+	_, isImage := app.AllowedUploadExts[ext]
+	if !isImage && !attachmentExts[ext] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持该文件类型"})
 		return
 	}
 
@@ -79,6 +86,7 @@ func Upload(c *gin.Context) {
 	}
 	// defer 兜底：未来在本函数内新增提前 return 也不会泄漏句柄（v18.3）
 	defer fh.Close()
+	if isImage {
 	if _, verr := app.ValidateImageStream(ext, fh); verr != nil {
 		switch {
 		case errors.Is(verr, app.ErrImageTooLargeDim):
@@ -89,6 +97,8 @@ func Upload(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝"})
 		}
 		return
+	}
+
 	}
 
 	// 生成唯一文件名
@@ -299,5 +309,10 @@ func ServeUpload(c *gin.Context) {
 		}
 	}
 
+	if attachmentExts[strings.ToLower(filepath.Ext(name))] {
+		c.Header("Content-Type", "application/octet-stream")
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Disposition", "attachment")
+	}
 	c.File(path)
 }
