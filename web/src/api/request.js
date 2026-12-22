@@ -1,7 +1,6 @@
 import axios from 'axios'
 import { message } from '@/utils/message'
 import { apiBase, withBase } from '@/utils/appBase'
-import { IS_DESKTOP, installLocalTransport, clearDesktopCredentials } from './local/transport'
 import { grantHeader, clearGrants } from '@/utils/folderGrants'
 
 // 双通道认证：
@@ -58,21 +57,6 @@ const api = axios.create({
   // 否则请求会落到宿主根、被飞牛主站接管。桌面壳恒为 '/api'，行为不变。
   baseURL: apiBase()
 })
-
-// 桌面构建（VITE_DESKTOP=1）：/api 全部改走 Wails Binding（LocalTransport）。
-// Web 构建下 IS_DESKTOP 恒为 false，此分支构建期即消除。
-if (IS_DESKTOP) installLocalTransport(api)
-
-// ⭐ v21.218：桌面端 401 弹窗的同窗去重闸门。见下方响应拦截器注释。
-// 弱网抖动会让一批并发请求同时 401，若每个都弹窗会瞬间刷屏并锁住 UI。
-let activeDesktop401Shown = false
-
-// ⭐ v21.218：仅供单测复位模块级去重闸门（生产代码不得调用）。
-// 存在理由：该闸门是模块级状态，跨测试用例不重置会让后续用例被静默吞掉，
-// 表现为「弹窗 0 次」这种极难定位的失败。测试必须能显式复位。
-export function __resetDesktop401GateForTest () {
-  activeDesktop401Shown = false
-}
 
 // 请求拦截：本地有 token 就带 Authorization 头（cookie 环境同样无害，后端头优先）
 api.interceptors.request.use(config => {
@@ -179,21 +163,7 @@ api.interceptors.response.use(
     const url = err.config?.url || ''
     const skipRefresh = NO_REFRESH_PATHS.some(p => url.includes(p))
 
-    // ⭐ v21.218：**桌面端不参与 refresh 流程**。
-//
-// 定罪：原实现 `!skipRefresh` 只按 URL 名单判断，于是桌面端的业务请求 401 会先走
-// `refreshSession()` —— 而桌面端 refresh 是 LocalTransport 里的**空对象桩**
-// （`POST /auth/refresh` → `{}`），`updateAccessToken(undefined)` 不写任何东西、
-// Promise 却 resolve ⇒ 拦截器误判「刷新成功」⇒ `return api(err.config)` **重试原请求**
-// ⇒ 再次 401（`__retried` 已置位）⇒ 落到下方登出清理 ⇒ `replace('/login')`。
-//
-// 也就是说：桌面端 401 不是「刷新失败被踢」，而是「刷新假成功后无限重试再被踢」，
-// 全程还白跑一次无用请求。这与 v21.144 给 `/auth/refresh` 补桩的初衷**完全相反**
-// （那处补桩是为了让 `auth.tryRefresh()` 无害成功，与拦截器无关）。
-//
-// 修法：桌面端直接跳过刷新 —— 设备会话的换票是 **Go 侧** ensureAccess 的职责
-// （DPAPI 封存 → /api/auth/refresh 由 Go 执行），前端无权也无票可刷。
-if (status === 401 && !skipRefresh && !IS_DESKTOP && !err.config.__retried) {
+    if (status === 401 && !skipRefresh && !err.config.__retried) {
       try {
         await refreshSession()
         err.config.__retried = true
@@ -207,51 +177,6 @@ if (status === 401 && !skipRefresh && !IS_DESKTOP && !err.config.__retried) {
     // 登录/注册/找回等自带文案的端点已在 skipRefresh 名单内跳过，由调用点展示。
     if (status === 429 && !skipRefresh) {
       message.errorOnce(err.response?.data?.error || '请求过于频繁，请稍后再试', 3000)
-    }
-
-    // ⭐ v21.218（212 实机深度核查定罪）：**桌面端 401 绝不能静默跳登录页**。
-    //
-    // 定罪：桌面端 `/auth/refresh` 在 LocalTransport 里是**返回空对象的桩**（设备会话由
-    // Go 侧 DPAPI 封存管理，桌面没有 cookie/refresh 语义）。于是下方 Web 端那套
-    // 「401 → 尝试刷新 → 刷新必失败 → 清 user → replace('/login')」在桌面端**必然走到
-    // 最后一步**，把用户踢回登录页；配合 router 对账的三重静默失败（桥未就绪即跳过 /
-    // catch 吞错 / 已对账标志永不复位）⇒ 整个进程永不自愈。
-    // 这就是 212 实机「反复重启最终仍显示未登录」的机制，也是近 50 版修不好的根因：
-    // **Web 端鉴权语义被硬搬到了桌面**。
-    //
-    // 桌面端正确处置：**不自动跳转、不静默清态**。只弹一次确认框（同一窗口内仅弹一次，
-    // 避免弱网抖动引发 401 风暴时弹窗刷屏），用户确认后才调 Go 侧清凭据并导航。
-    // 这样「凭据在、等网络」与「凭据真的死了」两种情形在 UI 上可区分——后者才需要重登。
-    if (status === 401 && IS_DESKTOP) {
-      if (activeDesktop401Shown) {
-        return Promise.reject(err)
-      }
-      activeDesktop401Shown = true
-      // 交还 Promise：弹窗是异步交互，不能在拦截器里阻塞业务调用方
-      Promise.resolve()
-        .then(async () => {
-          const reason = err.response?.data?.error || '登录会话已失效'
-          const goLogin = await message.confirm(
-            `${reason}。\n\n本机数据不会丢失，重新登录后将自动恢复同步。是否现在重新登录？`,
-            { title: '需要重新登录', confirmButtonText: '重新登录', cancelButtonText: '稍后再说' }
-          )
-          if (!goLogin) {
-            // 用户选择稍后：允许在同一进程内再弹一次（网络恢复后可能自愈）
-            activeDesktop401Shown = false
-            return
-          }
-          // 确认后由 Go 侧清封存凭据（幂等），再回登录页
-          try { await clearDesktopCredentials() } catch { /* 绑定不可用时仍允许继续 */ }
-          clearTokens()
-          clearGrants()
-          localStorage.removeItem('user')
-          localStorage.removeItem('userId')
-          if (window.location.pathname !== withBase('/login')) {
-            window.location.replace(withBase('/login'))
-          }
-        })
-        .catch(() => { activeDesktop401Shown = false })
-      return Promise.reject(err)
     }
 
     if (status === 401) {
