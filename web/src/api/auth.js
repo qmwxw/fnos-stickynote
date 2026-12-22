@@ -27,3 +27,7 @@ export function updateSecurityQuestion(data) {
 export function verifyTotp(totpToken, code, remember) {
   return api.post('/auth/verify-totp', { totp_token: totpToken, code, remember })
 }
+
+export function getPersonalSession() {
+  return api.post("/auth/personal-session", {}, { headers: { "X-Personal-Session": "1" } })
+}
