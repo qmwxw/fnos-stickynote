@@ -1,9 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import api, { setTokens, clearTokens, refreshSession } from '../api/request'
-import { IS_DESKTOP } from '../api/local/transport'
 import { readJSON, writeJSON } from '../utils/storage'
-import { logoutDesktop } from '../api/local/desktopApi'
 import { clearGrants } from '../utils/folderGrants'
 
 // 双通道认证（见 api/request.js）：cookie 为主、Authorization 头兜底。
@@ -111,13 +109,6 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     // 先落登出标志：即使后端请求失败/被反代吞掉，也不会被残留 cookie 复活
     localStorage.setItem(LOGGED_OUT_KEY, '1')
-    // 桌面壳：/auth/logout 在 LocalTransport 里是空映射，真正的登出在 Go 侧 Logout
-    // （卸 worker + 清 DPAPI 封存的 refresh）。此前这里只清了本地态，用户以为退出了、
-    // 凭据其实还躺在盘上 —— 刀 6 修。Go 登出失败时**不**继续清本地态并抛错，
-    // 免得又造出一个"看起来登出了"的假状态。
-    if (IS_DESKTOP) {
-      await logoutDesktop()
-    }
     try {
       await api.post('/auth/logout')
     } catch {}
