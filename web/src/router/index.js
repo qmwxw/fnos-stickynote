@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, LOGGED_OUT_KEY } from '@/stores/auth'
-import { getSetupStatus } from '@/api/auth'
+import { getSetupStatus, getPersonalSession } from '@/api/auth'
 import { message } from '@/utils/message'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { detectBase } from '@/utils/appBase'
@@ -126,6 +126,7 @@ const router = createRouter({
 
 // 自动登录恢复每次应用加载只尝试一次（避免每次导航都请求 refresh）
 let refreshAttempted = false
+let personalAttempted = false
 
 // v21.152：桌面壳以 Go 侧会话为准做开机对账。
 // 生产实锤：前端本地存储残留的登录态在 Go 侧无可用会话时，
@@ -202,6 +203,16 @@ router.beforeEach(async (to, from, next) => {
 
   if (IS_DESKTOP) {
     await attemptDesktopSessionReconcile(auth, authStatus)
+  }
+
+  if (!IS_DESKTOP && !personalAttempted && to.name !== "Share") {
+    personalAttempted = true
+    try {
+      const { data } = await getPersonalSession()
+      if (data.enabled && data.user) {
+        auth.setAuth({ access: data.access_token, refresh: data.refresh_token }, data.user)
+      }
+    } catch (e) { console.error("Personal session unavailable", e) }
   }
 
   // 无本地会话状态时，尝试用 refresh cookie 恢复会话（自动登录）；
