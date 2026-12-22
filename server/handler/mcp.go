@@ -64,6 +64,7 @@ func MCP(c *gin.Context) {
   tool("tag_list","List tags",gin.H{},nil),
  }
  if write { tools=append(tools,
+  tool("attachment_link","Append an owned attachment link to a note using its current version",gin.H{"id":integer,"version":integer,"filename":str,"label":str},[]string{"id","version","filename","label"}),
   tool("attachment_upload","Upload a file (base64, maximum 8 MiB); returns a link for note content",gin.H{"filename":str,"data":str},[]string{"filename","data"}),
   tool("note_create","Create a note with HTML content",gin.H{"title":str,"content":str,"tags":str,"folder_id":integer},[]string{"title"}),
   tool("note_update","Replace note content using current version",gin.H{"id":integer,"title":str,"content":str,"tags":str,"version":integer},[]string{"id","title","content","tags","version"}),
@@ -83,6 +84,7 @@ func MCP(c *gin.Context) {
  case "tools/call":
   var p struct{Name string `json:"name"`; Arguments map[string]json.RawMessage `json:"arguments"`}
   if json.Unmarshal(req.Params,&p)!=nil {fail(-32602,"Invalid arguments");return}
+  if err:=validateMCPArguments(tools,p.Name,p.Arguments);err!="" {fail(-32602,err);return}
   var id int64
   _=json.Unmarshal(p.Arguments["id"],&id)
   var h gin.HandlerFunc
@@ -125,26 +127,39 @@ func MCP(c *gin.Context) {
   case "note_update":
    var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
    if write && version>0 {h=UpdateNote;method="PUT"}
-  case "note_append":
+  case "note_append","attachment_link":
    var version int64; _=json.Unmarshal(p.Arguments["version"],&version)
    if write && version>0 {h=UpdateNote;method="PUT"}
   case "note_trash": if write {h=DeleteNote;method="DELETE"}
   case "note_restore": if write {h=RestoreNote;method="POST"}
   }
   if h==nil {fail(-32602,"Unknown or disabled tool, or invalid version");return}
-  if strings.Contains("|note_get|note_update|note_append|note_trash|note_restore|","|"+p.Name+"|") && id<=0 {fail(-32602,"Positive note id required");return}
-  if p.Name=="note_append" {
+  if strings.Contains("|note_get|note_update|note_append|attachment_link|note_trash|note_restore|","|"+p.Name+"|") && id<=0 {fail(-32602,"Positive note id required");return}
+  if p.Name=="note_append" || p.Name=="attachment_link" {
    var version int64
    var addition string
    _=json.Unmarshal(p.Arguments["version"],&version)
-   if json.Unmarshal(p.Arguments["text"],&addition)!=nil || strings.TrimSpace(addition)=="" {fail(-32602,"Nonempty text required");return}
+   if p.Name=="attachment_link" {
+    var name,label string
+    _=json.Unmarshal(p.Arguments["filename"],&name)
+    _=json.Unmarshal(p.Arguments["label"],&label)
+    if name=="" || name=="." || name==".." || filepath.Base(name)!=name || strings.ContainsAny(name,"/\\\\") {fail(-32602,"Invalid filename");return}
+    owner,err:=model.GetUploadOwner(name)
+    if err!=nil || owner!=uid {fail(-32602,"Attachment unavailable");return}
+    info,err:=os.Lstat(filepath.Join(uploadDir,name))
+    if err!=nil || !info.Mode().IsRegular() {fail(-32602,"Attachment unavailable");return}
+    addition="<a href=\"/uploads/"+html.EscapeString(url.PathEscape(name))+"\">"+html.EscapeString(label)+"</a>"
+   } else {
+    if json.Unmarshal(p.Arguments["text"],&addition)!=nil || strings.TrimSpace(addition)=="" {fail(-32602,"Nonempty text required");return}
+    addition=strings.ReplaceAll(html.EscapeString(addition),"\n","<br>")
+   }
    note,err:=model.GetNote(id,uid)
    if err!=nil || note==nil || note.IsEncrypted {fail(-32602,"Note unavailable or encrypted");return}
    locked,err:=model.FolderLockedForNote(id,uid,nil)
    if err!=nil || locked {fail(-32602,"Note unavailable or locked");return}
    if note.Version!=version {reply(gin.H{"content":[]gin.H{{"type":"text","text":"Version conflict: reload note before appending"}},"isError":true});return}
    p.Arguments=map[string]json.RawMessage{}
-   for k,v:=range map[string]any{"title":note.Title,"tags":note.Tags,"version":version,"content":note.Content+"<p>"+strings.ReplaceAll(html.EscapeString(addition),"\n","<br>")+"</p>"} {
+   for k,v:=range map[string]any{"title":note.Title,"tags":note.Tags,"version":version,"content":note.Content+"<p>"+addition+"</p>"} {
     p.Arguments[k],_=json.Marshal(v)
    }
   }
@@ -184,3 +199,30 @@ func MCP(c *gin.Context) {
  default: fail(-32601,"Method not found")
  }
 }
+
+ // validateMCPArguments enforces the advertised schema before any handler is called.
+ func validateMCPArguments(tools []gin.H, name string, args map[string]json.RawMessage) string {
+  for _,tool:=range tools {
+   if tool["name"]!=name {continue}
+   schema:=tool["inputSchema"].(gin.H)
+   props:=schema["properties"].(gin.H)
+   for _,key:=range schema["required"].([]string) {
+    if _,ok:=args[key];!ok {return "Missing required argument: "+key}
+   }
+   for key,raw:=range args {
+    prop,ok:=props[key]
+    if !ok {return "Unknown argument: "+key}
+    if string(raw)=="null" {return "Null argument: "+key}
+    switch prop.(gin.H)["type"] {
+    case "string":
+     var value string
+     if json.Unmarshal(raw,&value)!=nil {return "Expected string: "+key}
+    case "integer":
+     var value int64
+     if json.Unmarshal(raw,&value)!=nil || value<1 {return "Expected positive integer: "+key}
+    }
+   }
+   return ""
+  }
+  return "Unknown or disabled tool"
+ }
