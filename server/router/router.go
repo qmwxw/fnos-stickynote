@@ -94,6 +94,7 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		apiPublic := api.Group("", middleware.MaxBodySize(16<<20))
 		apiPublic.POST("/auth/register", handler.Register)
 		apiPublic.POST("/auth/login", handler.Login)
+		apiPublic.POST("/auth/personal-session", handler.PersonalSession)
 		apiPublic.POST("/auth/refresh", handler.Refresh)
 		apiPublic.GET("/auth/setup-status", handler.GetSetupStatus)
 		apiPublic.GET("/auth/security-question", handler.GetSecurityQuestion)
