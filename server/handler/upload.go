@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"mime"
 	"io"
 	"net/http"
 	"os"
@@ -166,6 +167,10 @@ func Upload(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"url": "/uploads/" + filename,
+		"filename": filename,
+		"original_name": file.Filename,
+		"size": file.Size,
+		"sha256": contentSHA,
 	})
 	logger.Info("Upload: saved as %s", filename)
 }
@@ -249,7 +254,7 @@ func ServeUpload(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
+	if !info.Mode().IsRegular() {
 		logger.Info("ServeUpload: symlink refused for %s", name)
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
@@ -308,7 +313,11 @@ func ServeUpload(c *gin.Context) {
 	if app.AllowedAttachmentExts[strings.ToLower(filepath.Ext(name))] {
 		c.Header("Content-Type", "application/octet-stream")
 		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("Content-Disposition", "attachment")
+		downloadName := c.Query("filename")
+		if downloadName == "" || len(downloadName) > 255 || filepath.Base(downloadName) != downloadName || strings.ContainsAny(downloadName, "/\\\\\r\n") || !strings.EqualFold(filepath.Ext(downloadName), filepath.Ext(name)) {
+			downloadName = name
+		}
+		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
 	}
 	c.File(path)
 }
