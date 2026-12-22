@@ -41,11 +41,7 @@ func releaseUserUploadLock(uid int64) {
 	uploadLocks.Delete(uid)
 }
 
-var attachmentExts = map[string]bool{
- ".pdf":true, ".doc":true, ".docx":true, ".xls":true, ".xlsx":true, ".ppt":true, ".pptx":true,
- ".zip":true, ".7z":true, ".rar":true, ".txt":true, ".md":true, ".csv":true, ".json":true,
- ".mp3":true, ".wav":true, ".mp4":true, ".mov":true, ".m4a":true, ".webm":true,
-}
+
 
 func Upload(c *gin.Context) {
 	maxMB := envInt("UPLOAD_MAX_MB", 30)
@@ -73,7 +69,7 @@ func Upload(c *gin.Context) {
 	// 扩展名白名单（共享单一事实源 app.AllowedUploadExts）
 	ext := strings.ToLower(filepath.Ext(file.Filename))
 	_, isImage := app.AllowedUploadExts[ext]
-	if !isImage && !attachmentExts[ext] {
+	if !isImage && !app.AllowedAttachmentExts[ext] {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持该文件类型"})
 		return
 	}
@@ -309,7 +305,7 @@ func ServeUpload(c *gin.Context) {
 		}
 	}
 
-	if attachmentExts[strings.ToLower(filepath.Ext(name))] {
+	if app.AllowedAttachmentExts[strings.ToLower(filepath.Ext(name))] {
 		c.Header("Content-Type", "application/octet-stream")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Content-Disposition", "attachment")
