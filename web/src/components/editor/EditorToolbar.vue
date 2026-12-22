@@ -350,6 +350,8 @@
         v-html="IC.image"
       />
     </button>
+    <button class="tb-btn" title="上传附件" :disabled="attachmentBusy" @mousedown.prevent @click="attachmentInput?.click()">📎</button>
+    <input ref="attachmentInput" type="file" multiple style="display:none" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.7z,.rar,.txt,.md,.csv,.json,.mp3,.wav,.mp4,.mov,.m4a,.webm" @change="handleAttachmentSelect">
     <button
       class="tb-btn"
       :class="{ active: editor.isActive('blockquote') }"
@@ -613,6 +615,9 @@
 // （script 体机械搬移，零行为变化）；本文件保留模板 + scoped 样式 + 模板直接引用的
 // IC/FONTS/FONT_SIZES/ColorPicker。editor 实例与工具栏重渲染 tick 仍由父组件传入
 // （editor 非响应式，事务后父组件递增 toolbarTick → computeds 依赖 tick 失效重算）。
+import { ref } from 'vue'
+import api from '@/api/request'
+import { message } from '@/utils/message'
 import ColorPicker from '../ColorPicker.vue'
 import TableGridPicker from './TableGridPicker.vue'
 import { IC } from './icons'
@@ -638,6 +643,27 @@ const props = defineProps({
     default: false
   }
 })
+
+const attachmentInput = ref(null)
+const attachmentBusy = ref(false)
+async function handleAttachmentSelect(event) {
+  const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  attachmentBusy.value = true
+  try {
+    for (const file of files) {
+      try {
+        const form = new FormData()
+        form.append('file', file)
+        const { data } = await api.post('/upload', form)
+        if (!/^\/uploads\/[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/.test(data?.url || '')) throw new Error('附件上传失败')
+        props.editor.chain().focus().insertContent({ type: 'paragraph', content: [{ type: 'text', text: '📎 ' + file.name, marks: [{ type: 'link', attrs: { href: data.url } }] }] }).run()
+      } catch (err) {
+        message.errorOnce(err?.response?.data?.error || err.message || '附件上传失败')
+      }
+    }
+  } finally { attachmentBusy.value = false }
+}
 
 const emit = defineEmits(['toggle-search', 'open-shortcuts'])
 
