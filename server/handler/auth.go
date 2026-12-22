@@ -430,7 +430,10 @@ func PersonalSession(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"enabled": false})
 		return
 	}
-	ip := net.ParseIP(c.ClientIP())
+	// Never authorize a personal session using unverified forwarded IP headers.
+	host, _, splitErr := net.SplitHostPort(c.Request.RemoteAddr)
+	if splitErr != nil { host = c.Request.RemoteAddr }
+	ip := net.ParseIP(host)
 	allowed := false
 	for _, entry := range strings.Split(os.Getenv("LOCAL_AUTH_CIDRS"), ",") {
 		_, network, err := net.ParseCIDR(strings.TrimSpace(entry))
@@ -457,7 +460,7 @@ func PersonalSession(c *gin.Context) {
 	}
 	if err != nil || user == nil { c.JSON(503, gin.H{"error": "personal user unavailable"}); return }
 	user, err = model.GetUserByID(user.ID)
-	if err != nil || user.Status == "disabled" { c.JSON(403, gin.H{"error": "personal user unavailable"}); return }
+	if err != nil || user == nil || user.Status == "disabled" { c.JSON(403, gin.H{"error": "personal user unavailable"}); return }
 	access, refresh, err := issueTokenPair(c, user, false)
 	if err != nil { c.JSON(500, gin.H{"error": "session creation failed"}); return }
 	c.JSON(200, gin.H{"enabled": true, "user": user, "access_token": access, "refresh_token": refresh})
