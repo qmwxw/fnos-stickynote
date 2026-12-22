@@ -6,7 +6,7 @@
                 "type": "text",
                 "field": "wizard_app_port",
                 "label": "应用端口",
-                "initValue": "13389",
+                "initValue": "13390",
                 "rules": [
                     {
                         "required": true,
