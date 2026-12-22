@@ -17,7 +17,7 @@ echo "[$(date "+%Y-%m-%d %H:%M:%S")] callback start, choice=${delete_choice}, PK
 if [ "${delete_choice}" = "yes" ]; then
     PKGVAR="${TRIM_PKGVAR}"
     case "${PKGVAR}" in
-        /vol[0-9]*/@appdata/stickynote)
+        /vol[0-9]*/@appdata/stickynote-personal)
             ;;
         *)
             echo "callback: SAFETY 非法应用目录 ${PKGVAR}" >> "${DEBUG_LOG}"
@@ -26,7 +26,7 @@ if [ "${delete_choice}" = "yes" ]; then
     esac
 
     REAL_PKGVAR="$(realpath -e -- "${PKGVAR}" 2>/dev/null || true)"
-    if [ -z "${REAL_PKGVAR}" ] || [ "$(basename "${REAL_PKGVAR}")" != "stickynote" ]; then
+    if [ -z "${REAL_PKGVAR}" ] || [ "$(basename "${REAL_PKGVAR}")" != "stickynote-personal" ]; then
         echo "callback: SAFETY realpath/目录名校验失败 ${PKGVAR}" >> "${DEBUG_LOG}"
         exit 0
     fi
