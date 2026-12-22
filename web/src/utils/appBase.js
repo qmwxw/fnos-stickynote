@@ -90,6 +90,8 @@ export function detectBase () {
   // ③ 路径兜底：仅当以 `/` 结尾（目录形态）才认为是挂载点
   try {
     const p = window.location.pathname || '/'
+    const gateway = p.match(/^\/app\/[A-Za-z0-9._-]+(?=\/|$)/)
+    if (gateway) return normalizeBase(gateway[0])
     if (p.endsWith('/')) return normalizeBase(p)
   } catch {
     /* 忽略 */
