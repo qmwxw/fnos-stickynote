@@ -27,7 +27,6 @@
  * - 子路径 → `'/app/stickynote'`（**不带尾斜杠**）
  */
 
-import { IS_DESKTOP } from '@/api/local/transport'
 
 /** 服务端注入点的 meta 名，前后端共用契约 */
 export const APP_BASE_META = 'sn-app-base'
@@ -62,7 +61,6 @@ export function normalizeBase (raw) {
  */
 export function detectBase () {
   // 桌面壳：恒根，保持历史语义
-  if (IS_DESKTOP) return ''
 
   if (typeof document === 'undefined' || typeof window === 'undefined') return ''
 
