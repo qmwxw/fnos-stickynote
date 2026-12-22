@@ -6,15 +6,14 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   // v2.1.2 移动端启动卡死根治 —— 基址按构建形态隔离：
   // - Web 构建用相对基址 './'：资源路径按「当前文档 URL」解析，从而同时适配
   //   ① fnOS Web 桌面（type:url + port 直连 http://host:13389/，站点根）
   //   ② fnOS 手机 App / 远程访问（经网关以 /app/<appname>/ 子路径加载）
   //   旧口径是根绝对路径 '/assets/…'，子路径下会被解析到宿主根 → 登录飞牛主站
   //   返回 404+text/html → <script type="module"> MIME 不符被拒执行 → 永久卡启动页。
-  // - 桌面构建保持 '/'：Wails assetserver 恒在根，**桌面端路径语义零变化**。
-  base: mode === 'desktop' ? '/' : './',
+  base: './',
   plugins: [
     vue(),
     // Element Plus 按需导入：模板组件与 ElMessage/ElMessageBox 等编程式 API
@@ -26,9 +25,8 @@ export default defineConfig(({ mode }) => ({
       resolvers: [ElementPlusResolver()]
     }),
     // PWA 仅用于 Web；桌面完全不生成 Service Worker 资产，避免误注册和无效预缓存。
-    ...(mode === 'desktop' ? [] : [VitePWA({
+    VitePWA({
       // v1.0.175 P0-A（v20 §120）：桌面构建不注入 Service Worker 注册脚本
-      injectRegister: mode === 'desktop' ? false : undefined,
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.png'],
       manifest: {
@@ -103,7 +101,7 @@ export default defineConfig(({ mode }) => ({
           }
         ]
       }
-    })]),
+    }),
   ],
   resolve: {
     alias: {
