@@ -5,7 +5,11 @@ PID_FILE="${TRIM_PKGVAR}/app.pid"
 
 # 数据目录
 DATA_DIR="${TRIM_PKGVAR}/data"
-UPLOAD_DIR="${TRIM_PKGVAR}/upload"
+UPLOAD_DIR="${DATA_DIR}/upload"
+# Preserve uploads from previous personal-edition installations.
+if [ -d "${TRIM_PKGVAR}/upload" ]; then
+    UPLOAD_DIR="${TRIM_PKGVAR}/upload"
+fi
 WEB_DIR="${TRIM_APPDEST}/www"
 
 # 共享目录 (飞牛环境变量)
