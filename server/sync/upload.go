@@ -80,8 +80,9 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	if _, ok := syncAllowedExts[ext]; !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp、apng 格式", "code": syncspec.CodeBatchProtocol})
+	_, isImage := syncAllowedExts[ext]
+	if !isImage && !app.AllowedAttachmentExts[ext] {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持该文件类型", "code": syncspec.CodeBatchProtocol})
 		return
 	}
 	maxMB := 30
@@ -147,6 +148,7 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	defer src.Close()
+	if isImage {
 	if _, verr := app.ValidateImageStream(ext, src); verr != nil {
 		switch {
 		case errors.Is(verr, app.ErrImageTooLargeDim):
@@ -157,6 +159,7 @@ func SyncUpload(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
 		}
 		return
+	}
 	}
 	// magic 嗅探消费了前 512B，重开全量流做哈希落盘。
 	src2, err := file.Open()
