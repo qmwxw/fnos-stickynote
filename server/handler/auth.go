@@ -1,6 +1,12 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
 	"errors"
 	"fmt"
 	"net/http"
@@ -414,3 +420,45 @@ var refreshReuseGrace = 60 * time.Second
 //   - 环境变量 COOKIE_SECURE 显式 true/false 时以环境变量为准（管理员强制）；
 //   - 未设置时跟随请求协议（HTTPS 才加）——局域网 HTTP 用户零配置不踩坑，
 //     HTTPS 反代用户也无需手动配置。
+
+// PersonalSession is opt-in and restricted to explicitly configured client networks.
+var personalSessionMu sync.Mutex
+
+func PersonalSession(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if os.Getenv("AUTH_MODE") != "local" {
+		c.JSON(http.StatusOK, gin.H{"enabled": false})
+		return
+	}
+	ip := net.ParseIP(c.ClientIP())
+	allowed := false
+	for _, entry := range strings.Split(os.Getenv("LOCAL_AUTH_CIDRS"), ",") {
+		_, network, err := net.ParseCIDR(strings.TrimSpace(entry))
+		if err == nil && network.Contains(ip) { allowed = true; break }
+	}
+	if !allowed || c.GetHeader("Sec-Fetch-Site") == "cross-site" || c.GetHeader("X-Personal-Session") != "1" {
+		c.JSON(http.StatusOK, gin.H{"enabled": false})
+		return
+	}
+	personalSessionMu.Lock()
+	defer personalSessionMu.Unlock()
+	count, err := model.CountUsers()
+	if err != nil { c.JSON(500, gin.H{"error": "user lookup failed"}); return }
+	var user *model.User
+	if count == 0 {
+		var secret [32]byte
+		if _, err = rand.Read(secret[:]); err == nil {
+			user, err = model.RegisterUser("personal", hex.EncodeToString(secret[:]), "", "")
+		}
+	} else {
+		id, parseErr := strconv.ParseInt(os.Getenv("LOCAL_USER_ID"), 10, 64)
+		if parseErr != nil || id <= 0 { c.JSON(503, gin.H{"error": "LOCAL_USER_ID required"}); return }
+		user, err = model.GetUserByID(id)
+	}
+	if err != nil || user == nil { c.JSON(503, gin.H{"error": "personal user unavailable"}); return }
+	user, err = model.GetUserByID(user.ID)
+	if err != nil || user.Status == "disabled" { c.JSON(403, gin.H{"error": "personal user unavailable"}); return }
+	access, refresh, err := issueTokenPair(c, user, false)
+	if err != nil { c.JSON(500, gin.H{"error": "session creation failed"}); return }
+	c.JSON(200, gin.H{"enabled": true, "user": user, "access_token": access, "refresh_token": refresh})
+}
