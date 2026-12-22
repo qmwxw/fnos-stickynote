@@ -175,3 +175,11 @@ func decodeWebPConfig(r io.Reader) (int, int, error) {
 		}
 	}
 }
+
+// AllowedAttachmentExts contains non-executable document and media formats.
+// Generic attachments are served as downloads, not executable web content.
+var AllowedAttachmentExts = map[string]bool{
+	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true,
+	".zip": true, ".7z": true, ".rar": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
+	".mp3": true, ".wav": true, ".mp4": true, ".mov": true, ".m4a": true, ".webm": true,
+}
