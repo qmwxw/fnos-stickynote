@@ -5,12 +5,36 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"stickynote/logger"
 	"stickynote/model"
 )
+
+var (
+	ipv6ListenerApplierMu sync.RWMutex
+	ipv6ListenerApplier   func(enabled bool) error
+)
+
+// SetIPv6ListenerApplier 注入 IPv6 TCP 监听热切换回调（由 cmd/server 启动期注册）。
+// 开启失败时拒绝落库并返回明确错误，确保配置状态与实际监听状态一致。
+func SetIPv6ListenerApplier(fn func(enabled bool) error) {
+	ipv6ListenerApplierMu.Lock()
+	defer ipv6ListenerApplierMu.Unlock()
+	ipv6ListenerApplier = fn
+}
+
+func applyIPv6Listener(enabled bool) error {
+	ipv6ListenerApplierMu.RLock()
+	fn := ipv6ListenerApplier
+	ipv6ListenerApplierMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(enabled)
+}
 
 type updateConfigRequest struct {
 	// Wave 4 (W4-P1)：指针化 *string，使 {"value": ""} 可正常清空 cors_origins，缺省字段仍 400。
@@ -47,6 +71,36 @@ func UpdateConfig(c *gin.Context) {
 	// v21.68 P2-06：保存前校验配置值范围，避免管理后台写入无效状态
 	if err := validateConfigValue(key, val); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if key == "listen_ipv6" {
+		val = strings.TrimSpace(val)
+		enabled := val == "true"
+		if enabled {
+			if err := applyIPv6Listener(true); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("开启 IPv6 监听失败：%v", err)})
+				return
+			}
+			if err := model.SetConfig(key, val); err != nil {
+				if rerr := applyIPv6Listener(false); rerr != nil {
+					logger.Error("Rollback IPv6 listener after SetConfig failure failed: %v", rerr)
+				}
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "更新配置失败"})
+				return
+			}
+		} else {
+			if err := model.SetConfig(key, val); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "更新配置失败"})
+				return
+			}
+			if err := applyIPv6Listener(false); err != nil {
+				logger.Error("Disable IPv6 listener failed after config saved: %v", err)
+			}
+		}
+		logger.AuditEvent("config_update", c.GetString("username"), c.ClientIP(), "success", key+" = "+val)
+		model.LogAdminAction(c.GetInt64("userID"), c.GetString("username"), "修改配置", key, "", c.ClientIP())
+		c.JSON(http.StatusOK, gin.H{"message": "配置更新成功"})
 		return
 	}
 
@@ -95,6 +149,7 @@ func isConfigKeyAllowed(key string) bool {
 		"history_retention_days":   true, // 历史保留天数
 		"history_max_total_mb":     true, // 历史全库总容量上限（MB）
 		"admin_log_retention_days": true, // 操作日志保存期限（天，0=永久保留）
+		"listen_ipv6":              true, // 公网 IPv6 端口监听开关（true/false，默认 false）
 	}
 	return allowed[key]
 }
@@ -138,6 +193,10 @@ func validateConfigValue(key, value string) error {
 	case "share_enabled":
 		if v != "true" && v != "false" {
 			return fmt.Errorf("share_enabled 必须是 true 或 false")
+		}
+	case "listen_ipv6":
+		if v != "true" && v != "false" {
+			return fmt.Errorf("listen_ipv6 必须是 true 或 false")
 		}
 	case "history_max_per_note":
 		n, err := strconv.Atoi(v)

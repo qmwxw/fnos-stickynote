@@ -30,7 +30,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
 - **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
 
-> Maintained up to **2.7.5** (current baseline 2.7.4 established 2026-12-18; previous baseline 2.7.1 read-only); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
+> Maintained up to **2.7.6** (current baseline 2.7.4 established 2026-12-18; previous baseline 2.7.1 read-only); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
 
 ## Features
 
@@ -147,10 +147,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.7.5
+  davyang/sticky-note:2.7.6
 ```
 
-For production, pin a specific release tag (such as `2.7.5`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.7.6`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -158,7 +158,7 @@ Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.7.5/sticky-note
+./release/2.7.6/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 
@@ -203,7 +203,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite |
 | Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.5; Go `govulncheck` baselines refreshed); SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.6; Go `govulncheck` baselines refreshed); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -229,15 +229,15 @@ flowchart LR
 
 ## Quality
 
-Latest release verification (2.7.5, 2026-12-18):
+Latest release verification (2.7.6, 2026-12-22):
 
 | Gate | Result |
 |---|---|
 | Go tests | server 18 / 18 test packages (22 built) + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
-| Frontend unit tests | Vitest 602 / 602 (76 files); ESLint 0 · Stylelint 0 |
-| Integration & E2E suites | Smoke 509 / 509, migration 35 / 35, edge 36 / 36, Playwright E2E 195 / 195 (§1–§54) |
-| Real-device fnOS check | Data-preserving upgrade, `app.sock` gateway + TCP `:13389` dual listeners, and slim Windows desktop client verified |
-| Desktop release gate | Slim portable zip ~7.9 MB (`exe -version=2.7.5`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
+| Frontend unit tests | Vitest 604 / 604 (77 files); ESLint 0 · Stylelint 0 |
+| Integration & E2E suites | Smoke 514 / 514, migration 35 / 35, edge 36 / 36, Playwright E2E 207 / 207 (§1–§55) |
+| Real-device fnOS check | Data-preserving upgrade, IPv4-only default + `app.sock` gateway (opt-in hot-toggle IPv6 listener), and slim Windows desktop client verified |
+| Desktop release gate | Slim portable zip ~7.9 MB (`exe -version=2.7.6`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
 | Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities, Go `govulncheck` baselines refreshed |
 
 CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.

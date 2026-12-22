@@ -2433,6 +2433,32 @@ def main():
         if j42.get("id"):
             req("DELETE", f"/api/notes/{j42['id']}", cookies=sca)
 
+        print("== 43. v2.7.6 公网 IPv6 端口监听默认关闭与后台热开关 ==")
+        s43, j43, _, _ = req("GET", "/api/configs", cookies=sca)
+        cfg_map43 = {c["key"]: c for c in ((j43 or {}).get("configs") or [])}
+        check("43.1 默认存在 listen_ipv6 且值为 false（默认关闭公网 IPv6 监听）",
+              s43 == 200 and "listen_ipv6" in cfg_map43 and cfg_map43["listen_ipv6"].get("value") == "false",
+              f"status={s43} item={cfg_map43.get('listen_ipv6')}")
+        check("43.2 listen_ipv6 说明文案明确提示公网 IPv6 安全风险",
+              "公网" in (cfg_map43.get("listen_ipv6") or {}).get("description", "")
+              and "风险" in (cfg_map43.get("listen_ipv6") or {}).get("description", ""),
+              f"desc={(cfg_map43.get('listen_ipv6') or {}).get('description', '')}")
+        s43_bad, j43_bad, _, _ = req("PUT", "/api/configs/listen_ipv6", {"value": "invalid"}, cookies=sca)
+        check("43.3 PUT /api/configs/listen_ipv6 非法值被拒 400", s43_bad == 400, f"status={s43_bad} {j43_bad}")
+        s43_on, j43_on, _, _ = req("PUT", "/api/configs/listen_ipv6", {"value": "true"}, cookies=sca)
+        if s43_on == 200:
+            check("43.4 开启 listen_ipv6 热切换成功 200", True)
+            s43_off, j43_off, _, _ = req("PUT", "/api/configs/listen_ipv6", {"value": "false"}, cookies=sca)
+            check("43.5 关闭 listen_ipv6 热切换成功 200 并恢复默认关闭", s43_off == 200, f"status={s43_off} {j43_off}")
+        else:
+            # 宿主机内核禁用 IPv6 时开启返回 400 且拒绝落库（强一致 fail-closed）
+            s43_chk, j43_chk, _, _ = req("GET", "/api/configs", cookies=sca)
+            val_after = {c["key"]: c.get("value") for c in ((j43_chk or {}).get("configs") or [])}.get("listen_ipv6")
+            check("43.4 无 IPv6 环境开启返回 400 且保持 false 不落库",
+                  s43_on == 400 and val_after == "false", f"status={s43_on} val={val_after} {j43_on}")
+            check("43.5 关闭 listen_ipv6 幂等返回 200",
+                  req("PUT", "/api/configs/listen_ipv6", {"value": "false"}, cookies=sca)[0] == 200)
+
     finally:
         for k in ("LOGIN_LOCK_SECONDS",):
             os.environ.pop(k, None)

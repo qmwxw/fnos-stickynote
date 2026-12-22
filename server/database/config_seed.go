@@ -24,6 +24,7 @@ var configDescriptions = map[string]string{
 	"history_retention_days":   "历史版本保留天数（默认 180；范围 1~3650）",
 	"history_max_total_mb":     "历史版本全库总容量上限（MB，默认 2048；范围 64~102400；按文本内容估算）",
 	"admin_log_retention_days": "操作日志保存期限（天，默认 180；范围 0~3650；0=永久保留）",
+	"listen_ipv6":              "公网 IPv6 端口监听（默认关闭，仅监听 IPv4；开启后服务 TCP 端口将同时监听 IPv6，若设备具备公网 IPv6 且无防火墙拦截，服务将直接暴露于公网，存在未授权访问、流量明文窃听与暴力破解风险）",
 	"uploads_backfilled":       "系统内部标记：uploads 存量回填与孤儿清理已完成",
 	"note_uploads_backfilled":  "系统内部标记：note_uploads 存量回填已完成",
 	"note_uploads_fk_added":    "系统内部标记：note_uploads 外键约束已添加",
@@ -70,6 +71,18 @@ func ensureAdminLogConfig() error {
 		"admin_log_retention_days", value, ConfigDescription("admin_log_retention_days"),
 	); err != nil {
 		return fmt.Errorf("ensure config admin_log_retention_days: %w", err)
+	}
+	return nil
+}
+
+// ensureNetworkConfigs 幂等补入网络监听配置。
+// 公网 IPv6 端口监听默认关闭（false），仅在键首次创建时播种，后续以系统配置页/数据库为准。
+func ensureNetworkConfigs() error {
+	if _, err := DB.Exec(
+		"INSERT OR IGNORE INTO configs (key, value, description) VALUES (?, ?, ?)",
+		"listen_ipv6", "false", ConfigDescription("listen_ipv6"),
+	); err != nil {
+		return fmt.Errorf("ensure config listen_ipv6: %w", err)
 	}
 	return nil
 }

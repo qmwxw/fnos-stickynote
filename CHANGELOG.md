@@ -4,6 +4,13 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.6
+
+- Public IPv6 listener disabled by default (`listen_ipv6=false`): the server now binds IPv4 (`tcp4 0.0.0.0:<port>`) plus the fnOS gateway unix socket (`app.sock`) by default, eliminating accidental public IPv6 port exposure on NAS devices while keeping fnOS App / FN Connect / LAN IPv4 access unaffected.
+- Hot-toggle IPv6 listener with explicit risk confirmation: administrators can enable or disable `listen_ipv6` anytime under **System Config → All Configs** (`/admin-configs`) without restarting the app; the IPv6 listener runs independently with `IPV6_V6ONLY=1` so toggling never interrupts IPv4 traffic, and enabling requires acknowledging an explicit security risk warning.
+- Container healthcheck alignment: updated `Dockerfile` and `build-docker.sh` `HEALTHCHECK` URLs to `http://127.0.0.1:13389/api/health` for deterministic IPv4 loopback probing.
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.5
 
 - Animated image insertion end to end: click-insert, clipboard paste and drag-drop now accept GIF / animated WebP / APNG with all frames preserved (binary frame detection skips Canvas re-compression); Windows desktop adds native `CF_HDROP` / bitmap / text clipboard reading for locally copied animated files.

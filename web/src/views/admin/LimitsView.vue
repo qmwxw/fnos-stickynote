@@ -183,7 +183,7 @@
       >
         查看全部配置项 →
       </el-button>
-      <span class="all-configs-hint">（应用标题、跨域白名单等在此修改）</span>
+      <span class="all-configs-hint">（应用标题、跨域白名单、IPv6 监听等在此修改）</span>
     </div>
 
     <!-- 编辑弹窗 -->

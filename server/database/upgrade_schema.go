@@ -590,6 +590,9 @@ func ensureSchema() error {
 		if err := ensureAdminLogConfig(); err != nil {
 			return fmt.Errorf("failed to ensure admin log config: %w", err)
 		}
+		if err := ensureNetworkConfigs(); err != nil {
+			return fmt.Errorf("failed to ensure network configs: %w", err)
+		}
 		if err := refreshConfigDescriptions(); err != nil {
 			return fmt.Errorf("failed to refresh config descriptions: %w", err)
 		}

@@ -314,15 +314,18 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// v2.2.0 统一网关模式：双监听并存（硬性兼容约束，方案 §2 #1）——
 	// TCP（WebDAV 第三方客户端 / 局域网直连 / 桌面端）+ unix socket（飞牛网关转发），
 	// 两个 listener 共享同一 router（appBaseHandler 已按请求前缀自适应，无需区分来源）。
-	// v21.90 P0（N-03/M-01 审计核对）：HTTP Server 超时对两条监听同时生效。
-	srv := &http.Server{
-		Handler:           r,
-		ReadHeaderTimeout: 10 * time.Second,  // 头部读取超时（Slowloris 主防线）
-		ReadTimeout:       60 * time.Second,  // 请求体读取（v21.93 注释同步：大导入上限已由 256MB 收敛为 128MB，60s 足够）
-		WriteTimeout:      120 * time.Second, // 响应写出（导出 ZIP/大笔记放宽）
-		IdleTimeout:       120 * time.Second, // 空闲连接回收
-		MaxHeaderBytes:    1 << 20,           // 1MB 头上限
+	// v21.90 P0（N-03/M-01 审计核对）：HTTP Server 超时对全部监听通道同时生效。
+	newHTTPServer := func() *http.Server {
+		return &http.Server{
+			Handler:           r,
+			ReadHeaderTimeout: 10 * time.Second,  // 头部读取超时（Slowloris 主防线）
+			ReadTimeout:       60 * time.Second,  // 请求体读取（v21.93 注释同步：大导入上限已由 256MB 收敛为 128MB，60s 足够）
+			WriteTimeout:      120 * time.Second, // 响应写出（导出 ZIP/大笔记放宽）
+			IdleTimeout:       120 * time.Second, // 空闲连接回收
+			MaxHeaderBytes:    1 << 20,           // 1MB 头上限
+		}
 	}
+	srv := newHTTPServer()
 
 	var cleanupOnce sync.Once
 	drainBgAndCloseDB := func() {
@@ -343,9 +346,11 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 		})
 	}
 
-	tcpLn, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
+	// 默认仅监听 IPv4（0.0.0.0:<port>），避免公网 IPv6 直接暴露 TCP 端口；
+	// IPv6 监听由 ipv6ListenerManager 独立管理，默认关闭，管理员可在【系统配置-全部配置项】主动热开启。
+	tcpLn, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", cfg.Port))
 	if err != nil {
-		logger.Error("Failed to listen TCP :%d: %v", cfg.Port, err)
+		logger.Error("Failed to listen TCP IPv4 0.0.0.0:%d: %v", cfg.Port, err)
 		drainBgAndCloseDB()
 		return err
 	}
@@ -362,6 +367,16 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 			return err
 		}
 	}
+
+	ipv6Mgr := newIPv6ListenerManager(cfg.Port, newHTTPServer)
+	handler.SetIPv6ListenerApplier(ipv6Mgr.SetEnabled)
+	defer handler.SetIPv6ListenerApplier(nil)
+	ipv6Mgr.SyncFromDB()
+	restore.OnEpochCommitted = func() {
+		syncsrv.InvalidateBootstrapSnapshots()
+		ipv6Mgr.SyncFromDB()
+	}
+	logger.Info("TCP IPv4 listening on %s (IPv6 listener active=%v)", tcpLn.Addr().String(), ipv6Mgr.IsActive())
 
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- srv.Serve(tcpLn) }()
@@ -384,6 +399,7 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 		if err := srv.Shutdown(ctx); err != nil {
 			logger.Error("Server forced to shutdown: %v", err)
 		}
+		ipv6Mgr.Shutdown(ctx)
 		cleanupUnixSocket(socketPath) // v2.2.0：优雅退出摘除 socket 文件（幂等，方案 §1.1 #4）
 		drainBgAndCloseDB()
 		logger.Info("Server exited")
@@ -394,6 +410,9 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// TCP 端口被占等启动期/运行期异常返回非 nil error → main.go os.Exit(1)，supervisor 3s 重试。
 	if err := <-serveErr; err != nil && err != http.ErrServerClosed {
 		logger.Error("Server failed: %v", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ipv6Mgr.Shutdown(ctx)
+		cancel()
 		drainBgAndCloseDB()
 		return err
 	}

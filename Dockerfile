@@ -51,6 +51,6 @@ VOLUME ["/app/data"]
 # 容器内无 TRIM_APPDEST → unix socket 监听禁用（server/cmd/socket.go DefaultSocketPath 空串语义），
 # 纯 TCP 双轨直连模式即为容器专用形态；HEALTHCHECK 用 busybox wget（alpine 自带）
 ENV PORT=13389 DATA_DIR=/app/data
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -q --spider http://localhost:13389/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -q --spider http://127.0.0.1:13389/api/health || exit 1
 USER sticky-note
 ENTRYPOINT ["/app/sticky-note"]

@@ -2480,6 +2480,64 @@ def main():
             except Exception:
                 pass
 
+        # ---- §55 2.7.6 公网 IPv6 端口监听开关与安全风险确认闭环 ----
+        print("\n[§55] 2.7.6 系统配置-全部配置项 listen_ipv6 开关与风险确认")
+        try:
+            page.goto(f"{http_base}/admin-configs", wait_until="networkidle")
+            wait(300)
+            row_ipv6 = page.locator("tr", has_text="listen_ipv6").first
+            t("§55.1 全部配置项包含 listen_ipv6 且默认显示「关闭（仅 IPv4，推荐）」",
+              row_ipv6.count() == 1 and "关闭（仅 IPv4，推荐）" in row_ipv6.inner_text(),
+              row_ipv6.inner_text() if row_ipv6.count() else "missing")
+            row_ipv6.locator("button", has_text="编辑").click()
+            wait(250)
+            risk_box = page.locator(".ipv6-risk-box")
+            t("§55.2 编辑弹窗展示安全风险提示区",
+              risk_box.count() == 1 and "安全风险提示" in risk_box.inner_text() and "公网 IPv6" in risk_box.inner_text())
+            # 切换下拉为「开启（同时监听 IPv6）」
+            dlg = page.locator(".el-dialog:visible").first
+            dlg.locator(".el-select").click()
+            wait(200)
+            page.locator(".el-select-dropdown__item:visible", has_text="开启（同时监听 IPv6）").click()
+            wait(200)
+            save_btn = dlg.locator(".el-dialog__footer button", has_text="保存")
+            confirm_cb = dlg.locator(".ipv6-risk-confirm")
+            t("§55.3 切为开启且未勾选风险确认时，保存按钮处于禁用态",
+              confirm_cb.count() == 1 and save_btn.is_disabled())
+            confirm_cb.click()
+            wait(150)
+            t("§55.4 勾选风险确认后保存按钮解除禁用", not save_btn.is_disabled())
+            save_btn.click()
+            wait(400)
+            # 若测试环境支持 IPv6 则应保存成功并刷新为「开启（已监听 IPv6）」；无论如何最终还原为关闭
+            after_text = page.locator("tr", has_text="listen_ipv6").first.inner_text()
+            if "开启（已监听 IPv6）" in after_text:
+                t("§55.5 确认开启后列表实时刷新为「开启（已监听 IPv6）」", True)
+                page.locator("tr", has_text="listen_ipv6").first.locator("button", has_text="编辑").click()
+                wait(250)
+                dlg2 = page.locator(".el-dialog:visible").first
+                dlg2.locator(".el-select").click()
+                wait(200)
+                page.locator(".el-select-dropdown__item:visible", has_text="关闭（仅 IPv4，推荐）").click()
+                wait(200)
+                save_btn2 = dlg2.locator(".el-dialog__footer button", has_text="保存")
+                t("§55.6 切回关闭无需勾选确认即可保存并恢复默认关闭",
+                  dlg2.locator(".ipv6-risk-confirm").count() == 0 and not save_btn2.is_disabled())
+                save_btn2.click()
+                wait(400)
+            else:
+                t("§55.5 无 IPv6 环境开启失败保持关闭状态（强一致）", "关闭（仅 IPv4，推荐）" in after_text, after_text)
+                if page.locator(".el-dialog:visible").count() > 0:
+                    page.locator(".el-dialog:visible button", has_text="取消").click()
+                t("§55.6 关闭态校验跳过冗余切换", True)
+        except Exception as ex:
+            t(f"§55 2.7.6 listen_ipv6 E2E 异常: {ex}", False)
+        finally:
+            try:
+                page.request.put(f"{http_base}/api/configs/listen_ipv6", data={"value": "false"})
+            except Exception:
+                pass
+
         # 清理 §47/§48 文件夹
         for fid_clean in ([drag48_fid] if drag48_fid else []) + f47_ids:
             try:

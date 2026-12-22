@@ -112,7 +112,7 @@ ENV WEB_DIR=/app/www
 ENV UPLOAD_DIR=/app/data/upload
 ENV TZ=Asia/Shanghai
 
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://localhost:13389/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:13389/api/health || exit 1
 
 USER sticky-note
 ENTRYPOINT ["/app/sticky-note"]

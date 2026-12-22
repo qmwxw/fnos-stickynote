@@ -213,7 +213,8 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 			('max_storage_mb_per_user', '1024', '每用户上传存储总配额（MB，0=不限）'),
 			('max_note_content_kb', '0', '用户每条笔记的大小上限（KB），超出将无法保存。0=不限制'),
 			('trash_retention_days', '0', '回收站自动清理天数（0=永久保留）'),
-			('share_enabled', 'true', '允许创建分享链接（公开只读）')`,
+			('share_enabled', 'true', '允许创建分享链接（公开只读）'),
+			('listen_ipv6', 'false', '公网 IPv6 端口监听（默认关闭，仅监听 IPv4；开启后服务 TCP 端口将同时监听 IPv6，若设备具备公网 IPv6 且无防火墙拦截，服务将直接暴露于公网，存在未授权访问、流量明文窃听与暴力破解风险）')`,
 	}
 
 	for _, q := range queries {

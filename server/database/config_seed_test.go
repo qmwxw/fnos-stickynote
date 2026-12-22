@@ -42,6 +42,7 @@ func TestEnsureHistoryConfigsDefaults(t *testing.T) {
 		"history_retention_days":   "180",
 		"history_max_total_mb":     "2048",
 		"admin_log_retention_days": "180",
+		"listen_ipv6":              "false",
 	} {
 		if got := configValueForTest(t, key); got != want {
 			t.Errorf("%s=%q want %q", key, got, want)
@@ -93,6 +94,50 @@ func TestHistoryConfigEnvDoesNotOverrideExistingValue(t *testing.T) {
 	})
 	if got := configValueForTest(t, "history_max_per_note"); got != "7" {
 		t.Fatalf("existing value should be preserved, got %q", got)
+	}
+}
+
+func TestEnsureNetworkConfigsUpgradeAndPreserve(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "net_config.db")
+	if err := Init(path, "99.0.0"); err != nil {
+		t.Fatalf("db init: %v", err)
+	}
+	// 模拟老版本升级库中尚未存在 listen_ipv6 键
+	if _, err := DB.Exec("DELETE FROM configs WHERE key = 'listen_ipv6'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	DB = nil
+
+	if err := Init(path, "99.0.0"); err != nil {
+		t.Fatalf("upgrade re-init: %v", err)
+	}
+	if got := configValueForTest(t, "listen_ipv6"); got != "false" {
+		t.Fatalf("upgrade default listen_ipv6=%q want false", got)
+	}
+
+	// 用户主动开启后，再次重启升级不应被重置为 false
+	if _, err := DB.Exec("UPDATE configs SET value = 'true' WHERE key = 'listen_ipv6'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	DB = nil
+
+	if err := Init(path, "99.0.0"); err != nil {
+		t.Fatalf("preserve re-init: %v", err)
+	}
+	t.Cleanup(func() {
+		if DB != nil {
+			_ = DB.Close()
+			DB = nil
+		}
+	})
+	if got := configValueForTest(t, "listen_ipv6"); got != "true" {
+		t.Fatalf("existing listen_ipv6 should be preserved, got %q", got)
 	}
 }
 

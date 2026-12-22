@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,10 +105,67 @@ func TestConfigHandlers(t *testing.T) {
 			t.Fatalf("site_title 超长应 400, got %d body=%s", w.Code, w.Body.String())
 		}
 	})
+	t.Run("UpdateConfig listen_ipv6 开启失败不落库", func(t *testing.T) {
+		defer SetIPv6ListenerApplier(nil)
+		if err := model.SetConfig("listen_ipv6", "false"); err != nil {
+			t.Fatal(err)
+		}
+		SetIPv6ListenerApplier(func(enabled bool) error {
+			if enabled {
+				return errors.New("ipv6 disabled in kernel")
+			}
+			return nil
+		})
+		c, w := newNoteContext("PUT", "/api/configs/listen_ipv6", `{"value":"true"}`)
+		c.Params = gin.Params{{Key: "key", Value: "listen_ipv6"}}
+		c.Set("userID", int64(1))
+		c.Set("username", "admin")
+		UpdateConfig(c)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("开启失败应 400, got %d body=%s", w.Code, w.Body.String())
+		}
+		if v, _ := model.GetConfig("listen_ipv6"); v != "false" {
+			t.Fatalf("开启失败不应落库为 true, got %q", v)
+		}
+	})
+	t.Run("UpdateConfig listen_ipv6 热开启与热关闭", func(t *testing.T) {
+		defer SetIPv6ListenerApplier(nil)
+		var applied []bool
+		SetIPv6ListenerApplier(func(enabled bool) error {
+			applied = append(applied, enabled)
+			return nil
+		})
+		c1, w1 := newNoteContext("PUT", "/api/configs/listen_ipv6", `{"value":"true"}`)
+		c1.Params = gin.Params{{Key: "key", Value: "listen_ipv6"}}
+		c1.Set("userID", int64(1))
+		c1.Set("username", "admin")
+		UpdateConfig(c1)
+		if w1.Code != http.StatusOK {
+			t.Fatalf("开启应 200, got %d body=%s", w1.Code, w1.Body.String())
+		}
+		if v, _ := model.GetConfig("listen_ipv6"); v != "true" {
+			t.Fatalf("开启后 DB 应为 true, got %q", v)
+		}
+
+		c2, w2 := newNoteContext("PUT", "/api/configs/listen_ipv6", `{"value":"false"}`)
+		c2.Params = gin.Params{{Key: "key", Value: "listen_ipv6"}}
+		c2.Set("userID", int64(1))
+		c2.Set("username", "admin")
+		UpdateConfig(c2)
+		if w2.Code != http.StatusOK {
+			t.Fatalf("关闭应 200, got %d body=%s", w2.Code, w2.Body.String())
+		}
+		if v, _ := model.GetConfig("listen_ipv6"); v != "false" {
+			t.Fatalf("关闭后 DB 应为 false, got %q", v)
+		}
+		if len(applied) != 2 || !applied[0] || applied[1] {
+			t.Fatalf("applier 调用序列不符: %+v", applied)
+		}
+	})
 }
 
 func TestIsConfigKeyAllowed(t *testing.T) {
-	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb", "admin_log_retention_days"}
+	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb", "admin_log_retention_days", "listen_ipv6"}
 	blocked := []string{"evil", "register_enabled", "allow_external_images", ""}
 	for _, k := range allowed {
 		if !isConfigKeyAllowed(k) {
@@ -133,6 +191,7 @@ func TestValidateConfigValue(t *testing.T) {
 		"history_retention_days":   "180",
 		"history_max_total_mb":     "2048",
 		"admin_log_retention_days": "180",
+		"listen_ipv6":              "false",
 	}
 	invalid := map[string]string{
 		"max_notes_per_user":       "-1",
@@ -145,6 +204,7 @@ func TestValidateConfigValue(t *testing.T) {
 		"history_retention_days":   "0",
 		"history_max_total_mb":     "63",
 		"admin_log_retention_days": "-1",
+		"listen_ipv6":              "yes",
 	}
 	for _, v := range []string{"0", "180", "3650"} {
 		if err := validateConfigValue("admin_log_retention_days", v); err != nil {
