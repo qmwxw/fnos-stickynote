@@ -35,7 +35,14 @@
         </div>
         <div class="sn-aq-status">
           <template v-if="task.status === 'uploading'">
-            上传中 {{ task.progress }}%
+            <span>上传中 {{ task.progress }}%</span>
+            <button
+              type="button"
+              class="sn-aq-cancel"
+              @click="$emit('cancel', task)"
+            >
+              取消
+            </button>
           </template>
           <template v-else-if="task.status === 'done'">
             已插入
@@ -75,7 +82,7 @@ defineProps({
   }
 })
 
-defineEmits(['clear', 'retry'])
+defineEmits(['clear', 'retry', 'cancel'])
 </script>
 
 <style>
@@ -137,6 +144,17 @@ defineEmits(['clear', 'retry'])
 .sn-aq-progress.error { background: var(--danger-color, #f56c6c); }
 .sn-aq-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary, #606266); }
 .sn-aq-error { color: var(--danger-text-color, #f56c6c); }
+.sn-aq-cancel {
+  flex-shrink: 0;
+  min-height: 28px;
+  border: 1px solid var(--border-color, #dcdfe6);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary, #606266);
+  padding: 2px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
 .sn-aq-retry {
   flex-shrink: 0;
   min-height: 28px;
@@ -163,7 +181,8 @@ defineEmits(['clear', 'retry'])
     min-height: 40px;
     font-size: 20px;
   }
-  .sn-aq-retry {
+  .sn-aq-retry,
+  .sn-aq-cancel {
     min-height: 36px;
     padding: 4px 12px;
   }

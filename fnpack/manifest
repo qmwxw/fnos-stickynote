@@ -1,5 +1,5 @@
 appname               = stickynote-personal
-version               = 2.7.8
+version               = 2.7.9
 display_name          = 个人笔记
 platform              = x86
 # checksum 字段由 fnpack build 自动计算注入，请勿手动填写
@@ -16,22 +16,33 @@ desc                  = """
 
 【核心特性】
 · 免登录直达：点击飞牛桌面图标或打开 Web 即用，无需注册、登录或配置 MCP 密钥；系统自动维护稳定的个人账号与数据归属，兼容单用户/既有数据库。
-· 原生 MCP：内置 Streamable HTTP MCP 端点 /mcp，无鉴权头要求；支持笔记/文件夹/标签/历史/回收站/分享/批量操作与附件上传下载共 38 个工具，附件 base64 上传单次上限 8 MiB。
+· 飞牛手机 App 访问修复：支持真实 Unix Socket 网关下带动态端口的 WebView 可信来源主机配置（精确主机、仅网关、应用前缀与上下文 Header 校验、兼容旧 iOS 缺少 Sec-Fetch-Site）；不扩展到其他子域名，不信任普通 TCP 伪造，不关闭跨站/Origin 校验；可在飞牛应用配置中持久化，升级保留。
+· 原生 MCP：内置 Streamable HTTP MCP 端点 /mcp，无鉴权头要求；支持笔记/文件夹/标签/历史/回收站/分享/批量操作与附件上传下载共 38 个工具，附件 base64 上传单次上限 8 MiB；附件引用输出统一卡片元数据。
 · MCP 可视化管理：系统设置新增「MCP 服务」入口，实时展示运行状态、协议/版本、传输与鉴权方式、动态工具清单与参数、自动探测的局域网/VPN/飞牛网关/自定义域名地址、一键复制与 Codeg/Claude Code/Codex/Cursor 配置示例、真实 initialize + tools/list 连接测试、只读/读写切换与调用记录（不记录正文与敏感参数），并提供密钥暴露风险提示。
-· 通用附件管理：支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；记录原始文件名、UUID 文件名、大小、MIME、SHA256 与归属，安全下载与受控预览，前端支持多选、拖拽、进度与失败重试。
+· 统一附件卡片与预览中心：支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；工具栏/卡片/MCP 统一线性 SVG 文件类型图标，卡片含文件名（省略）、类型、大小、独立下载与更多操作（预览/复制/详情/移除引用/永久删除校验引用），点击主体打开预览而非直接下载；图片缩放、PDF 分页缩放、文本/Markdown/源码安全预览与高亮、音视频在线播放、DOCX/XLSX/PPTX/ZIP 目录纯前端有界懒加载预览，旧格式降级详情下载；历史附件自动兼容且不批量改写笔记内容。
 · 富文本与组织：所见即所得编辑、任务清单、表格列宽与合并、全文搜索（SQLite FTS5）、文件夹树、标签管理、版本历史、回收站、公开只读分享与长图/Markdown/ZIP 导出。
 · 安全与备份：支持笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（.snbak）与隔离恢复校验；备份包含数据库及全部附件元数据与文件。
 · 纯 Web 交付：不包含独立桌面客户端；飞牛桌面图标仅作为 Web 入口，统一网关前缀 /app/stickynote-personal，默认 TCP 端口 13390，与官方 StickyNote 独立共存。
 
 【网络访问与安全边界】
 · 默认「可信网络模式」：支持局域网私有 IPv4/IPv6、链路本地、100.64.0.0/10 VPN 共享网段（Tailscale 等）、真实飞牛 Unix Socket 网关、显式可信反向代理，以及自定义可信 IP/CIDR 与允许域名/Origin；可同时通过局域网 IP、VPN IP、飞牛 FN Connect 域名与自定义域名访问同一份数据。
-· 可在飞牛应用配置中切换「全部来源放行模式」、填写自定义可信网段/允许域名/可信反向代理，配置保存在数据目录 personal-network.json，修改后由配置回调自动重启生效；升级保留用户配置。
+· 可在飞牛应用配置中切换「全部来源放行模式」、填写自定义可信网段/允许域名/可信反向代理/可信网关 WebView 来源主机，配置保存在数据目录 personal-network.json，修改后由配置回调自动重启生效；升级保留用户配置。
 · 全部来源放行模式会跳过来源 IP 限制（任何能连接服务的人都可能读写全部笔记与附件），但仍保留跨站请求、Origin 与 DNS Rebinding 防护及网关身份校验，不信任普通 HTTP 转发头。
 · 默认不开启全部来源放行，请勿将端口直接暴露到公网；如需恢复标准登录/多用户模式，可设置环境变量 PERSONAL_MODE=0 后重启应用。
 · 运行权限：以非 root 独立包用户（stickynote-personal）运行，数据保存在应用数据目录（data-share）；卸载时可选择保留或删除个人版数据，不会触碰官方 StickyNote 目录或数据。
 · 开源协议：AGPL-3.0-or-later（上游项目：https://github.com/yangzhenwei777/fnos-stickynote ，个人版仓库：https://github.com/qmwxw/fnos-stickynote）。
 """
 changelog             = """
+个人版 v2.7.9：
+- 附件图标统一：工具栏、上传队列、附件卡片与 MCP attachment_link 全部改用编辑器线性 SVG 文件类型图标（PDF/Word/Excel/PPT/图片/文本/源码/音频/视频/压缩包/未知），移除 📎 emoji；
+- 附件改为真正的 Tiptap 附件原子节点与 NodeView 卡片：文件类型图标、文件名（超长省略）、类型、大小、独立下载按钮与更多操作菜单；点击主体打开预览中心/文件详情，只有独立下载按钮才下载；更多操作支持打开预览、复制文件名、复制附件链接、文件详情、移除附件引用与永久删除附件（确认并校验引用，移除引用不删除物理文件）；保留上传进度、失败重试与取消；
+- 新增统一附件预览中心：图片缩放/适应窗口；PDF 分页与缩放（pdfjs legacy 懒加载）；TXT/CSV 滚动与复制；Markdown 用 marked + 独立 DOMPurify 安全渲染并支持源码切换；JSON/XML/YAML 格式化/高亮；SQL/Java/Python/JS/TS/Go/Shell 等源码高亮；音视频在线播放与进度；未知格式显示详情与独立下载且不自动下载；支持全屏、移动端与明暗主题、加载/失败状态；
+- 新增纯前端有界 Office/压缩包预览（懒加载、无外部服务）：DOCX 段落/标题/简单表格/内嵌图片；XLSX 工作表切换与单元格值；PPTX 幻灯片切换/文本/内嵌图片；ZIP 仅安全列目录；旧 .doc/.xls/.ppt、7Z/RAR 等降级详情下载；包含归档大小、条目、总解压与压缩比/zip bomb 防护；
+- 历史附件兼容：v2.7.6~v2.7.8 附件、旧 sn-attachment-card 链接、?download=1 链接与 MCP 插入附件在读取/消毒时自动转换为统一卡片与交互，无需重新上传，不批量改写数据库中的历史笔记内容，不降低 XSS 白名单；MCP 附件卡片输出元数据且不再使用 emoji；
+- 后端附件响应：区分默认附件下载与 ?preview=1 受控内联响应，PDF/文本 sandbox CSP、音视频规范 MIME 与 Range/HTTP 206、RFC 5987 中文文件名、nosniff 与私有缓存头，复用现有归属/路径/大小校验；
+- 修复飞牛手机 App 打开提示来源域名校验失败：新增「可信网关 WebView 来源主机」配置（personal-network.json 的 trusted_gateway_origins / PERSONAL_TRUSTED_GATEWAY_ORIGINS / 向导字段），仅对真实 Unix Socket 网关 + /app/stickynote-personal 前缀 + 应用上下文 Header 的 HTTPS 动态端口来源生效，精确主机匹配、不自动扩展子域、不适用于普通 TCP、不依赖 UA、不全局放行、不关闭 CSRF/Origin/DNS Rebinding 防护；兼容旧 iOS WebView 缺少 Sec-Fetch-Site；诊断日志记录来源/网关/转发/请求 ID 等信息但不记录凭据或正文；
+- 升级保留数据库、历史笔记、附件、文件夹、标签、历史版本、回收站、personal-network.json 与 MCP 配置/日志，支持从 v2.7.6/v2.7.7/v2.7.8 覆盖升级，无破坏性数据库变更；新增预览依赖 pdfjs-dist 6.5.438（Apache-2.0，已升级修复 GHSA-hq66-cqwq-w95j）、marked 16.4.2（MIT）、fflate 0.8.4（MIT）均按需懒加载。
+
 个人版 v2.7.8：
 - 新增「MCP 服务」可视化管理页（系统设置/用户菜单/移动端入口）：展示真实运行状态、协议与服务版本、传输方式、免密钥鉴权、动态工具数与只读数量；
 - MCP 支持持久化启停与只读/读写模式（后端强制校验，只读模式仅暴露 13 个只读工具并拒绝写调用）；自动探测局域网/VPN/飞牛网关/自定义域名地址，手动地址仅作兜底；

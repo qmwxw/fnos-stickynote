@@ -25,6 +25,7 @@
         </div>
         <article
           class="share-content"
+          @click="onContentClick"
           v-html="sanitizedContent"
         />
       </template>
@@ -41,6 +42,7 @@ import { useRoute } from 'vue-router'
 import { getSharedNote } from '@/api/share'
 import { sanitizeNoteHtml } from '@/utils/sanitize'
 import { formatDate } from '@/utils/note'
+import { handleStaticAttachmentClick } from '@/components/attachment/attachmentActions'
 
 const route = useRoute()
 const loading = ref(true)
@@ -48,6 +50,10 @@ const error = ref('')
 const note = ref(null)
 
 const sanitizedContent = computed(() => sanitizeNoteHtml(note.value?.content || ''))
+
+function onContentClick(e) {
+  handleStaticAttachmentClick(e)
+}
 
 onMounted(async () => {
   const token = String(route.query.t || '')

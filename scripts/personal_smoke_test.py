@@ -108,12 +108,14 @@ def multipart_body(filename, content, content_type="application/octet-stream", f
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
-def upload(path, filename, content, token=None, content_type="application/octet-stream", unix=None):
+def upload(path, filename, content, token=None, content_type="application/octet-stream", unix=None, headers=None):
     body, ctype = multipart_body(filename, content, content_type)
-    headers = {"Content-Type": ctype}
+    h = {"Content-Type": ctype}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return request("POST", path, headers=headers, raw_body=body, unix=unix)
+        h["Authorization"] = f"Bearer {token}"
+    if headers:
+        h.update(headers)
+    return request("POST", path, headers=h, raw_body=body, unix=unix)
 
 
 def start_server(data_dir, env_overrides=None, socket_path=""):
@@ -167,13 +169,13 @@ def stop_server(proc, log_file):
         pass
 
 
-def mcp_call(method, params=None, req_id=1, headers=None, unix=None):
+def mcp_call(method, params=None, req_id=1, headers=None, unix=None, path="/mcp"):
     payload = {"jsonrpc": "2.0", "method": method}
     if req_id is not None:
         payload["id"] = req_id
     if params is not None:
         payload["params"] = params
-    return request("POST", "/mcp", body=payload, headers=headers, unix=unix)
+    return request("POST", path, body=payload, headers=headers, unix=unix)
 
 
 def mcp_tool(name, arguments=None, headers=None, unix=None):
@@ -293,7 +295,10 @@ def phase_personal_full():
         s, j, _, _, _ = auth_json("PUT", "/api/notes/tags/move", token, {"tag": "工程", "position": "top"})
         check("标签排序接口 200", s == 200, f"status={s} body={j}")
 
-        xss = '<p>正文</p><script>alert(1)</script><img src="x" onerror="alert(2)"><p><a href="/uploads/x.txt?download=1" class="sn-attachment-card">📎 x</a></p>'
+        xss = ('<p>正文</p><script>alert(1)</script><img src="x" onerror="alert(2)">'
+               '<p><a href="/uploads/x.txt?download=1" class="sn-attachment-card" '
+               'data-attachment-name="说明文档" data-attachment-filename="x.txt" '
+               'data-attachment-size="12" data-attachment-mime="text/plain">说明文档</a></p>')
         s, note, _, _, _ = auth_json("POST", "/api/notes", token, {
             "title": "集成测试笔记", "content": xss, "tags": "工程", "folder_id": folder_id
         })
@@ -301,7 +306,11 @@ def phase_personal_full():
         note_id = note["id"]
         content = note.get("content", "")
         check("内容消毒移除脚本与事件属性", "<script" not in content.lower() and "onerror" not in content.lower(), content)
-        check("附件卡片链接与 class 保留", "/uploads/x.txt?download=1" in content and 'class="sn-attachment-card"' in content, content)
+        check("附件卡片链接、class 与元数据保留",
+              "/uploads/x.txt?download=1" in content and 'class="sn-attachment-card"' in content
+              and 'data-attachment-name="说明文档"' in content
+              and 'data-attachment-size="12"' in content
+              and 'data-attachment-mime="text/plain"' in content, content)
 
         s, j, _, _, _ = auth_json("PUT", f"/api/notes/{note_id}", token, {
             "title": "集成测试笔记 v2", "content": "<p>第二版</p>", "tags": "工程", "version": 1
@@ -372,7 +381,9 @@ def phase_personal_full():
               f"status={s} body={str(list_j)[:240]}")
 
         # 关联附件到笔记（使用附件卡片）
-        link_html = f'<p>附件：</p><p><a href="/uploads/{txt_name}?download=1" class="sn-attachment-card">📎 月度报告</a></p>'
+        link_html = (f'<p>附件：</p><p><a href="/uploads/{txt_name}?download=1" class="sn-attachment-card" '
+                     f'data-attachment-name="月度报告.txt" data-attachment-filename="{txt_name}" '
+                     f'data-attachment-size="{len(txt_bytes)}" data-attachment-mime="text/plain">月度报告.txt</a></p>')
         s, j, _, _, _ = auth_json("GET", f"/api/notes/{note_id}", token)
         cur_ver = j["version"]
         s, j, _, _, _ = auth_json("PUT", f"/api/notes/{note_id}", token, {
@@ -420,7 +431,9 @@ def phase_personal_full():
 
         s, _, hdrs, raw, _ = auth_get(f"/uploads/{png_name}", token)
         check("图片默认内联显示",
-              s == 200 and hdrs.get("content-type") == "image/png" and "content-disposition" not in hdrs and raw == png_bytes,
+              s == 200 and hdrs.get("content-type") == "image/png"
+              and "content-disposition" in hdrs and hdrs.get("content-disposition").startswith("inline")
+              and raw == png_bytes,
               f"status={s} headers={hdrs}")
         s, _, hdrs, _, _ = auth_get(f"/uploads/{png_name}?download=1", token)
         check("图片 download=1 强制下载", s == 200 and hdrs.get("content-disposition", "").startswith("attachment"), str(hdrs))
@@ -588,10 +601,14 @@ def phase_personal_full():
         linked = mcp_json("attachment_link", {"id": mcp_id, "version": nver, "filename": mcp_att, "label": "MCP 文档"})
         check("MCP attachment_link 成功", linked.get("version", 0) > nver, str(linked)[:200])
         ln = mcp_json("note_get", {"id": mcp_id})
-        check("MCP 附件卡片链接落库",
+        check("MCP 附件卡片链接落库并携带元数据且无 Emoji",
               f'/uploads/{mcp_att}?download=1' in ln.get("content", "")
               and 'class="sn-attachment-card"' in ln.get("content", "")
-              and "MCP 文档" in ln.get("content", ""),
+              and 'data-attachment-name="MCP 文档"' in ln.get("content", "")
+              and "data-attachment-size=" in ln.get("content", "")
+              and "data-attachment-mime=" in ln.get("content", "")
+              and "MCP 文档" in ln.get("content", "")
+              and "📎" not in ln.get("content", ""),
               ln.get("content", "")[:300])
 
         dl = mcp_json("attachment_download", {"filename": mcp_att})
@@ -764,6 +781,209 @@ def phase_loopback_and_gateway():
         check("网关通道仍拒绝跨域浏览器 Origin", s == 403, f"status={s} body={j}")
     finally:
         stop_server(proc, log)
+        shutil.rmtree(sock_dir, ignore_errors=True)
+        shutil.rmtree(data_dir, ignore_errors=True)
+
+
+def phase_real_gateway_replay():
+    print("== 6. 真实 Unix Socket 网关：动态端口 WebView 来源回放与边界 ==")
+    data_dir = tempfile.mkdtemp(prefix="sn-personal-gw-replay-")
+    sock_dir = tempfile.mkdtemp(prefix="sn-personal-gw-sock-")
+    sock_path = os.path.join(sock_dir, "app.sock")
+    cfg = os.path.join(data_dir, "personal-network.json")
+    r = write_network_config_cli(
+        cfg, "--mode", "trusted",
+        "--trusted-gateway-origins", "office.app.5ddd.com",
+        "--allow-loopback=true",
+    )
+    check("可信网关来源主机配置持久化成功", r.returncode == 0 and os.path.isfile(cfg), r.stderr)
+    saved_cfg = json.load(open(cfg)) if os.path.isfile(cfg) else {}
+    check("持久化配置保存精确可信网关主机（无协议/端口/通配符）",
+          saved_cfg.get("trusted_gateway_origins") == "office.app.5ddd.com", str(saved_cfg))
+    proc = log = None
+    try:
+        proc, log = start_server(data_dir, socket_path=sock_path)
+        for _ in range(60):
+            if os.path.exists(sock_path):
+                break
+            time.sleep(0.1)
+        check("回放用真实 app.sock 已创建", os.path.exists(sock_path), sock_path)
+        prefix = "/app/stickynote-personal"
+        ua_iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+
+        def webview_headers(port, origin_host="office.app.5ddd.com", with_app=True, extra=None):
+            h = {
+                "Host": "localhost",
+                "Origin": f"https://{origin_host}:{port}",
+                "X-Forwarded-Host": "author.fnos.net",
+                "X-Forwarded-Proto": "https",
+                "User-Agent": ua_iphone,
+            }
+            if with_app:
+                h["X-StickyNote-App"] = "stickynote-personal"
+            if extra:
+                h.update(extra)
+            return h
+
+        # 与真机失败日志一致的组合：Host=localhost、Effective Host=author.fnos.net、
+        # Origin 为 office.app.5ddd.com 动态端口、缺失 Sec-Fetch-Site（老 iOS WebView）。
+        tokens = {}
+        for port in (53158, 58017, 58042, 58056):
+            s, j, hdrs, _, _ = request(
+                "POST", prefix + "/api/auth/personal-session", body={},
+                headers=webview_headers(port), unix=sock_path,
+            )
+            check(f"真实网关动态端口 {port} WebView 免登录会话 200",
+                  s == 200 and j.get("enabled") is True and j.get("access_token"), f"status={s} body={str(j)[:200]}")
+            tokens[port] = (j or {}).get("access_token")
+            if port == 53158:
+                sc = hdrs.get("set-cookie") or ""
+                check("真实网关子路径会话 Cookie Path 归属本应用",
+                      f"Path={prefix}" in sc and "secure" in sc.lower(), sc[:300])
+        tok = tokens.get(53158)
+
+        # 预检：浏览器因自定义头先发 OPTIONS，不带实际 X-StickyNote-App 请求头。
+        s, _, hdrs, _, _ = request(
+            "OPTIONS", prefix + "/api/notes", headers=webview_headers(53158, with_app=False, extra={
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,x-stickynote-app",
+            }), unix=sock_path,
+        )
+        check("真实网关动态来源预检 204 且反射 ACAO/允许应用上下文头",
+              s in (200, 204)
+              and hdrs.get("access-control-allow-origin") == "https://office.app.5ddd.com:53158"
+              and hdrs.get("access-control-allow-credentials") == "true"
+              and "x-stickynote-app" in (hdrs.get("access-control-allow-headers") or "").lower(),
+              f"status={s} headers={hdrs}")
+
+        # 会话可用：笔记查询/编辑、附件上传/预览/下载均经真实 Unix Socket 网关。
+        s, j, _, _, _ = auth_get(prefix + "/api/notes", tok, unix=sock_path, headers=webview_headers(53158))
+        check("真实网关移动 WebView 查询笔记 200", s == 200 and isinstance(j, dict), f"status={s} body={str(j)[:200]}")
+        s, j, _, _, _ = auth_json("POST", prefix + "/api/notes", tok, {
+            "title": "真实网关回放笔记", "content": "<p>gateway replay</p>"
+        }, unix=sock_path, headers=webview_headers(58017))
+        check("真实网关移动 WebView 新建笔记 201",
+              s == 201 and j.get("id"), f"status={s} body={str(j)[:200]}")
+        replay_note_id = (j or {}).get("id")
+        s, j, _, _, _ = auth_json("PUT", prefix + f"/api/notes/{replay_note_id}", tok, {
+            "title": "真实网关回放笔记 v2", "content": "<p>gateway replay edited</p>", "version": 1
+        }, unix=sock_path, headers=webview_headers(58042))
+        check("真实网关移动 WebView 编辑笔记 200",
+              s == 200 and j.get("version") == 2, f"status={s} body={str(j)[:200]}")
+        s, j, _, _, _ = auth_get(prefix + f"/api/notes/{replay_note_id}", tok,
+                                 unix=sock_path, headers=webview_headers(58017))
+        check("真实网关移动 WebView 编辑后内容已持久化",
+              s == 200 and j.get("title") == "真实网关回放笔记 v2"
+              and "gateway replay edited" in (j.get("content") or ""),
+              f"status={s} body={str(j)[:200]}")
+
+        att_bytes = "真实网关附件回放内容".encode("utf-8")
+        s, up, _, _, _ = upload(
+            prefix + "/api/upload", "网关回放.txt", att_bytes, token=tok,
+            content_type="text/plain", unix=sock_path, headers=webview_headers(58056),
+        )
+        check("真实网关移动 WebView 上传附件 200",
+              s == 200 and up.get("filename") and up.get("original_name") == "网关回放.txt",
+              f"status={s} body={up}")
+        att_name = up.get("filename")
+        s, _, hdrs, raw, _ = auth_get(
+            f"{prefix}/uploads/{att_name}?preview=1", tok,
+            unix=sock_path, headers=webview_headers(53158),
+        )
+        check("真实网关移动 WebView 受控预览文本附件 200",
+              s == 200 and raw == att_bytes and hdrs.get("content-type", "").startswith("text/plain")
+              and hdrs.get("content-disposition", "").startswith("inline"),
+              f"status={s} headers={hdrs}")
+        s, _, hdrs, raw, _ = auth_get(
+            f"{prefix}/uploads/{att_name}?download=1", tok,
+            unix=sock_path, headers=webview_headers(58017),
+        )
+        check("真实网关移动 WebView 显式下载附件 200",
+              s == 200 and raw == att_bytes and hdrs.get("content-disposition", "").startswith("attachment"),
+              f"status={s} headers={hdrs}")
+
+        # 旧授权边界不能因新规则被绕过。
+        def denied(name, path, headers, method="POST", body=None):
+            s, j, _, _, _ = request(method, path, body=body, headers=headers, unix=sock_path)
+            check(name, s == 403, f"status={s} body={str(j)[:200]}")
+            return s
+
+        denied("真实网关缺少应用上下文头仍拒绝",
+               prefix + "/api/auth/personal-session", webview_headers(53158, with_app=False), body={})
+        denied("真实网关错误应用上下文头仍拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, extra={"X-StickyNote-App": "other-app"}), body={})
+        denied("真实网关无本应用挂载前缀仍拒绝",
+               "/api/auth/personal-session", webview_headers(53158), body={})
+        denied("真实网关其他应用挂载前缀仍拒绝",
+               "/app/other-app/api/auth/personal-session", webview_headers(53158), body={})
+        denied("真实网关未配置主机仍拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, origin_host="author.fnos.net"), body={})
+        denied("真实网关相似子域名拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, origin_host="evil.office.app.5ddd.com"), body={})
+        denied("真实网关前缀混淆域名拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, origin_host="office.app.5ddd.com.evil.example"), body={})
+        denied("真实网关上级域名拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, origin_host="5ddd.com"), body={})
+        denied("真实网关 HTTP 来源拒绝",
+               prefix + "/api/auth/personal-session",
+               {"Host": "localhost", "Origin": "http://office.app.5ddd.com:53158",
+                "X-Forwarded-Host": "author.fnos.net", "X-Forwarded-Proto": "https",
+                "X-StickyNote-App": "stickynote-personal"}, body={})
+        denied("真实网关可信主机但 Sec-Fetch-Site=cross-site 仍拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, extra={"Sec-Fetch-Site": "cross-site"}), body={})
+        denied("真实网关 Origin: null 仍拒绝",
+               prefix + "/api/auth/personal-session",
+               webview_headers(53158, extra={"Origin": "null"}), body={})
+        s, j, _, _, _ = request("POST", prefix + "/api/auth/personal-session", body={}, unix=sock_path,
+                                headers=webview_headers(53158, extra={"Sec-Fetch-Site": "cross-site"}))
+        check("真实网关跨站拒绝码为 personal_origin_rejected",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+
+        # 普通 TCP 不能通过伪造同头/网关上下文/前缀冒充真实网关。
+        spoof = webview_headers(53158, extra={
+            "X-Gateway": "1", "X-FnOS-Gateway": "true", "X-Fnos-Gateway": "1",
+            "X-Forwarded-For": "100.95.143.49", "X-Forwarded-Prefix": prefix,
+        })
+        s, j, _, _, _ = request("POST", prefix + "/api/auth/personal-session", body={}, headers=spoof)
+        check("普通 TCP 伪造网关上下文与转发头不能获取会话",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=spoof)
+        check("普通 TCP 根路径伪造同样拒绝",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+
+        # 默认桌面飞牛网关形态（Host=localhost / Origin=author.fnos.net / same-origin）不回归。
+        desktop_gw = {"Host": "localhost", "Origin": "https://author.fnos.net",
+                      "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"}
+        s, j, _, _, _ = request("POST", prefix + "/api/auth/personal-session", body={},
+                                headers=desktop_gw, unix=sock_path)
+        check("桌面飞牛网关形态仍免登录 200（无需新配置头）",
+              s == 200 and j.get("enabled") is True, f"status={s} body={str(j)[:200]}")
+        # 经真实网关访问 MCP 可正常初始化和工具调用。
+        s, j, _, _, _ = mcp_call("tools/list", None, 77, unix=sock_path, path=prefix + "/mcp", headers={
+            "Host": "localhost", "Origin": "https://office.app.5ddd.com:53158",
+            "X-Forwarded-Host": "author.fnos.net", "X-Forwarded-Proto": "https",
+            "X-StickyNote-App": "stickynote-personal",
+        })
+        check("真实网关动态来源访问 MCP tools/list 200",
+              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 38, f"status={s} body={str(j)[:200]}")
+        # 含网关失败诊断的服务日志不含 Cookie/Token。
+        try:
+            log_text = open(os.path.join(data_dir, "smoke-server.log"), "rb").read().decode("utf-8", "replace")
+        except OSError:
+            log_text = ""
+        check("网关校验拒绝日志记录来源诊断且不泄露凭据",
+              "personal-origin-rejected" in log_text and "author.fnos.net" in log_text
+              and "office.app.5ddd.com" in log_text and "access_token" not in log_text,
+              log_text[-500:])
+    finally:
+        if proc:
+            stop_server(proc, log)
         shutil.rmtree(sock_dir, ignore_errors=True)
         shutil.rmtree(data_dir, ignore_errors=True)
 
@@ -1149,6 +1369,7 @@ def main():
     d1 = phase_personal_full()
     shutil.rmtree(d1, ignore_errors=True)
     phase_loopback_and_gateway()
+    phase_real_gateway_replay()
     phase_standard_and_existing_db_compat()
     phase_network_modes_and_config()
     phase_fpk_config_lifecycle()

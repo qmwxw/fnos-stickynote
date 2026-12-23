@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"stickynote/appbase"
 )
 
 const (
@@ -15,6 +17,15 @@ const (
 	ReasonInvalidOrigin  = "invalid_origin"
 	ReasonOriginMismatch = "origin_mismatch"
 	ReasonDNSRebinding   = "dns_rebinding"
+)
+
+// GatewayAppHeader/ID bind a trusted gateway WebView origin to this application's
+// client context. Ordinary cross-site forms cannot send this custom header; in a
+// real WebView our axios client sends it on every API request (preflights advertise
+// it through Access-Control-Request-Headers instead).
+const (
+	GatewayAppHeader = "X-StickyNote-App"
+	GatewayAppID     = "stickynote-personal"
 )
 
 type gatewayContextKey struct{}
@@ -275,6 +286,68 @@ func parseOrigin(origin string) (scheme, host, port string, ok bool) {
 
 // EffectiveTarget resolves the browser-facing scheme and host. Forwarding headers
 // are honored only for the gateway marker or explicitly configured trusted proxies.
+func gatewayOriginHostAllowed(host string, entries []string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false
+	}
+	for _, entry := range entries {
+		e, ok := normalizeGatewayOriginHost(entry)
+		if ok && e == host {
+			return true
+		}
+	}
+	return false
+}
+
+func gatewayAppContextMatches(r *http.Request) bool {
+	v := strings.TrimSpace(r.Header.Get(GatewayAppHeader))
+	if v == "" && r.Method == http.MethodOptions {
+		for _, h := range strings.Split(r.Header.Get("Access-Control-Request-Headers"), ",") {
+			if strings.EqualFold(strings.TrimSpace(h), GatewayAppHeader) {
+				v = GatewayAppID
+				break
+			}
+		}
+	}
+	if !strings.EqualFold(v, GatewayAppID) {
+		return false
+	}
+	// WebView origins can be shared by several fnOS apps on the same gateway host.
+	// This rule is only for requests mounted at this app's own gateway prefix; a
+	// missing/other prefix is not accepted (ordinary same-origin desktop gateway
+	// access continues through EvaluateOrigin's same-origin path without this rule).
+	if appbase.FromContext(r.Context()) != "/app/"+GatewayAppID {
+		return false
+	}
+	return true
+}
+
+// GatewayWebViewOriginAllowed reports whether r is a real Unix-Socket gateway
+// request from an explicitly configured HTTPS WebView origin host (any port),
+// carrying this application's client context header. It never applies to ordinary
+// TCP requests and never matches subdomains or sibling hosts.
+func GatewayWebViewOriginAllowed(r *http.Request) bool {
+	if r == nil || !IsGatewayRequest(r) {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" || strings.EqualFold(origin, "null") {
+		return false
+	}
+	oSch, oHost, _, ok := parseOrigin(origin)
+	if !ok || oSch != "https" {
+		return false
+	}
+	if !gatewayOriginHostAllowed(oHost, CurrentSettings().TrustedGatewayOrigins) {
+		return false
+	}
+	return gatewayAppContextMatches(r)
+}
+
 func EffectiveTarget(r *http.Request, s Settings) (scheme, host string) {
 	scheme = "http"
 	if r.TLS != nil {
@@ -419,6 +492,7 @@ type OriginVerdict struct {
 	EffectiveScheme string
 	EffectiveHost   string
 	SameOrigin      bool
+	GatewayWebView  bool
 }
 
 // EvaluateOrigin applies unified browser origin/CSRF/DNS-rebinding policy.
@@ -449,8 +523,13 @@ func EvaluateOrigin(r *http.Request) OriginVerdict {
 	}
 	v.SameOrigin = originMatchesTarget(oSch, oHost, oPort, scheme, host)
 	allowedByConfig := originAllowedByEntries(oSch, oHost, oPort, s.AllowedOrigins)
+	gatewayWebView := false
+	if gateway && oSch == "https" && gatewayOriginHostAllowed(oHost, s.TrustedGatewayOrigins) && gatewayAppContextMatches(r) {
+		gatewayWebView = true
+	}
+	v.GatewayWebView = gatewayWebView
 	if gateway {
-		if v.SameOrigin || allowedByConfig || sfs == "same-origin" {
+		if v.SameOrigin || allowedByConfig || sfs == "same-origin" || gatewayWebView {
 			v.Allowed = true
 			return v
 		}
@@ -485,6 +564,6 @@ func (s Settings) Summary() string {
 	if s.ConfigFileError != nil {
 		errPart = fmt.Sprintf(" error=%v", s.ConfigFileError)
 	}
-	return fmt.Sprintf("mode=%s file=%s loaded=%v trusted_cidrs=%d allowed_origins=%d trusted_proxies=%d allow_loopback=%v%s",
-		s.Mode, file, loaded, len(s.TrustedCIDRs), len(s.AllowedOrigins), len(s.TrustedProxies), s.AllowLoopback, errPart)
+	return fmt.Sprintf("mode=%s file=%s loaded=%v trusted_cidrs=%d allowed_origins=%d trusted_proxies=%d trusted_gateway_origins=%d allow_loopback=%v%s",
+		s.Mode, file, loaded, len(s.TrustedCIDRs), len(s.AllowedOrigins), len(s.TrustedProxies), len(s.TrustedGatewayOrigins), s.AllowLoopback, errPart)
 }

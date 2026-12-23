@@ -84,7 +84,7 @@ func printUsage() {
 	fmt.Println("  sticky-note verify-backup <in.snbak>         Verify an encrypted archive (GCM+hash+integrity, read-only)")
 	fmt.Println("  sticky-note restore-backup <in.snbak> <dir>  Verify+extract archive to <dir> (does NOT overwrite live data)")
 	fmt.Println("  sticky-note validate-personal-network <file> Validate a personal-network.json file")
-	fmt.Println("  sticky-note write-personal-network <file> [--mode trusted|all] [--trusted-cidrs list] [--allowed-origins list] [--trusted-proxies list] [--allow-loopback]")
+	fmt.Println("  sticky-note write-personal-network <file> [--mode trusted|all] [--trusted-cidrs list] [--allowed-origins list] [--trusted-proxies list] [--trusted-gateway-origins list] [--allow-loopback]")
 }
 
 func validatePersonalNetworkCLI(args []string) {
@@ -111,6 +111,7 @@ func writePersonalNetworkCLI(args []string) {
 	trusted := fs.String("trusted-cidrs", "", "comma/space separated IPs or CIDRs")
 	origins := fs.String("allowed-origins", "", "comma/space separated domains or origins")
 	proxies := fs.String("trusted-proxies", "", "comma/space separated proxy IPs or CIDRs")
+	gatewayOrigins := fs.String("trusted-gateway-origins", "", "comma/space separated exact HTTPS WebView origin hosts allowed only via the fnOS gateway socket")
 	allowLoopback := fs.Bool("allow-loopback", false, "allow loopback clients")
 	if err := fs.Parse(args[1:]); err != nil {
 		os.Exit(2)
@@ -120,11 +121,12 @@ func writePersonalNetworkCLI(args []string) {
 		os.Exit(2)
 	}
 	err := personalpolicy.WriteConfigFile(out, personalpolicy.ConfigInput{
-		Mode:           *mode,
-		TrustedCIDRs:   *trusted,
-		AllowedOrigins: *origins,
-		TrustedProxies: *proxies,
-		AllowLoopback:  *allowLoopback,
+		Mode:                  *mode,
+		TrustedCIDRs:          *trusted,
+		AllowedOrigins:        *origins,
+		TrustedProxies:        *proxies,
+		TrustedGatewayOrigins: *gatewayOrigins,
+		AllowLoopback:         *allowLoopback,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Invalid personal network config: %v\n", err)

@@ -84,6 +84,7 @@
           </div>
           <div
             class="history-preview-content"
+            @click="handleStaticAttachmentClick"
             v-html="sanitizedContent"
           />
         </template>
@@ -100,6 +101,7 @@ import { sanitizeNoteHtml } from '@/utils/sanitize'
 import { formatDate } from '@/utils/note'
 import { formatHistorySize, historySourceLabel } from '@/utils/history'
 import { message } from '@/utils/message'
+import { handleStaticAttachmentClick } from '@/components/attachment/attachmentActions'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

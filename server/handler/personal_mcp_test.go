@@ -625,8 +625,10 @@ func TestMCPAttachmentsAndSanitizer(t *testing.T) {
 	}
 	linkedNote := mustMCPJSON(t, "note_get", gin.H{"id": nid})
 	content := linkedNote["content"].(string)
-	if !strings.Contains(content, "?download=1") || !strings.Contains(content, `class="sn-attachment-card"`) || !strings.Contains(content, "📎 报告") {
-		t.Fatalf("attachment card markup missing: %s", content)
+	if !strings.Contains(content, "?download=1") || !strings.Contains(content, `class="sn-attachment-card"`) ||
+		!strings.Contains(content, `data-attachment-name="报告"`) || !strings.Contains(content, "data-attachment-mime=") ||
+		!strings.Contains(content, "data-attachment-size=") || strings.Contains(content, "📎") {
+		t.Fatalf("attachment card markup missing or still emoji-based: %s", content)
 	}
 	if strings.Contains(content, `class="evil"`) {
 		t.Fatalf("unexpected class survived sanitizer: %s", content)

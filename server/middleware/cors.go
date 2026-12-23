@@ -67,8 +67,8 @@ var originsLoader = allowedCorsOrigins
 func CORS() gin.HandlerFunc {
 	cc := cors.New(cors.Config{
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Folder-Grants", "X-Personal-Session"},
-		ExposeHeaders:    []string{"Content-Length"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Folder-Grants", "X-Personal-Session", personalpolicy.GatewayAppHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Range", "Accept-Ranges", "Content-Disposition"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 		// 不设 AllowOrigins（禁用 *）；白名单完全由后台配置驱动。
@@ -81,6 +81,16 @@ func CORS() gin.HandlerFunc {
 			}
 			return origins[strings.ToLower(origin)] || personalpolicy.OriginAllowedByConfig(origin)
 		},
+	})
+	// Trusted gateway WebView origins are request-context bound (unix-socket marker
+	// + exact configured host + app-context header), so they are evaluated per request.
+	gatewayCC := cors.New(cors.Config{
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Folder-Grants", "X-Personal-Session", personalpolicy.GatewayAppHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Range", "Accept-Ranges", "Content-Disposition"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+		AllowOriginFunc:  func(string) bool { return true },
 	})
 	return func(c *gin.Context) {
 		// v2.1.2：**静态资源与页面不走 CORS**——Vite 产物带 crossorigin Origin 头，
@@ -118,10 +128,14 @@ func CORS() gin.HandlerFunc {
 				cc(c)
 				return
 			}
+			if personalpolicy.GatewayWebViewOriginAllowed(c.Request) {
+				gatewayCC(c)
+				return
+			}
 		}
 
 		// 方案 B 诊断：与个人模式共用同一 Origin/CSRF/DNS Rebinding 判定，
-		// 仅在策略拒绝时节流记一条画像（5s）。
+		// 仅在策略拒绝时节流记一条画像（5s）。只记录诊断元数据，绝不含 Cookie/Token/正文。
 		if origin != "" && diagnoseAllow() {
 			verdict := personalpolicy.EvaluateOrigin(c.Request)
 			if !verdict.Allowed {
@@ -131,9 +145,14 @@ func CORS() gin.HandlerFunc {
 					"gateway", verdict.Gateway,
 					"origin", origin,
 					"host", c.Request.Host,
+					"effective_scheme", verdict.EffectiveScheme,
 					"effective_host", verdict.EffectiveHost,
-					"referer", c.GetHeader("Referer"),
+					"x_forwarded_host", c.GetHeader("X-Forwarded-Host"),
+					"x_forwarded_proto", c.GetHeader("X-Forwarded-Proto"),
+					"x_forwarded_prefix", c.GetHeader("X-Forwarded-Prefix"),
 					"sec_fetch_site", c.GetHeader("Sec-Fetch-Site"),
+					"referer", c.GetHeader("Referer"),
+					"request_id", c.GetString("requestID"),
 					"ua", truncateUA(c.GetHeader("User-Agent")))
 			}
 		}

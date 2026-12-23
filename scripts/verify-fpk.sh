@@ -310,7 +310,10 @@ PYEOF
        && grep -q 'wizard_personal_network_mode' "$TMP/wizard/install" \
        && grep -q 'wizard_personal_trusted_cidrs' "$TMP/wizard/config" \
        && grep -q 'wizard_personal_allowed_origins' "$TMP/wizard/config" \
-       && grep -q 'wizard_personal_trusted_proxies' "$TMP/wizard/config"; then
+       && grep -q 'wizard_personal_trusted_proxies' "$TMP/wizard/config" \
+       && grep -q 'wizard_personal_trusted_gateway_origins' "$TMP/wizard/config" \
+       && grep -q 'wizard_personal_trusted_gateway_origins' "$TMP/wizard/install" \
+       && grep -q 'trusted-gateway-origins' "$TMP/cmd/personal_network_lib.sh"; then
       ok "网络访问配置向导字段与持久化辅助脚本随包分发"
     else
       fail "网络访问配置向导字段或 personal_network_lib.sh 缺失"

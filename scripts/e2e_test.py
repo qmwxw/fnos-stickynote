@@ -1757,7 +1757,14 @@ def main():
             page.request.put(f"{http_base}/api/configs/cors_origins", data={"value": ""})
 
             # 2.7.0：操作日志页筛选栏按钮间距统一 + 清除日志弹窗闭环
-            page.goto(f"{http_base}/admin-logs", wait_until="networkidle")
+            page.goto(f"{http_base}/admin-logs", wait_until="domcontentloaded")
+            try:
+                page.wait_for_selector('.filter-bar', timeout=30000)
+            except Exception:
+                print("  [§46 debug] url=", page.url,
+                      "title=", page.title(),
+                      "body=", page.locator('body').inner_text()[:300])
+                raise
             wait(800)
             fb46 = page.evaluate("""() => {
               const btns = [...document.querySelectorAll('.filter-bar .el-button')]

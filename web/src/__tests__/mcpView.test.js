@@ -98,7 +98,7 @@ function sampleStatus(overrides = {}) {
     status: 'running',
     personal_mode: true,
     read_only: false,
-    server: { name: 'stickynote-personal', version: '2.7.8' },
+    server: { name: 'stickynote-personal', version: '2.7.9' },
     protocol: { default: '2025-03-26', supported: ['2025-11-25', '2025-06-18', '2025-03-26'] },
     transport: { name: 'Streamable HTTP', detail: 'POST /mcp · JSON-RPC 2.0' },
     auth: { mode: 'none', summary: '个人模式无需 Token / API Key' },
@@ -209,7 +209,7 @@ describe('MCP 可视化管理页', () => {
         target: 'http://192.168.1.50:13390/mcp',
         mode: 'http_probe',
         protocol_version: '2025-03-26',
-        server_info: { name: 'stickynote-personal', version: '2.7.8' },
+        server_info: { name: 'stickynote-personal', version: '2.7.9' },
         tool_count: 2,
         registry_tool_count: 38,
         read_only_requests: ['initialize', 'tools/list'],
@@ -230,7 +230,7 @@ describe('MCP 可视化管理页', () => {
     expect(text).toContain('MCP 服务')
     expect(text).toContain('运行中')
     expect(text).toContain('2025-03-26')
-    expect(text).toContain('stickynote-personal v2.7.8')
+    expect(text).toContain('stickynote-personal v2.7.9')
     expect(text).toContain('Streamable HTTP')
     expect(text).toContain('免密钥（无 Token / API Key）')
     expect(text).toContain('38 个')

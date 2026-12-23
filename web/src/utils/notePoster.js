@@ -190,6 +190,15 @@ const POSTER_CSS = `
 .note-poster .poster-body img{max-width:100%;height:auto;border-radius:6px;margin:4px 0;}
 .note-poster .poster-body mark{background:#fef08a;color:#1f2328;padding:0 2px;border-radius:2px;}
 .note-poster .poster-body a{color:#2563eb;text-decoration:none;}
+.note-poster .poster-body .sn-attachment-card{display:inline-flex;align-items:center;gap:8px;max-width:100%;
+  padding:6px 9px;margin:2px 0;border:1px solid #e2e8f0;border-radius:8px;background:#f6f8fd;
+  color:#0f172a;font-size:13px;line-height:1.3;vertical-align:middle;box-sizing:border-box;text-decoration:none;}
+.note-poster .poster-body .sn-att-icon{display:inline-flex;width:28px;height:28px;flex:0 0 28px;align-items:center;justify-content:center;}
+.note-poster .poster-body .sn-att-icon svg{width:22px;height:22px;display:block;}
+.note-poster .poster-body .sn-att-main{display:flex;flex-direction:column;min-width:0;}
+.note-poster .poster-body .sn-att-name{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;}
+.note-poster .poster-body .sn-att-meta{display:flex;gap:6px;font-size:11px;color:#64748b;}
+.note-poster .poster-body .sn-att-actions,.note-poster .poster-body .sn-att-menu{display:none;}
 .note-poster .poster-body hr{border:none;border-top:1px solid #e5e7eb;margin:16px 0;}
 .note-poster .poster-body div[data-youtube-video],.note-poster .poster-body iframe{max-width:100%;}
 /* 极简代码高亮（GitHub Light 风格子集，覆盖 lowlight 常用 token） */

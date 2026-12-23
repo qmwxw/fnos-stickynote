@@ -1,4 +1,7 @@
 import api from '@/api/request'
+import { buildAttachmentMeta, escapeHtml, formatFileSize } from '@/utils/attachmentMeta'
+
+export { formatFileSize }
 
 export const ATTACHMENT_EXTS = [
   '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
@@ -21,22 +24,6 @@ function extOf (name) {
 export function isSupportedAttachmentFile (file) {
   if (!file) return false
   return ATTACHMENT_EXTS.includes(extOf(file.name))
-}
-
-export function formatFileSize (bytes) {
-  const n = Number(bytes) || 0
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function escapeHtml (value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 export async function uploadAttachmentFile (file, { onProgress, signal } = {}) {
@@ -70,10 +57,23 @@ export async function uploadAttachmentFile (file, { onProgress, signal } = {}) {
   }
 }
 
-export function attachmentCardHtml (meta) {
-  const name = meta.originalName || meta.filename || '附件'
-  const href = `/uploads/${encodeURIComponent(meta.filename)}?download=1`
-  return `<p><a href="${href}" class="sn-attachment-card">📎 ${escapeHtml(name)} (${formatFileSize(meta.size)})</a></p>`
+export function attachmentCardHtml (meta = {}) {
+  const filename = meta.filename || ''
+  const built = buildAttachmentMeta({
+    href: `/uploads/${encodeURIComponent(filename)}?download=1`,
+    filename,
+    originalName: meta.originalName || filename || '附件',
+    size: meta.size,
+    mime: meta.mime || ''
+  })
+  const attrs = [
+    `href="/uploads/${escapeHtml(encodeURIComponent(built.filename))}?download=1"`,
+    'class="sn-attachment-card"',
+    `data-attachment-name="${escapeHtml(built.name)}"`,
+    `data-attachment-size="${built.size !== null ? built.size : ''}"`,
+    `data-attachment-mime="${escapeHtml(built.mime)}"`
+  ].join(' ')
+  return `<a ${attrs}>${escapeHtml(built.name)}</a>`
 }
 
 export function isEditorUsableForUpload (editor) {

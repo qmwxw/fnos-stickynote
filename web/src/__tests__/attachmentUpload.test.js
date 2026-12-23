@@ -21,6 +21,7 @@ import { sanitizeNoteHtml } from '@/utils/sanitize'
 import { toDisplayUrl, isUploadUrl } from '@/utils/uploadUrl'
 import { APP_BASE_META } from '@/utils/appBase'
 import { readFileSync } from 'node:fs'
+import { useAttachmentPreviewStore, closeAttachmentPreview } from '@/components/attachment/previewStore'
 
 vi.mock('@/api/request', () => ({
   default: { post: vi.fn() },
@@ -154,6 +155,9 @@ describe('附件上传队列 UI', () => {
     expect(wrapper.findAll('.sn-aq-retry')).toHaveLength(1)
     await wrapper.find('.sn-aq-retry').trigger('click')
     expect(wrapper.emitted('retry')[0][0].id).toBe(3)
+    expect(wrapper.findAll('.sn-aq-cancel')).toHaveLength(1)
+    await wrapper.find('.sn-aq-cancel').trigger('click')
+    expect(wrapper.emitted('cancel')[0][0].id).toBe(1)
     await wrapper.find('.sn-aq-close').trigger('click')
     expect(wrapper.emitted('clear')).toHaveLength(1)
   })
@@ -168,7 +172,7 @@ describe('附件上传队列 UI', () => {
 })
 
 describe('工具栏附件上传与笔记切换保护', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => { vi.clearAllMocks(); api.post.mockReset() })
 
   it('选择附件上传成功后插入轻量卡片并保留存储态链接', async () => {
     api.post.mockResolvedValueOnce({
@@ -191,6 +195,72 @@ describe('工具栏附件上传与笔记切换保护', () => {
     expect(html).toContain('href="/uploads/pdf-uuid.pdf?download=1"')
     expect(html).toContain('项目报告.pdf')
     expect(api.post).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('多附件与拖拽上传均插入统一卡片', async () => {
+    api.post.mockResolvedValueOnce({
+      data: { url: '/uploads/a.pdf', filename: 'a.pdf', original_name: '拖入一.pdf', size: 10, mime: 'application/pdf', sha256: 'a' }
+    }).mockResolvedValueOnce({
+      data: { url: '/uploads/b.txt', filename: 'b.txt', original_name: '拖入二.txt', size: 20, mime: 'text/plain', sha256: 'b' }
+    })
+    const wrapper = mount(TiptapEditor, { props: { modelValue: '<p>正文</p>' } })
+    const ed = await waitEditor(wrapper)
+    const event = {
+      dataTransfer: { files: [fileOf('拖入一.pdf', 'application/pdf', 10), fileOf('拖入二.txt', 'text/plain', 20)] },
+      preventDefault: vi.fn(),
+      clientX: 0,
+      clientY: 0
+    }
+    const handled = ed.view.someProp('handleDrop', f => f(ed.view, event, null, false))
+    expect(handled).toBe(true)
+    await flushPromises()
+    await sleep(0)
+    await flushPromises()
+    const html = ed.getHTML()
+    expect(html).toContain('拖入一.pdf')
+    expect(html).toContain('拖入二.txt')
+    expect((html.match(/class="sn-attachment-card"/g) || []).length).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('上传失败后可重试并最终插入卡片', async () => {
+    api.post.mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce({
+      data: { url: '/uploads/retry.pdf', filename: 'retry.pdf', original_name: '重试.pdf', size: 10, mime: 'application/pdf', sha256: 'r' }
+    })
+    const wrapper = mount(TiptapEditor, { props: { modelValue: '<p>正文</p>' }, global: { stubs: { teleport: true } } })
+    const ed = await waitEditor(wrapper)
+    const toolbar = wrapper.findComponent(EditorToolbar)
+    await toolbar.vm.enqueueAttachmentFiles([fileOf('重试.pdf', 'application/pdf', 10)])
+    await flushPromises()
+    expect(wrapper.find('.sn-aq-retry').exists()).toBe(true)
+    await wrapper.find('.sn-aq-retry').trigger('click')
+    await flushPromises()
+    await sleep(0)
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(2)
+    expect(ed.getHTML()).toContain('重试.pdf')
+    wrapper.unmount()
+  })
+
+  it('上传中可取消，中断上传且不插入卡片', async () => {
+    let capturedSignal
+    api.post.mockImplementationOnce((_url, _form, cfg) => new Promise((_resolve, reject) => {
+      capturedSignal = cfg.signal
+      cfg.signal.addEventListener('abort', () => reject(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED', name: 'AbortError' })))
+    }))
+    const wrapper = mount(TiptapEditor, { props: { modelValue: '<p>正文</p>' }, global: { stubs: { teleport: true } } })
+    const ed = await waitEditor(wrapper)
+    const toolbar = wrapper.findComponent(EditorToolbar)
+    const pending = toolbar.vm.enqueueAttachmentFiles([fileOf('取消.pdf', 'application/pdf', 10)])
+    await flushPromises()
+    expect(capturedSignal).toBeTruthy()
+    await wrapper.find('.sn-aq-cancel').trigger('click')
+    await pending
+    await flushPromises()
+    expect(capturedSignal.aborted).toBe(true)
+    expect(wrapper.text()).toContain('已取消上传')
+    expect(ed.getHTML()).not.toContain('取消.pdf')
     wrapper.unmount()
   })
 
@@ -275,9 +345,11 @@ describe('网关子路径下的附件卡片与链接', () => {
 
   it('阅读态消毒将 /uploads 链接换算为挂载点前缀且保留卡片样式', () => {
     document.head.innerHTML = `<meta name="${APP_BASE_META}" content="/app/stickynote-personal">`
-    const html = sanitizeNoteHtml('<p><a href="/uploads/a.pdf?download=1" class="bad">附件</a></p>')
-    expect(html).toContain('href="/app/stickynote-personal/uploads/a.pdf?download=1"')
-    expect(html).toContain('class="sn-attachment-card"')
+    const html = sanitizeNoteHtml('<p><a href="/uploads/a.pdf?download=1" class="bad">📎 附件 (2 KB)</a></p>')
+    expect(html).toContain('data-attachment-href="/app/stickynote-personal/uploads/a.pdf?download=1"')
+    expect(html).toContain('class="sn-attachment-card sn-attachment-static"')
+    expect(html).toContain('data-attachment-name="附件"')
+    expect(html).not.toContain('📎')
     expect(isUploadUrl('/uploads/a.pdf?download=1')).toBe(true)
     expect(toDisplayUrl('/uploads/a.pdf?download=1')).toBe('/app/stickynote-personal/uploads/a.pdf?download=1')
   })
@@ -290,14 +362,19 @@ describe('网关子路径下的附件卡片与链接', () => {
     })
     const ed = await waitEditor(wrapper)
     expect(ed.getHTML()).toContain('href="/uploads/a.pdf?download=1"')
-    const anchor = wrapper.element.querySelector('a.sn-attachment-card')
-    expect(anchor).toBeTruthy()
+    const card = wrapper.element.querySelector('.sn-attachment-card')
+    expect(card).toBeTruthy()
+    expect(card.tagName).toBe('SPAN')
     const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-    Object.defineProperty(click, 'target', { value: anchor })
+    Object.defineProperty(click, 'target', { value: card })
     const handled = ed.view.someProp('handleClick', f => f(ed.view, 0, click))
     expect(handled).toBe(true)
     expect(click.defaultPrevented).toBe(true)
-    expect(openSpy).toHaveBeenCalledWith('/app/stickynote-personal/uploads/a.pdf?download=1', '_blank', 'noopener,noreferrer')
+    expect(openSpy).not.toHaveBeenCalled()
+    const store = useAttachmentPreviewStore()
+    expect(store.visible).toBe(true)
+    expect(store.meta.href).toBe('/app/stickynote-personal/uploads/a.pdf?download=1')
+    closeAttachmentPreview()
     openSpy.mockRestore()
     wrapper.unmount()
   })

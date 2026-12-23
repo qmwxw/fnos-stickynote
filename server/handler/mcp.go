@@ -477,7 +477,16 @@ func mcpAppend(c *gin.Context, reply func(any), fail func(int, string), uid, id 
 			fail(-32602, "Nonempty label required")
 			return
 		}
-		addition = "<a href=\"/uploads/" + html.EscapeString(url.PathEscape(name)) + "?download=1\" class=\"sn-attachment-card\">📎 " + html.EscapeString(label) + "</a>"
+		meta, metaOK, _ := model.GetUploadInfo(name)
+		var dataAttrs strings.Builder
+		dataAttrs.WriteString(" data-attachment-name=\"" + html.EscapeString(label) + "\"")
+		if metaOK && meta != nil && meta.Size >= 0 {
+			dataAttrs.WriteString(" data-attachment-size=\"" + strconv.FormatInt(meta.Size, 10) + "\"")
+		}
+		if mimeType := strings.TrimSpace(strings.Split(uploadMime(meta, name), ";")[0]); mimeType != "" {
+			dataAttrs.WriteString(" data-attachment-mime=\"" + html.EscapeString(mimeType) + "\"")
+		}
+		addition = "<a href=\"/uploads/" + html.EscapeString(url.PathEscape(name)) + "?download=1\" class=\"sn-attachment-card\"" + dataAttrs.String() + ">" + html.EscapeString(label) + "</a>"
 	} else {
 		if json.Unmarshal(args["text"], &addition) != nil || strings.TrimSpace(addition) == "" {
 			fail(-32602, "Nonempty text required")

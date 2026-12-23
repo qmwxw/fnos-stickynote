@@ -65,7 +65,13 @@ const api = axios.create({
 })
 
 // 请求拦截：本地有 token 就带 Authorization 头（cookie 环境同样无害，后端头优先）
+// 应用上下文标识：仅用于真实飞牛 Unix Socket 网关 + 已配置可信 WebView 来源主机时，
+// 验证请求来自本应用前端（普通跨站表单无法附加自定义请求头）。
+export const PERSONAL_APP_HEADER = 'X-StickyNote-App'
+export const PERSONAL_APP_ID = 'stickynote-personal'
+
 api.interceptors.request.use(config => {
+  config.headers[PERSONAL_APP_HEADER] = PERSONAL_APP_ID
   const token = getAccessToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -128,7 +134,7 @@ export function refreshSession() {
       // body 带 refresh_token（头通道）；为空对象时后端自动回退读 cookie（cookie 通道）。
       const body = getRefreshToken() ? { refresh_token: getRefreshToken() } : {}
       // v2.1.2：刷新端点同样跟随挂载点（裸 axios 不读实例 baseURL）。
-      return axios.post(`${apiBase()}/auth/refresh`, body)
+      return axios.post(`${apiBase()}/auth/refresh`, body, { headers: { [PERSONAL_APP_HEADER]: PERSONAL_APP_ID } })
         .then(res => {
           // 刷新成功：本地 access 同步换新（cookie 也已由后端同步下发）
           updateAccessToken(res.data?.access_token)
@@ -200,7 +206,7 @@ api.interceptors.response.use(
       if (!renewed && !urlIsPersonalSession) {
         try {
           const { data } = await axios.post(`${apiBase()}/auth/personal-session`, {}, {
-            headers: { 'X-Personal-Session': '1' }
+            headers: { 'X-Personal-Session': '1', [PERSONAL_APP_HEADER]: PERSONAL_APP_ID }
           })
           if (data?.enabled && data?.access_token) {
             setTokens(data.access_token, data.refresh_token, false)

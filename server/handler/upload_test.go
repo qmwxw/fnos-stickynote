@@ -2,6 +2,8 @@ package handler
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -118,5 +120,65 @@ func TestServeUpload_X12LowercaseDriveAndAccessControl(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("symlink file want 404, got %d", w.Code)
 		}
+	}
+}
+
+func TestServeUploadMediaPreviewRangeAndCache(t *testing.T) {
+	u, dir := setupPersonalHandlerDB(t)
+	body := []byte("0123456789abcdef")
+	metaFiles := []struct {
+		name string
+		ext  string
+		mime string
+		want string
+	}{
+		{"clip.mp4", ".mp4", "video/mp4", "video/mp4"},
+		{"voice.mp3", ".mp3", "audio/mpeg", "audio/mpeg"},
+	}
+	for _, f := range metaFiles {
+		if err := os.WriteFile(filepath.Join(dir, f.name), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(body)
+		if err := model.RecordUploadWithMeta(f.name, u.ID, int64(len(body)), hex.EncodeToString(sum[:]), f.name, f.mime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range metaFiles {
+		c, w := newServeUploadContext(f.name, u.ID, "user")
+		c.Request.URL.RawQuery = "preview=1"
+		c.Request.Host = "notes.local:13390"
+		c.Request.Header.Set("Range", "bytes=2-5")
+		ServeUpload(c)
+		if w.Code != http.StatusPartialContent {
+			t.Fatalf("%s range status = %d, want 206", f.name, w.Code)
+		}
+		if f.want != w.Header().Get("Content-Type") || w.Body.String() != "2345" {
+			t.Fatalf("%s range response ct=%q body=%q", f.name, w.Header().Get("Content-Type"), w.Body.String())
+		}
+		if cr := w.Header().Get("Content-Range"); cr != "bytes 2-5/16" {
+			t.Fatalf("%s Content-Range = %q", f.name, cr)
+		}
+		if !strings.EqualFold(w.Header().Get("Accept-Ranges"), "bytes") {
+			t.Fatalf("%s Accept-Ranges missing", f.name)
+		}
+		if !strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Disposition")), "inline") {
+			t.Fatalf("%s preview should be inline: %q", f.name, w.Header().Get("Content-Disposition"))
+		}
+		if !strings.Contains(w.Header().Get("Cache-Control"), "private") {
+			t.Fatalf("%s cache-control should be private: %q", f.name, w.Header().Get("Cache-Control"))
+		}
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s missing nosniff", f.name)
+		}
+	}
+
+	// 显式下载始终附件化，不能被预览参数绕过。
+	c, w := newServeUploadContext("clip.mp4", u.ID, "user")
+	c.Request.URL.RawQuery = "preview=1&download=1"
+	c.Request.Host = "notes.local:13390"
+	ServeUpload(c)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Disposition")), "attachment") {
+		t.Fatalf("media download override: code=%d headers=%v", w.Code, w.Header())
 	}
 }

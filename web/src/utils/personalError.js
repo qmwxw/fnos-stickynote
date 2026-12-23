@@ -7,7 +7,7 @@ const CODE_MESSAGES = {
   },
   personal_origin_rejected: {
     title: '访问来源或域名校验未通过',
-    message: '当前访问域名或请求来源未被信任。若使用自定义域名直连，请在应用配置的「允许的域名或 Origin」中添加该域名；跨站请求与伪造转发头会被拒绝。'
+    message: '当前访问域名或请求来源未被信任。若使用自定义域名直连，请在应用配置的「允许的域名或 Origin」中添加该域名；若通过飞牛手机 App / 网关访问，请在应用配置的「飞牛手机 App / 网关 WebView 可信来源主机」中填写应用日志记录的真实来源主机名（不含端口）。跨站请求与伪造转发头会被拒绝。'
   },
   personal_account_ambiguous: {
     title: '检测到多个账号，无法自动选择个人账号',

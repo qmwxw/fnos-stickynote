@@ -24,6 +24,7 @@ import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 // v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
 import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
+import { handleStaticAttachmentClick } from '@/components/attachment/attachmentActions'
 import { getNote, moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
 
 export function useNotesView() {
@@ -60,6 +61,11 @@ const editorRef = ref(null)
 function checkMobile() { isMobile.value = window.innerWidth <= 768 }
 // v21.179：图片查看器打开入口（查看态 + 编辑内预览共用）——从点击位置反查
 // 当前容器内全部图片（文档序）→ 以点击那张为起点打开查看器（可 ←→ / 缩略图切换）
+function handleContentClick(e) {
+  if (handleStaticAttachmentClick(e)) return
+  openImageViewer(e)
+}
+
 function openImageViewer(e) {
   const img = e.target.closest('img')
   if (!img || !img.src) return
@@ -995,7 +1001,7 @@ watch([editMode, previewMode], () => {
     router, route, folderStore, folderSecurity, tagStore, customFolders,
     currentNote, currentTagInput, editMode, previewMode, isMobile, sidebarOpen, sidebarCollapsed,
     imageViewerVisible, imageViewerList, imageViewerIndex, openingNote, editorRef,
-    checkMobile, openImageViewer, onPreviewCheckboxToggle,
+    checkMobile, openImageViewer, handleContentClick, onPreviewCheckboxToggle,
     noteSidebarWidth, persistNoteSidebarWidth,
     notes, displayedNotes, recentNotes, loading, listError, loadingMore, total, pinnedTotal, effectivePinnedTotal, pinnedExpanded, showPinnedToggle, togglePinnedExpanded, hasMore, loadMoreNotes, loadNotes, loadTags,
     noteListRef, onListScroll,

@@ -79,7 +79,11 @@ export default defineConfig(() => ({
           '**/assets/UsersView-*.js',
           '**/assets/ConfigView-*.js',
           '**/assets/LimitsView-*.js',
-          '**/assets/snapdom-*.js'
+          '**/assets/snapdom-*.js',
+          '**/assets/PdfPreview-*.js',
+          '**/assets/pdf-*.js',
+          '**/assets/OfficePreview-*.js',
+          '**/assets/pdf.worker-*.mjs'
         ],
         // Edge 安卓安装要求：SW 立即接管当前页面（clientsClaim）+ 新版立即激活（skipWaiting）
         clientsClaim: true,

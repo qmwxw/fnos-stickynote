@@ -40,7 +40,7 @@ Differences from the official StickyNote package:
 | **Search & organize** | SQLite FTS5 full-text search, folder tree, tag management and ordering, trash |
 | **History** | Snapshot before each save, automatic snapshots, read-only preview and one-click restore |
 | **Sharing & export** | Read-only public share links, long-image PNG, Markdown and batch ZIP export; Markdown/HTML/TXT import |
-| **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, audio/video and images; multi-select, drag-and-drop, progress and retry; original filename, UUID filename, size, MIME, SHA256, owner and timestamps |
+| **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, audio/video and images; unified SVG icons and attachment cards, independent download/more menu, unified preview center (images/PDF/text/Markdown/source/audio/video/DOCX/XLSX/PPTX/ZIP listing); multi-select, drag-and-drop, progress and retry; historical attachments compatible automatically |
 | **Security & backup** | Per-note password encryption, folder access lock, scheduled encrypted WebDAV backups (`.snbak`), isolated verification and rollback-safe restore |
 | **Personal mode** | No-login personal session, stable account resolution, compatibility with existing single-user databases; optional standard multi-user mode |
 | **MCP** | 38 tools across notes/folders/tags/history/shares/trash/batch/quota/attachments, key-free, plus a visual management page |
@@ -49,11 +49,12 @@ Differences from the official StickyNote package:
 
 ### Option 1: fnOS FPK (primary delivery)
 
-1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.8-fnos-amd64.fpk`).
+1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.9-fnos-amd64.fpk`).
 2. Open fnOS App Center → Manual install → upload the FPK.
-3. Configure the app port (default `13390`) and network access settings (default Trusted Network mode; optionally custom trusted IP/CIDRs, allowed domains/origins and trusted reverse proxies) in the wizard, then wait for the app to start.
+3. Configure the app port (default `13390`) and network access settings (default Trusted Network mode; optionally custom trusted IP/CIDRs, allowed domains/origins, trusted reverse proxies and the fnOS mobile App trusted gateway WebView origin host) in the wizard, then wait for the app to start.
 4. Click the「个人笔记」desktop icon:
    - Through the fnOS gateway at `/app/stickynote-personal` (including FN Connect domains such as `https://author.fnos.net` with gateway `Host: localhost`), no login, registration or MCP key is needed.
+   - For the fnOS mobile App WebView using a gateway origin host with dynamic ports, enter the exact origin hostname from the real log (without port) in the app config; no per-port entries are required.
    - On the same LAN you can also open `http://<NAS_IP>:13390`.
    - VPN/Tailscale (`100.64.0.0/10`), private IPv6 ranges, and custom domains via an explicitly trusted reverse proxy all use the same personal notes and data.
 
@@ -76,13 +77,13 @@ docker compose up -d --build
 Or build and run directly:
 
 ```bash
-docker build -t stickynote-personal:2.7.8 .
+docker build -t stickynote-personal:2.7.9 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.8
+  stickynote-personal:2.7.9
 ```
 
 - Inside the container: `PERSONAL_MODE=1`, `PORT=13390`, `DATA_DIR=/app/data`; healthcheck hits `/api/health`.
@@ -93,7 +94,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.8/sticky-note
+./release/2.7.9/sticky-note
 ```
 
 Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded at build time). Common environment variables:
@@ -113,6 +114,7 @@ Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded
 | `PERSONAL_TRUSTED_CIDRS` / `LOCAL_AUTH_CIDRS` | empty | Extra trusted source IPs/CIDRs (IPv4/IPv6), appended to built-in trusted ranges |
 | `PERSONAL_ALLOWED_ORIGINS` / `PERSONAL_ALLOWED_DOMAINS` | empty | Allowed domains, full origins or `*.subdomain` entries |
 | `PERSONAL_TRUSTED_PROXIES` | empty | Explicit trusted reverse proxy IPs/CIDRs; forwarded headers are parsed only from these direct peers |
+| `PERSONAL_TRUSTED_GATEWAY_ORIGINS` | empty | Exact hostnames (no scheme/port/wildcard) of trusted fnOS gateway WebView origins; applied only to HTTPS dynamic-port requests over the real Unix Socket gateway with this app's prefix and context header |
 | `PERSONAL_NETWORK_CONFIG` | `$DATA_DIR/personal-network.json` | Persistent network config file path |
 | `PERSONAL_DATA_DIR` | `$DATA_DIR` | Data directory used to locate the network config (normally unset) |
 
@@ -137,6 +139,7 @@ Personal login-free mode is decoupled from network access control: blocked sourc
 - IPv6: `fc00::/7` (unique local), `fe80::/10` (link local).
 - Loopback is denied by default; enable only via `PERSONAL_ALLOW_LOOPBACK=1` or `all` mode.
 - The fnOS Unix Socket gateway (`app.sock`) is wrapped by a dedicated listener marker. It accepts browser-facing `Origin: https://author.fnos.net` with `Host: localhost` and `Sec-Fetch-Site: same-origin`, and honors `X-Forwarded-Proto`/`Host` on that channel. Ordinary TCP requests cannot spoof the marker or the same headers.
+- fnOS mobile App WebView dynamic-port origin: configure exact trusted gateway WebView origin hostnames (e.g. `office.app.example.com`, no scheme/port) together with the app-context header and `/app/stickynote-personal` prefix check. The rule applies only to HTTPS requests over the real Unix Socket gateway, supports dynamic ports, never expands to other subdomains or ordinary TCP, and keeps CSRF/Origin protections intact. A gateway host may be shared by multiple apps; only trust gateway hosts you control.
 
 ### Configuring from the fnOS app UI (no SSH required)
 
@@ -147,6 +150,7 @@ Open fnOS App Center →「个人笔记」→ app settings/wizard:
 - **Custom trusted IP/CIDR**: extra direct sources, e.g. `2001:db8:abcd::/48`, `198.51.100.0/24`.
 - **Allowed domains or origins**: e.g. `notes.example.com,https://notes.example.org,*.home.example.net`; used for both global CORS and same-origin checks.
 - **Trusted reverse proxy addresses/CIDRs**: e.g. `127.0.0.1,::1,172.18.0.0/16`. `X-Forwarded-For/Host/Proto` is parsed only when the direct peer matches; forwarded headers from untrusted peers are ignored and malformed chains are rejected.
+- **fnOS mobile App / gateway WebView trusted origin host**: if the app log reports `cors-origin-mismatch` / `origin_mismatch` with `gateway=true`, `origin=https://<host>:<dynamic-port>`, `host=localhost` and the fnOS gateway `effective_host`, enter the exact hostname from `origin` (no scheme, port or path), e.g. `office.app.example.com`. Fixed and dynamic ports are supported without per-port entries. The field accepts exact hostnames only (no wildcards/scheme/port), is saved as `trusted_gateway_origins` in `personal-network.json`, and is preserved across upgrades. Do not enter wildcard domains such as `*.fnos.net` or untrusted hosts.
 - On save the settings are validated and written atomically; invalid input never overwrites the old file. If the app is running, the config callback stops the old process and starts a new one to load the new settings.
 
 ### Config file, priority and persistence
@@ -159,6 +163,7 @@ Open fnOS App Center →「个人笔记」→ app settings/wizard:
   "trusted_cidrs": "100.64.0.0/10,2001:db8:abcd::/48",
   "allowed_origins": "notes.example.com,https://notes.example.org",
   "trusted_proxies": "127.0.0.1,::1",
+  "trusted_gateway_origins": "",
   "allow_loopback": false
 }
 ```
@@ -171,7 +176,8 @@ Open fnOS App Center →「个人笔记」→ app settings/wizard:
 sticky-note validate-personal-network /path/to/personal-network.json
 sticky-note write-personal-network /path/to/personal-network.json \
   --mode trusted --trusted-cidrs "100.64.0.0/10,2001:db8::/32" \
-  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" --allow-loopback=false
+  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" \
+  --trusted-gateway-origins "office.app.example.com" --allow-loopback=false
 ```
 
 ### Multi-entry and multi-domain examples
@@ -179,8 +185,9 @@ sticky-note write-personal-network /path/to/personal-network.json \
 - LAN IP: `http://192.168.1.10:13390` (allowed by default).
 - VPN IP: `http://100.95.143.49:13390` (allowed by default via `100.64.0.0/10`) or custom IPv6 ranges.
 - fnOS desktop / FN Connect: `https://author.fnos.net/app/stickynote-personal` (automatic over the real Unix Socket gateway).
+- fnOS mobile App: enter the exact hostname from the log `origin` (e.g. `office.app.example.com`) in "trusted gateway WebView origin host"; dynamic ports are handled automatically. The rule never expands to other subdomains and does not affect LAN/VPN/MCP access.
 - Custom domain/direct proxy: add the domain to allowed domains/origins and the proxy address to trusted proxies. A proxy on loopback or a Docker bridge must be explicitly added as a trusted proxy.
-- Docker: mount the config at `/app/data/personal-network.json` (the `./data` volume persists it), or pass `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES` via `docker-compose.yaml`.
+- Docker: mount the config at `/app/data/personal-network.json` (the `./data` volume persists it), or pass `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES`/`PERSONAL_TRUSTED_GATEWAY_ORIGINS` via `docker-compose.yaml`.
 
 ### Frontend initialization and errors
 
@@ -265,12 +272,19 @@ Limits and behavior:
 
 - Supported types include images (JPG/PNG/GIF/WebP, etc.), PDF, Office (DOC/DOCX/XLS/XLSX/PPT/PPTX), archives (ZIP/7Z/RAR, etc.), TXT/MD/CSV/JSON, common source/config files and audio/video. To prevent same-origin active content, `HTML`, `SVG`, `JS` and `CSS` are excluded from the allowlist.
 - Upload: images get magic-number/dimension validation, other attachments are checked against the extension allowlist; files are stored under UUID names while the database records original filename, size, MIME, SHA256, owner, status and timestamps. Legacy attachments without metadata fall back to the internal filename.
-- Download and preview:
-  - Generic attachments default to `Content-Disposition: attachment` with RFC 5987 Chinese filename support and `X-Content-Type-Options: nosniff`.
-  - Images render inline (append `?download=1` to force download).
-  - PDF and text previews are served under a sandboxed `Content-Security-Policy`; Office files, archives and other types always download.
-  - Ownership is verified for every download/preview.
-- Frontend: unified attachment button, multi-select, drag-and-drop, clipboard paste of non-image files into the upload queue, upload queue with progress and retry, and lightweight attachment cards. The queue adapts to mobile safe areas, `dvh` viewports, touch targets and light/dark CSS variables. Switching notes destroys the old editor instance so uploads cannot be inserted into the wrong note.
+- Download and preview responses:
+  - Generic attachments default to `Content-Disposition: attachment` with RFC 5987 Chinese filename support, `X-Content-Type-Options: nosniff` and private cache headers.
+  - Images render inline (`?preview=1` or `?download=1` controls inline preview / forced download).
+  - PDF and text previews are served under a sandboxed `Content-Security-Policy` via `?preview=1`; audio/video `?preview=1` responses use canonical MIME, inline disposition and Range/HTTP 206 playback.
+  - Ownership and path safety are verified for every download/preview; there is no second file service.
+- Unified attachment cards and preview center:
+  - Toolbar, upload cards, MCP `attachment_link` and historical attachments share editor linear SVG icons (PDF/Word/Excel/PPT/image/text/source/audio/video/archive/unknown) with no emoji. Cards show type icon, filename (ellipsis when long), type, size, an independent download button and a more-actions menu.
+  - Clicking the card body opens the preview center or file details and never downloads directly; only the explicit download button downloads. More actions include preview, copy filename, copy attachment link, file details, remove attachment reference and permanently delete attachment.
+  - Removing a reference only deletes the reference node from the current note and never the stored physical file. Permanent deletion asks for confirmation and checks note/trash/history references, refusing when still referenced so other notes are unaffected.
+  - Historical `a.sn-attachment-card`, legacy `?download=1` links, v2.7.6–v2.7.8 attachments and MCP-inserted attachments automatically become unified cards during read/sanitization without re-upload or batch rewriting stored note HTML; server storage is not batch-rewritten and XSS sanitization remains enforced.
+  - Preview center: images with zoom/fit; PDF paginated reading and zoom (`pdfjs-dist` legacy build, lazy-loaded); TXT/CSV/log scrolling and copy; Markdown safe rendering (marked + independent DOMPurify) with source toggle; JSON/XML/YAML formatting or source highlighting; SQL/Java/Python/JS/TS/Go/Shell syntax highlighting via lowlight; audio/video playback with progress; unknown/legacy files show details with an independent download button and never auto-download; mobile fullscreen/safe areas, dark theme and loading/error states are included.
+  - Office/archive preview (pure frontend, lazy-loaded, no external service, bounded guards): DOCX body paragraphs, headings, simple tables and embedded PNG/JPEG/GIF/WebP images; XLSX sheet switching and the first 100 columns × 2000 rows of values (no formula evaluation, charts, styles or macros); PPTX slide switching, text boxes and embedded bitmap images (no animations, transitions, exact layout or charts); ZIP only lists directory, names and sizes safely without extracting/executing; legacy `.doc/.xls/.ppt`, 7Z/RAR and other unsupported formats degrade to file details and download. Parser limits include 25 MiB archive, 2000 entries, 120 MiB total uncompressed, compression-ratio/zip-bomb guards and more.
+  - Upload queue keeps multi-select, drag-and-drop, clipboard paste of non-image files, progress, failure retry and cancel; it adapts to mobile safe areas, `dvh` viewports, touch targets and light/dark CSS variables. Switching notes destroys the old editor instance so uploads cannot be inserted into the wrong note.
 - fnOS mobile App / iOS: the main layout uses `100dvh` and top/left/right/bottom safe-area padding, contained overscroll and single-line ellipsis for the header; the mobile admin menu includes MCP 服务.
 - Gateway subpaths are handled by appBase for both root and `/app/stickynote-personal`.
 
@@ -300,7 +314,7 @@ Confirm these boundaries match your environment:
 Requirements: Go 1.26.12+, Node.js 22+.
 
 ```bash
-make build          # build frontend and binary at release/2.7.8/sticky-note
+make build          # build frontend and binary at release/2.7.9/sticky-note
 make build-fpk      # build Linux amd64/arm64 payloads and package with official fnpack
 ```
 
@@ -309,7 +323,7 @@ FPK notes:
 - The official fnpack CLI must be in `PATH`, or set `FNPACK=/path/to/fnpack`; `FNPACK_ARCHS="amd64"` limits architectures.
 - Signing: uses the developer certificate imported into `fnpack` by default, or set `FNPACK_KEY` and `FNPACK_CERT`. Without a certificate, set `FNPACK_NOSIGN=1` for an unsigned local-verification candidate (cannot be submitted to the fnOS store).
 - Pipeline: `scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh` (assembled in a temporary stage, source templates untouched) → `scripts/verify-fpk.sh`.
-- Outputs are in `release/v2.7.8/`, e.g. `stickynote-personal-v2.7.8-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
+- Outputs are in `release/v2.7.9/`, e.g. `stickynote-personal-v2.7.9-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
 - Packaging self-test: `bash scripts/test-pack-fpk.sh`.
 
 ## Tests and quality gates
@@ -335,7 +349,8 @@ python3 scripts/check_secrets.py
 
 - Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`, `personal-network.json`.
 - Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up a consistent DB snapshot, attachments, legacy upload, `.jwt_secret` and `personal-network.json` (latest 3 copies) before replacing files; backup failure blocks the upgrade.
-- In-place upgrade from v2.7.6 / v2.7.7: install the v2.7.8 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and stays compatible with existing databases (adds the MCP call-log table and config defaults online); the old process is replaced and reloaded.
+- In-place upgrade from v2.7.6 / v2.7.7 / v2.7.8: install the v2.7.9 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and stays compatible with existing databases (adds the MCP call-log table and config defaults online); the old process is replaced and reloaded. Historical attachments, notes, folders, tags, trash, history snapshots, network config and MCP config/logs remain intact with no re-upload or content rewrite.
+- Rollback: the pre-upgrade script keeps the latest 3 backups in the data directory (consistent DB snapshot, attachments, `.jwt_secret`, `personal-network.json`). v2.7.9 has no destructive schema changes; to roll back, stop the app, install the older FPK (e.g. v2.7.8) and keep the data directory — the old version ignores the added `trusted_gateway_origins` field. For a full pre-upgrade restore, stop the service first and restore the snapshot/attachments from the backup directory (never overwrite SQLite files while running).
 - Uninstalling keeps data by default; it only deletes personal-edition directories when explicitly chosen in the wizard.
 - Recommended backup: scheduled WebDAV `.snbak` archives, or copy the whole data directory while the service is stopped for SQLite consistency.
 

@@ -59,8 +59,14 @@
                 "initValue": ""
             },
             {
+                "type": "text",
+                "field": "wizard_personal_trusted_gateway_origins",
+                "label": "飞牛手机 App / 网关 WebView 可信来源主机（可选，逗号分隔，仅填写精确主机名，如 office.app.example.com；不含协议、端口或通配符）",
+                "initValue": ""
+            },
+            {
                 "type": "tips",
-                "helpText": "默认仍为可信网络模式，不会自动暴露到公网。飞牛桌面图标与 FN Connect 网关访问始终受支持；自定义域名直连时请将其加入允许域名，经 Nginx/Caddy 等反代时请将其代理 IP 加入可信代理。选择全部来源放行不会关闭跨站请求与 DNS Rebinding 防护。"
+                "helpText": "默认仍为可信网络模式，不会自动暴露到公网。飞牛桌面图标与 FN Connect 网关访问始终受支持；自定义域名直连时请将其加入允许域名，经 Nginx/Caddy 等反代时请将其代理 IP 加入可信代理。选择全部来源放行不会关闭跨站请求与 DNS Rebinding 防护。若飞牛手机 App 打开仍提示「访问来源或域名校验未通过」，可将应用日志中记录的真实 Origin 主机名（不含端口）填入「可信网关 WebView 来源主机」：该规则仅对真实飞牛 Unix Socket 网关请求中的 HTTPS 精确主机生效，支持端口动态变化，不适用于普通 TCP，也不会扩展到其他子域名；同一来源主机上的其他应用页面在浏览器中仍属同源，请仅填写你信任的飞牛网关主机。"
             }
         ]
     }

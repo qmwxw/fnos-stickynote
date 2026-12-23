@@ -1,6 +1,6 @@
 # 个人笔记（StickyNote Personal）— 应用介绍
 
-当前版本：2.7.8（以 `VERSION` 与 `fnpack/manifest` 为准）
+当前版本：2.7.9（以 `VERSION` 与 `fnpack/manifest` 为准）
 
 ## 概述
 
@@ -16,6 +16,7 @@
 - 系统自动维护稳定个人账号并兼容既有单用户数据库；多用户数据库未配置账号时拒绝猜测（503），可通过 `PERSONAL_USER_ID` 显式指定。
 - 设置 `PERSONAL_MODE=0` 可恢复标准登录/多用户模式；该模式下 `/mcp` 关闭。
 - 默认「可信网络模式」：允许局域网私有 IPv4/IPv6、链路本地、`100.64.0.0/10`（VPN/Tailscale）与自定义可信 IP/CIDR；真实飞牛 Unix Socket 网关兼容 `Origin: https://author.fnos.net` + `Host: localhost` + `Sec-Fetch-Site: same-origin`；仅在直连 peer 为显式可信反代或真实网关时处理转发头。
+- 飞牛手机 App WebView 动态端口兼容：可在向导中填写精确的「可信网关 WebView 来源主机」（如 `office.app.example.com`，不含协议/端口/通配符），仅对真实 Unix Socket 网关、`/app/stickynote-personal` 前缀与应用上下文 Header 的 HTTPS 动态端口请求生效；支持旧 iOS WebView 缺少 `Sec-Fetch-Site` 的场景，不扩展到其他子域名，不适用于普通 TCP，不依赖 User-Agent，不关闭跨站/Origin 校验。同一网关主机可能被多应用共享，请仅填写可信主机。
 - 支持自定义允许域名/Origin（同时用于 CORS 与同源校验）与显式可信反向代理；未知公网域名按 DNS Rebinding 防护拒绝，跨站请求、`Origin: null` 与非法 Origin 被拒绝，普通 HTTP Header 无法伪造网关身份。
 - 可在飞牛应用配置中切换「全部来源放行模式」、填写可信网段/允许域名/可信反代；配置持久化到 `personal-network.json`（0600），保存时校验、原子写入并自动重启，升级备份并保留。全部来源放行仅跳过来源 IP 过滤，仍保留 Origin/CSRF/DNS Rebinding 防护。
 - 前端会话初始化失败时按错误代码显示明确原因（网络来源未允许、域名校验失败、多账号歧义、账号异常、连接失败等）并提供重试页，不回退传统登录/注册；仅 `PERSONAL_MODE=0` 或后端 `enabled=false` 时启用标准模式。
@@ -33,9 +34,13 @@
 
 - 支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；允许列表排除 HTML/SVG/JS/CSS 等同源可执行内容。
 - 持久化原始文件名、UUID 文件名、大小、MIME、SHA256、归属与上传时间，旧附件自动回退到内部文件名；数据库迁移向后兼容。
-- 安全下载：通用附件默认 `attachment`，中文文件名使用 RFC 5987 编码，带 `nosniff`；图片内联显示；PDF/文本在受控 sandbox CSP 下预览，其余类型下载；所有下载校验收件归属。
-- 前端统一附件按钮，支持多选、拖拽、剪贴板粘贴非图片文件进入附件上传队列、上传队列进度、失败重试与轻量卡片；上传队列适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时销毁旧编辑器实例，避免误插入。
-- 飞牛手机 App / iOS 适配：主布局使用 `100dvh` 与顶部/左右/底部安全区，移动端滚动收敛与标题省略，移动端管理菜单包含「MCP 服务」。
+- 安全下载：通用附件默认 `attachment`，中文文件名使用 RFC 5987 编码，带 `nosniff`；图片内联显示；PDF/文本在受控 sandbox CSP 下预览；音视频 `?preview=1` 支持规范 MIME 与 Range/HTTP 206 播放；所有下载校验收件归属。
+- 统一附件卡片：工具栏/卡片/MCP 使用统一线性 SVG 文件类型图标（PDF/Word/Excel/PPT/图片/文本/源码/音频/视频/压缩包/未知），无 emoji；卡片含文件名（超长省略）、类型、大小、独立下载按钮与更多操作菜单；点击主体打开预览/详情而非直接下载，更多操作支持复制文件名/链接、文件详情、移除引用与永久删除（校验引用并确认，移除引用不删物理文件）。
+- 统一预览中心：图片缩放/适应窗口；PDF 分页与缩放（legacy pdfjs 懒加载）；TXT/CSV 滚动与复制；Markdown 安全渲染与源码切换；JSON/XML/YAML 格式化/高亮；SQL/Java/Python/JS/TS/Go/Shell 等源码高亮；音频/视频在线播放与进度；未知/旧格式详情与独立下载不自动下载；移动端安全区、全屏、明暗主题、加载与失败状态。
+- Office/压缩包纯前端懒加载预览：DOCX 段落/标题/简单表格/内嵌位图；XLSX 工作表切换与单元格值（不计算公式/图表/样式/宏）；PPTX 幻灯片切换/文本框/内嵌位图（不还原动画/切换/精确排版/图表）；ZIP 仅安全列目录不解压；旧 `.doc/.xls/.ppt`、7Z/RAR 等降级为详情下载；内置归档大小、条目数、总解压、压缩比与 zip bomb 防护。
+- 历史附件（v2.7.6~v2.7.8、旧 `sn-attachment-card`、`?download=1` 链接、MCP 插入）读取/消毒时自动兼容为统一卡片与预览交互，无需重新上传，不批量改写库内历史内容，不降低 XSS 白名单。
+- 前端统一附件按钮，支持多选、拖拽、剪贴板粘贴非图片文件进入附件上传队列、上传队列进度、失败重试与取消；上传队列适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时销毁旧编辑器实例，避免误插入。
+- 飞牛手机 App / iOS 适配：主布局使用 `100dvh` 与顶部/左右/底部安全区，移动端滚动收敛与标题省略，移动端管理菜单包含「MCP 服务」；真实 App WebView 动态端口网关来源通过上述可信来源主机规则处理，不仅依赖移动端 CSS。
 - 复制、保留测试覆盖附件状态、引用校验与孤儿清理规则。
 
 ### MCP
@@ -83,9 +88,9 @@
 | 默认端口 | 13390 |
 | 网关前缀 | `/app/stickynote-personal` |
 | 数据目录 | fnOS：`${TRIM_PKGVAR}/data`（历史 `${TRIM_PKGVAR}/upload` 自动沿用）；二进制：`./data`；Docker：`/app/data` |
-| 网络配置 | 数据目录下 `personal-network.json`；飞牛应用配置向导可设置模式/可信网段/允许域名/可信反代；环境变量 `PERSONAL_*` 优先级更高 |
-| 访问方式 | 飞牛桌面「个人笔记」图标 / FN Connect；`http://<NAS_IP>:13390`；VPN/Tailscale `http://<VPN_IP>:13390`；自定义域名经可信反代 |
-| 安装包 | `stickynote-personal-v2.7.8-fnos-amd64.fpk` / `-arm64.fpk` |
+| 网络配置 | 数据目录下 `personal-network.json`；飞牛应用配置向导可设置模式/可信网段/允许域名/可信反代/可信网关 WebView 来源主机；环境变量 `PERSONAL_*` 优先级更高 |
+| 访问方式 | 飞牛桌面「个人笔记」图标 / FN Connect；飞牛手机 App（配置可信网关 WebView 来源主机后兼容动态端口）；`http://<NAS_IP>:13390`；VPN/Tailscale `http://<VPN_IP>:13390`；自定义域名经可信反代 |
+| 安装包 | `stickynote-personal-v2.7.9-fnos-amd64.fpk` / `-arm64.fpk` |
 | Docker | `docker compose up -d --build`（独立服务 `stickynote-personal`，不发布公共镜像） |
 | MCP 地址 | `http://<NAS_IP>:13390/mcp`、`http://<VPN_IP>:13390/mcp` 或 `https://author.fnos.net/app/stickynote-personal/mcp` |
 | 桌面端 | 不提供独立桌面客户端；飞牛桌面图标仅为 Web 入口 |

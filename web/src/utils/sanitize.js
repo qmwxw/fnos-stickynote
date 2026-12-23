@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify'
 import { isUploadUrl, toDisplayUrl } from './uploadUrl'
 import { stripLegacyColWidthArtifacts } from '@/components/editor/tableColWidth'
 import { projectColPercentsInHtml } from './tableColPct'
+import { buildAttachmentMeta, renderAttachmentCardHtml, isUploadUrl as isUploadHref } from './attachmentMeta'
 
 // 评审 P2 / Wave 2 W2-F4：笔记 HTML 消毒使用独立 DOMPurify 实例，不污染全局单例；
 // 对 style 实施严格属性白名单过滤，对 input 严格限定 taskItem 内 checkbox。
@@ -71,6 +72,10 @@ function getNotePurify() {
       if (isUploadUrl(href)) {
         node.setAttribute('href', toDisplayUrl(href))
         node.setAttribute('class', 'sn-attachment-card')
+        for (const attr of ['data-attachment-name', 'data-attachment-size', 'data-attachment-mime']) {
+          const val = node.getAttribute(attr)
+          if (val !== null && val.length > 512) node.removeAttribute(attr)
+        }
       } else if (node.hasAttribute('class')) {
         node.removeAttribute('class')
       }
@@ -101,7 +106,34 @@ function getNotePurify() {
 }
 
 const ALLOWED_TAGS = ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'span', 'mark', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col', 'a', 'img', 'div', 'label', 'input']
-const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel', 'colspan', 'rowspan', 'class']
+const ALLOWED_ATTR = ['href', 'src', 'alt', 'title', 'width', 'height', 'style', 'type', 'checked', 'disabled', 'target', 'rel', 'colspan', 'rowspan', 'class', 'data-attachment-name', 'data-attachment-size', 'data-attachment-mime']
+
+// 历史附件链接（含 v2.7.6~v2.7.8 的 📎 文本与 MCP 链接）与新版附件节点统一渲染为文件卡片。
+// 在 DOMPurify 消毒之后仅对已通过白名单的 /uploads/ 链接做结构增强；所有文件名与属性均转义。
+function enhanceAttachmentCards(html) {
+  if (!html || !html.includes('sn-attachment-card')) return html
+  if (typeof DOMParser === 'undefined') return html
+  const doc = new DOMParser().parseFromString(`<div id="sn-att-root">${html}</div>`, 'text/html')
+  const root = doc.getElementById('sn-att-root')
+  if (!root) return html
+  for (const anchor of Array.from(root.querySelectorAll('a.sn-attachment-card'))) {
+    const href = anchor.getAttribute('href') || ''
+    if (!isUploadHref(href)) continue
+    const meta = buildAttachmentMeta({
+      href,
+      filename: anchor.getAttribute('data-attachment-filename') || '',
+      name: anchor.getAttribute('data-attachment-name') || '',
+      size: anchor.getAttribute('data-attachment-size') || null,
+      mime: anchor.getAttribute('data-attachment-mime') || '',
+      text: anchor.textContent || ''
+    })
+    const tpl = doc.createElement('template')
+    tpl.innerHTML = renderAttachmentCardHtml(meta)
+    const card = tpl.content.firstElementChild
+    if (card) anchor.replaceWith(card)
+  }
+  return root.innerHTML
+}
 
 export function sanitizeNoteHtml(html) {
   const cleaned = stripLegacyColWidthArtifacts(getNotePurify().sanitize(html || '', {
@@ -109,7 +141,7 @@ export function sanitizeNoteHtml(html) {
     ALLOWED_ATTR,
     ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
   }))
-  return projectColPercentsInHtml(cleaned)
+  return enhanceAttachmentCards(projectColPercentsInHtml(cleaned))
 }
 
 // 列表搜索高亮片段：仅放行 <mark>（不经过笔记 hook）

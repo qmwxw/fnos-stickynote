@@ -171,6 +171,30 @@ func InitPersonalAccount() {
 
 // currentPersonalUserWithCode enforces mode, trusted network and origin policy and
 // reports a stable machine-readable code for the frontend retry view.
+func logPersonalOriginRejection(c *gin.Context, verdict personalpolicy.OriginVerdict) {
+	ua := c.GetHeader("User-Agent")
+	if len(ua) > 80 {
+		ua = ua[:80]
+	}
+	logger.InfoS("personal-origin-rejected",
+		"path", c.Request.URL.Path,
+		"method", c.Request.Method,
+		"reason", verdict.Reason,
+		"gateway", verdict.Gateway,
+		"gateway_webview", verdict.GatewayWebView,
+		"origin", verdict.Origin,
+		"host", c.Request.Host,
+		"effective_scheme", verdict.EffectiveScheme,
+		"effective_host", verdict.EffectiveHost,
+		"x_forwarded_host", c.GetHeader("X-Forwarded-Host"),
+		"x_forwarded_proto", c.GetHeader("X-Forwarded-Proto"),
+		"x_forwarded_prefix", c.GetHeader("X-Forwarded-Prefix"),
+		"sec_fetch_site", c.GetHeader("Sec-Fetch-Site"),
+		"referer", c.GetHeader("Referer"),
+		"request_id", c.GetString("requestID"),
+		"ua", ua)
+}
+
 func currentPersonalUserWithCode(c *gin.Context) (*model.User, int, string, string) {
 	if !personalModeEnabled() {
 		return nil, http.StatusOK, "", ""
@@ -180,6 +204,7 @@ func currentPersonalUserWithCode(c *gin.Context) (*model.User, int, string, stri
 	}
 	verdict := personalpolicy.EvaluateOrigin(c.Request)
 	if !verdict.Allowed {
+		logPersonalOriginRejection(c, verdict)
 		msg := "request origin is not allowed"
 		switch verdict.Reason {
 		case personalpolicy.ReasonCrossSite:
@@ -188,6 +213,10 @@ func currentPersonalUserWithCode(c *gin.Context) (*model.User, int, string, stri
 			msg = "request origin is invalid"
 		case personalpolicy.ReasonDNSRebinding:
 			msg = "request host is not trusted; add this domain to allowed origins/domains"
+		default:
+			if verdict.Gateway {
+				msg = "gateway WebView origin is not trusted; configure its exact HTTPS host in trusted gateway origins"
+			}
 		}
 		return nil, http.StatusForbidden, msg, "personal_origin_rejected"
 	}

@@ -382,16 +382,50 @@ func ServeUpload(c *gin.Context) {
 	preview := c.Query("preview") == "1"
 	forceDownload := c.Query("download") == "1"
 
+	setPrivateCache := func() {
+		c.Header("Cache-Control", "private, max-age=3600")
+		c.Header("Vary", "Authorization")
+	}
+
 	setAttachment := func() {
 		c.Header("Content-Type", "application/octet-stream")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": originalName}))
+		setPrivateCache()
+	}
+
+	mediaMIME := ""
+	switch ext {
+	case ".mp3":
+		mediaMIME = "audio/mpeg"
+	case ".wav":
+		mediaMIME = "audio/wav"
+	case ".m4a":
+		mediaMIME = "audio/mp4"
+	case ".mp4":
+		mediaMIME = "video/mp4"
+	case ".mov":
+		mediaMIME = "video/quicktime"
+	case ".webm":
+		mediaMIME = "video/webm"
 	}
 
 	switch {
 	case isImage && !forceDownload:
 		// 图片保持内联供笔记编辑器渲染；magic number 在入库时已校验。
+		c.Header("Content-Type", app.AllowedUploadExts[ext])
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
 		c.Header("X-Content-Type-Options", "nosniff")
+		setPrivateCache()
+		c.File(realPath)
+		return
+	case preview && mediaMIME != "" && !forceDownload:
+		// 音视频内联播放：按扩展名强制规范 MIME，交由 ServeFile 支持 Range/206 与断点续播。
+		c.Header("Content-Type", mediaMIME)
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Accept-Ranges", "bytes")
+		setPrivateCache()
 		c.File(realPath)
 		return
 	case preview && mimeType == "application/pdf" && !forceDownload:
@@ -400,6 +434,8 @@ func ServeUpload(c *gin.Context) {
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Content-Security-Policy", "sandbox; default-src 'none'; object-src 'none'")
+		c.Header("Accept-Ranges", "bytes")
+		setPrivateCache()
 		c.File(realPath)
 		return
 	case preview && isInlineTextMIME(mimeType) && !forceDownload && !isImage:
@@ -418,6 +454,8 @@ func ServeUpload(c *gin.Context) {
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": originalName}))
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
+		c.Header("Accept-Ranges", "bytes")
+		setPrivateCache()
 		c.File(realPath)
 		return
 	default:

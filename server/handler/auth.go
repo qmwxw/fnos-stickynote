@@ -11,6 +11,7 @@ import (
 	"stickynote/auth"
 	"stickynote/logger"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 type registerRequest struct {
@@ -425,7 +426,11 @@ func PersonalSession(c *gin.Context) {
 	}
 	user, status, msg, code := currentPersonalUserWithCode(c)
 	if status != http.StatusOK {
-		c.JSON(status, gin.H{"enabled": false, "personal_mode": true, "error": msg, "code": code})
+		payload := gin.H{"enabled": false, "personal_mode": true, "error": msg, "code": code}
+		if verdict := personalpolicy.EvaluateOrigin(c.Request); !verdict.Allowed && verdict.Reason != "" {
+			payload["reason"] = verdict.Reason
+		}
+		c.JSON(status, payload)
 		return
 	}
 	access, refresh, err := issueTokenPair(c, user, true)

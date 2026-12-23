@@ -189,6 +189,7 @@ import { useTableInteractions } from './editor/useTableInteractions'
 import { useEditorContextMenu } from './editor/useEditorContextMenu'
 import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
+import { AttachmentCard } from './editor/attachmentCard'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
 import { isMarkdownPaste, mdToHtml } from './editor/pasteMarkdown'
 import { inspectHtmlImages } from '@/utils/imageDetect'
@@ -199,7 +200,9 @@ import {
   pasteHtmlWithEmbeddedImages
 } from './editor/imageUpload'
 import { isSupportedAttachmentFile } from './editor/attachmentUpload'
-import { isUploadUrl, toDisplayUrl } from '@/utils/uploadUrl'
+import { isUploadUrl } from '@/utils/uploadUrl'
+import { buildAttachmentMeta } from '@/utils/attachmentMeta'
+import { openAttachmentPreview } from '@/components/attachment/previewStore'
 // v2.2.2 R3（R2 缺陷修复）：清理 R2 列宽缺陷遗留的「表格前纯 > 段落」。
 // 只剥紧邻表格的纯 '>' 段落，真实正文不受影响；幂等（清理后再载入无变化）。
 import { stripLegacyColWidthArtifacts } from './editor/tableColWidth'
@@ -319,11 +322,17 @@ function toggleSearchBar() {
 }
 
 function handleEditorLinkClick(_view, _pos, event) {
+  const card = event?.target?.closest?.('.sn-attachment-card')
+  if (card && !event?.target?.closest?.('button')) {
+    event.preventDefault?.()
+    openAttachmentPreview(card)
+    return true
+  }
   const anchor = event?.target?.closest?.('a[href]')
   const href = anchor?.getAttribute?.('href') || ''
   if (!anchor || !isUploadUrl(href)) return false
   event.preventDefault?.()
-  window.open(toDisplayUrl(href), '_blank', 'noopener,noreferrer')
+  openAttachmentPreview(buildAttachmentMeta({ href, text: anchor.textContent || '' }))
   return true
 }
 
@@ -477,6 +486,7 @@ const editor = useEditor({
       validate: (href) => /^(?:https?:|mailto:|tel:|\/|#)/i.test((href || '').trim()),
       HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' }
     }),
+    AttachmentCard,
     TextAlign.configure({
       types: ['heading', 'paragraph']
     }),

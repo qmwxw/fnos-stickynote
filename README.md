@@ -40,7 +40,7 @@
 | **检索** | SQLite FTS5 全文搜索、文件夹树、标签管理与排序、回收站 |
 | **历史** | 保存前快照、自动补快照、历史预览与一键恢复 |
 | **分享与导出** | 公开只读分享、长图 PNG、Markdown、批量 ZIP 导出；Markdown / HTML / TXT 导入 |
-| **通用附件** | PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频、图片；多选、拖拽、上传进度、失败重试；原始文件名、UUID 文件名、大小、MIME、SHA256、归属与时间元数据 |
+| **通用附件** | PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频、图片；统一 SVG 图标与附件文件卡片、独立下载/更多操作、统一预览中心（图片/PDF/文本/Markdown/源码/音视频/DOCX/XLSX/PPTX/ZIP 目录）；多选、拖拽、上传进度、失败重试；历史附件自动兼容 |
 | **安全与备份** | 单篇笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（`.snbak`）、隔离校验与失败回滚恢复 |
 | **个人模式** | 免登录个人会话、稳定账号解析、兼容既有单用户数据库；可选恢复标准多用户模式 |
 | **MCP** | 38 个工具覆盖笔记/文件夹/标签/历史/分享/回收站/批量/配额/附件，免密钥直接调用，并提供可视化管理页 |
@@ -49,11 +49,12 @@
 
 ### 方式一：飞牛 fnOS FPK（主要交付方式）
 
-1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.8-fnos-amd64.fpk`）。
+1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.9-fnos-amd64.fpk`）。
 2. 打开飞牛应用中心 → 手动安装 → 上传 FPK。
-3. 按向导配置应用端口（默认 `13390`）与网络访问设置（默认「可信网络模式」；可填写自定义可信 IP/CIDR、允许域名/Origin、可信反向代理），等待应用启动。
+3. 按向导配置应用端口（默认 `13390`）与网络访问设置（默认「可信网络模式」；可填写自定义可信 IP/CIDR、允许域名/Origin、可信反向代理；飞牛手机 App 用户可填写「可信网关 WebView 来源主机」），等待应用启动。
 4. 点击飞牛桌面「个人笔记」图标即可使用：
    - 经飞牛统一网关访问 `/app/stickynote-personal`，兼容 FN Connect 域名（如 `https://author.fnos.net` 经 Unix Socket 网关转发时的 `Host: localhost`），无需登录、无需注册、无需配置 MCP 密钥；
+   - 飞牛手机 App 的 WebView 使用带动态端口的网关来源主机时，在应用配置中填写真实日志里的精确来源主机名（不含端口）即可，无需逐个添加动态端口；
    - 同一局域网也可直接访问 `http://<NAS_IP>:13390`；
    - VPN/Tailscale（`100.64.0.0/10`）、其他私有 IPv6 网段、自定义域名经可信反向代理访问，均进入同一套个人笔记与数据。
 
@@ -76,13 +77,13 @@ docker compose up -d --build
 或直接构建运行：
 
 ```bash
-docker build -t stickynote-personal:2.7.8 .
+docker build -t stickynote-personal:2.7.9 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.8
+  stickynote-personal:2.7.9
 ```
 
 - 容器内默认 `PERSONAL_MODE=1`、`PORT=13390`、`DATA_DIR=/app/data`，健康检查访问 `/api/health`。
@@ -93,7 +94,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.8/sticky-note
+./release/2.7.9/sticky-note
 ```
 
 默认监听 `13390`、数据目录 `./data`、静态资源目录 `./www`（构建时已内嵌到二进制）。常用环境变量：
@@ -113,6 +114,7 @@ make build
 | `PERSONAL_TRUSTED_CIDRS` / `LOCAL_AUTH_CIDRS` | 空 | 逗号/空格分隔的额外可信源 IP/CIDR（IPv4/IPv6 均可），在默认可信网段之上追加 |
 | `PERSONAL_ALLOWED_ORIGINS` / `PERSONAL_ALLOWED_DOMAINS` | 空 | 逗号/空格分隔的允许域名、完整 Origin 或 `*.子域` |
 | `PERSONAL_TRUSTED_PROXIES` | 空 | 逗号/空格分隔的显式可信反向代理 IP/CIDR（仅这些直连 peer 的 `X-Forwarded-*` 才会被采信） |
+| `PERSONAL_TRUSTED_GATEWAY_ORIGINS` | 空 | 逗号/空格分隔的飞牛网关 WebView 可信来源精确主机名（不含协议/端口/通配符），仅对真实 Unix Socket 网关 + 应用前缀 + 应用上下文 Header 的 HTTPS 动态端口请求生效 |
 | `PERSONAL_NETWORK_CONFIG` | `$DATA_DIR/personal-network.json` | 持久化网络配置文件路径 |
 | `PERSONAL_DATA_DIR` | `$DATA_DIR` | 网络配置查找的数据目录（通常无需单独设置） |
 
@@ -137,6 +139,7 @@ make build
 - IPv6：`fc00::/7`（唯一本地）、`fe80::/10`（链路本地）。
 - 本机回环默认拒绝；仅在 `PERSONAL_ALLOW_LOOPBACK=1` 或 `all` 模式放行。
 - 飞牛 Unix Socket 网关（`app.sock`）由独立监听处理器标记为受控网关请求，可兼容 `Origin: https://author.fnos.net` + `Host: localhost` + `Sec-Fetch-Site: same-origin`，并采信该通道内的 `X-Forwarded-Proto`/`X-Forwarded-Host`；普通 TCP 请求即使伪造同名 Header 或自造网关 Header 也不会被信任。
+- 飞牛手机 App WebView 动态端口来源：可在配置中填写精确的可信网关 WebView 来源主机（如 `office.app.example.com`，不含协议与端口），并附带应用上下文 Header 与 `/app/stickynote-personal` 前缀校验；仅对真实 Unix Socket 网关的 HTTPS 请求生效，支持端口动态变化，不扩展到其他子域名、不适用于普通 TCP，也不关闭跨站/Origin 校验。同一来源主机可能被多个应用共享，请仅填写可信的飞牛网关主机。
 
 ### 在飞牛应用配置中修改（无需 SSH）
 
@@ -147,6 +150,7 @@ make build
 - **自定义可信 IP/CIDR**：额外允许直连的来源，例如 `100.64.0.0/10`（已默认包含）、`2001:db8:abcd::/48`、`198.51.100.0/24`。
 - **允许的域名或 Origin**：自定义域名或多域名，例如 `notes.example.com,https://notes.example.org,*.home.example.net`，同时用于全局 CORS 与同源校验。
 - **可信反向代理地址/网段**：例如 `127.0.0.1,::1,172.18.0.0/16`。只有直连来源匹配这些地址时才会解析 `X-Forwarded-For/Host/Proto`；非可信来源的转发头会被忽略，畸形转发链会被拒绝。
+- **飞牛手机 App / 网关 WebView 可信来源主机**：若应用日志显示 `cors-origin-mismatch` / `origin_mismatch`，且 `gateway=true`、`origin=https://<来源主机>:<动态端口>`、`host=localhost`、`effective_host` 为飞牛网关主机，则把日志中 `origin` 的主机名（不含协议、端口、路径）填入此项，例如 `office.app.example.com`；支持固定或动态端口，无需逐个端口配置。该字段只接受精确主机名，拒绝通配符/协议/端口；保存到 `personal-network.json` 的 `trusted_gateway_origins`，升级保留。请勿填写 `*.fnos.net` 等通配域或不可信主机。
 - 保存时先严格校验并原子写入持久化配置；校验失败不会覆盖旧配置；校验成功后若应用正在运行，配置回调会停止旧进程并启动新进程加载新配置。
 
 ### 配置文件、优先级与持久化
@@ -159,6 +163,7 @@ make build
   "trusted_cidrs": "100.64.0.0/10,2001:db8:abcd::/48",
   "allowed_origins": "notes.example.com,https://notes.example.org",
   "trusted_proxies": "127.0.0.1,::1",
+  "trusted_gateway_origins": "",
   "allow_loopback": false
 }
 ```
@@ -171,7 +176,8 @@ make build
 sticky-note validate-personal-network /path/to/personal-network.json
 sticky-note write-personal-network /path/to/personal-network.json \
   --mode trusted --trusted-cidrs "100.64.0.0/10,2001:db8::/32" \
-  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" --allow-loopback=false
+  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" \
+  --trusted-gateway-origins "office.app.example.com" --allow-loopback=false
 ```
 
 ### 多入口与多域名示例
@@ -179,8 +185,9 @@ sticky-note write-personal-network /path/to/personal-network.json \
 - 局域网 IP：`http://192.168.1.10:13390`（默认允许）。
 - VPN IP：`http://100.95.143.49:13390`（默认允许 `100.64.0.0/10`）或自定义 IPv6 网段。
 - 飞牛桌面图标 / FN Connect：`https://author.fnos.net/app/stickynote-personal`（真实 Unix Socket 网关自动兼容）。
+- 飞牛手机 App：在应用配置中填写日志 `origin` 的精确主机名（如 `office.app.example.com`）到「可信网关 WebView 来源主机」，动态端口自动兼容；该规则不会扩展到其他子域名，也不影响局域网/VPN/MCP。
 - 自定义域名直连/反代：在「允许的域名或 Origin」加入域名，并将反向代理地址加入「可信反向代理」；若反向代理在本机或 Docker 网桥，需显式加入对应地址/网段。
-- Docker：将配置挂载到 `/app/data/personal-network.json`（`./data` 卷已持久化），或通过 `docker-compose.yaml` 的 `environment` 传入 `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES`。
+- Docker：将配置挂载到 `/app/data/personal-network.json`（`./data` 卷已持久化），或通过 `docker-compose.yaml` 的 `environment` 传入 `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES`/`PERSONAL_TRUSTED_GATEWAY_ORIGINS`。
 
 ### 前端初始化与错误提示
 
@@ -265,12 +272,19 @@ sticky-note write-personal-network /path/to/personal-network.json \
 
 - 支持类型：图片（JPG/PNG/GIF/WebP 等）、PDF、Office（DOC/DOCX/XLS/XLSX/PPT/PPTX）、压缩包（ZIP/7Z/RAR 等）、TXT/MD/CSV/JSON、常见源码/配置文件、音视频文件等；为保证安全，允许列表不包含 `HTML`、`SVG`、`JS`、`CSS` 等同源可执行内容。
 - 上传：图片进行魔数/分辨率校验，通用附件校验扩展名白名单；文件以 UUID 命名保存，数据库中记录原始文件名、大小、MIME、SHA256、归属用户、状态与时间；旧附件缺少元数据时回退到内部文件名显示。
-- 下载与预览：
-  - 通用附件默认以 `Content-Disposition: attachment` 下载，中文文件名使用 RFC 5987 编码，并带 `X-Content-Type-Options: nosniff`；
-  - 图片默认内联显示（可加 `?download=1` 强制下载）；
-  - PDF 与文本在隔离的 `Content-Security-Policy: sandbox` 下受控预览，其余 Office/压缩包等一律下载；
-  - 所有下载/预览均校验附件归属。
-- 前端：统一的附件上传入口、多选、拖拽、剪贴板粘贴非图片文件进入上传队列、上传队列进度、失败重试与轻量附件卡片；上传队列适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时会销毁旧编辑器实例，防止把上传结果插入到错误的笔记。
+- 下载与预览响应：
+  - 通用附件默认以 `Content-Disposition: attachment` 下载，中文文件名使用 RFC 5987 编码，并带 `X-Content-Type-Options: nosniff` 与私有缓存头；
+  - 图片默认内联显示（可加 `?preview=1` 或 `?download=1` 控制预览/强制下载）；
+  - PDF 与文本在隔离的 `Content-Security-Policy: sandbox` 下提供 `?preview=1` 受控响应；音视频 `?preview=1` 按规范 MIME 内联并支持 Range/HTTP 206 播放；
+  - 所有下载/预览均校验附件归属与路径安全，不提供第二套文件服务。
+- 统一附件卡片与预览中心：
+  - 工具栏、上传卡片、MCP `attachment_link` 与历史附件统一使用编辑器线性 SVG 图标（PDF/Word/Excel/PPT/图片/文本/源码/音频/视频/压缩包/未知），不再使用 emoji；卡片显示文件类型图标、文件名（超长省略）、类型、大小、独立下载按钮与更多操作菜单；
+  - 点击卡片主体打开预览中心或文件详情，绝不直接触发下载；仅独立下载按钮执行显式下载；更多操作支持打开预览、复制文件名、复制附件链接、文件详情、移除附件引用与永久删除附件；
+  - 移除引用只从当前笔记删除引用节点，不删除服务器物理文件；永久删除会确认并检查笔记/回收站/历史版本引用，仍被引用时拒绝，避免影响其他笔记；
+  - 历史 `a.sn-attachment-card`、旧 `?download=1` 链接、v2.7.6~v2.7.8 附件与 MCP 插入附件在读取/消毒阶段自动兼容为统一卡片，无需重新上传或批量改写历史内容；库中原始 HTML 不由服务端批量重写，XSS 白名单继续生效；
+  - 预览中心：图片缩放/适应窗口；PDF 在线分页阅读与缩放（`pdfjs-dist` legacy 构建，懒加载）；TXT/CSV/日志滚动查看与复制；Markdown 安全渲染（marked + 独立 DOMPurify）与源码切换；JSON/XML/YAML 格式化或源码高亮；SQL/Java/Python/JS/TS/Go/Shell 等源码低亮 highlighter 高亮；音频/视频在线播放与进度；未知/旧格式显示文件详情与独立下载按钮且不自动下载；支持移动端全屏/安全区、暗色主题、加载/失败状态；
+  - Office/压缩包（纯前端懒加载、无外部服务、有界防护）：DOCX 支持正文段落、标题、简单表格与内嵌 PNG/JPEG/GIF/WebP 图片；XLSX 支持工作表切换与前 100 列 × 2000 行单元格值（不计算公式、图表、样式与宏）；PPTX 支持幻灯片切换、文本框文字与内嵌位图图片（不还原动画、切换、精确排版与图表）；ZIP 仅安全列出目录、名称与大小，不解压执行；旧版 `.doc/.xls/.ppt`、7Z/RAR 及其他不支持的格式降级为文件详情与下载；解析限制归档 25 MiB、最多 2000 条目、总解压 120 MiB、压缩比/zip bomb 防护等；
+  - 上传队列保留多选、拖拽、剪贴板粘贴非图片文件、进度、失败重试与取消，适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时销毁旧编辑器实例，防止把上传结果插入到错误的笔记。
 - 飞牛手机 App / iOS：主布局使用 `100dvh` 与顶部/左右/底部安全区适配，移动端滚动收敛与标题省略，移动端管理菜单包含「MCP 服务」。
 - 网关子路径：前端通过 appBase 自动适配根路径与 `/app/stickynote-personal` 前缀。
 
@@ -300,7 +314,7 @@ sticky-note write-personal-network /path/to/personal-network.json \
 前置：Go 1.26.12+、Node.js 22+。
 
 ```bash
-make build          # 构建前端并编译单二进制到 release/2.7.8/sticky-note
+make build          # 构建前端并编译单二进制到 release/2.7.9/sticky-note
 make build-fpk      # 构建 Linux amd64/arm64 载荷并调用官方 fnpack 生成 FPK
 ```
 
@@ -309,7 +323,7 @@ FPK 构建说明：
 - 官方 fnpack CLI 需位于 `PATH`，或用 `FNPACK=/path/to/fnpack` 指定；`FNPACK_ARCHS="amd64"` 可只构建单架构。
 - 签名：默认使用 `fnpack` 已导入的开发者证书；也可通过 `FNPACK_KEY`、`FNPACK_CERT` 指定证书文件。未配置证书时设置 `FNPACK_NOSIGN=1` 可生成用于本地安装验证的未签名候选包（不可提交飞牛商店）。
 - 组包流程：`scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh`（临时 stage 内组装，不修改源模板）→ `scripts/verify-fpk.sh` 强制校验。
-- 产物位于 `release/v2.7.8/`，包含 `stickynote-personal-v2.7.8-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
+- 产物位于 `release/v2.7.9/`，包含 `stickynote-personal-v2.7.9-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
 - 组包自测：`bash scripts/test-pack-fpk.sh`。
 
 ## 测试与质量
@@ -335,7 +349,8 @@ python3 scripts/check_secrets.py
 
 - 数据目录结构：`notepad.db`（SQLite + FTS5）、`upload/`（附件）、`logs/`、`tmp/`、`.jwt_secret`、`personal-network.json`（网络访问配置）。
 - 升级前请先退出应用或使用提供的升级脚本；FPK 升级脚本会先备份数据（数据库一致性快照、附件、历史 upload、`.jwt_secret`、`personal-network.json`，保留最近 3 份）再替换文件，保留既有数据库、附件与设置；备份失败会阻断升级。
-- 从 v2.7.6 / v2.7.7 覆盖升级：直接在飞牛应用中心手动安装 v2.7.8 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置并兼容既有数据库（自动补充 MCP 调用记录表与配置默认值）；升级后旧进程被替换并重新加载新配置。
+- 从 v2.7.6 / v2.7.7 / v2.7.8 覆盖升级：直接在飞牛应用中心手动安装 v2.7.9 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置并兼容既有数据库（自动补充 MCP 调用记录表与配置默认值）；升级后旧进程被替换并重新加载新配置。历史附件、笔记、文件夹、标签、回收站、历史版本、网络配置与 MCP 配置/日志保持不变，无需重新上传附件或重写历史内容。
+- 回滚说明：升级前脚本会在数据目录保留最近 3 份备份（数据库一致性快照、附件、`.jwt_secret`、`personal-network.json`）；v2.7.9 无破坏性数据库变更，如需回滚可停止应用、安装 v2.7.8 等旧版 FPK 并保留数据目录，旧版会忽略新增的 `trusted_gateway_origins` 字段。若需完整恢复升级前状态，先停止服务，再按备份目录中的快照与附件恢复（切勿在应用运行中覆盖 SQLite 文件）。
 - 卸载时默认保留数据；仅当在卸载向导显式选择删除数据时才清理个人版自身目录。
 - 备份建议：定期使用 WebDAV `.snbak` 备份，或直接备份整个数据目录（请先停止服务以保证 SQLite 一致性）。
 

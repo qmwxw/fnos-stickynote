@@ -26,6 +26,9 @@ write_personal_network_config() {
   if [ -n "${wizard_personal_trusted_proxies:-}" ]; then
     args+=(--trusted-proxies "${wizard_personal_trusted_proxies}")
   fi
+  if [ -n "${wizard_personal_trusted_gateway_origins:-}" ]; then
+    args+=(--trusted-gateway-origins "${wizard_personal_trusted_gateway_origins}")
+  fi
   local lb="${wizard_personal_allow_loopback:-false}"
   case "${lb,,}" in
     1|true|yes|on) args+=(--allow-loopback=true) ;;

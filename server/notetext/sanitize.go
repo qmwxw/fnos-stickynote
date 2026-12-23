@@ -31,10 +31,11 @@ var fontFamilyRe = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 '"_,\-.]+$`)
 // 序列化为 "180,120"）；col 的 width 属性为纯数字。正则钉死值域，杜绝属性位注入。
 // v2.7.4：新增表格合并单元格属性（colspan/rowspan 限 1~99 正整数）与段落行距值域（1~3 间纯数字倍数）。
 var (
-	colwidthAttrRe    = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
-	plainNumberAttrRe = regexp.MustCompile(`^\d{1,5}$`)
-	tableSpanAttrRe   = regexp.MustCompile(`^[1-9]\d?$`)
-	lineHeightStyleRe = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
+	colwidthAttrRe       = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
+	plainNumberAttrRe    = regexp.MustCompile(`^\d{1,5}$`)
+	tableSpanAttrRe      = regexp.MustCompile(`^[1-9]\d?$`)
+	lineHeightStyleRe    = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
+	attachmentNameAttrRe = regexp.MustCompile(`^[^\x00-\x1f<>]{1,255}$`)
 )
 
 // BuildContentPolicy 构造笔记内容的 HTML 白名单策略。
@@ -99,6 +100,12 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	p.AllowElements("a")
 	p.AllowAttrs("href").OnElements("a")
 	p.AllowAttrs("class").Matching(regexp.MustCompile(`^sn-attachment-card$`)).OnElements("a")
+	// v2.7.9：附件卡片元数据（仅静态展示/预览用，无执行语义）；值域有界，
+	// 避免任意属性注入，历史无 data-* 的附件链接仍完全兼容。
+	p.AllowAttrs("data-attachment-name").Matching(attachmentNameAttrRe).OnElements("a")
+	p.AllowAttrs("data-attachment-filename").Matching(attachmentNameAttrRe).OnElements("a")
+	p.AllowAttrs("data-attachment-size").Matching(regexp.MustCompile(`^\d{1,12}$`)).OnElements("a")
+	p.AllowAttrs("data-attachment-mime").Matching(regexp.MustCompile(`^[A-Za-z0-9!#$&^_.+-]{1,64}/[A-Za-z0-9!#$&^_.+-]{1,64}$`)).OnElements("a")
 	p.AllowURLSchemes("http", "https", "mailto")
 	p.AllowRelativeURLs(true)
 

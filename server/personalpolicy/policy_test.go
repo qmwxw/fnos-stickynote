@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"stickynote/appbase"
 )
 
 func clearPolicyEnv(t *testing.T) {
@@ -16,9 +18,11 @@ func clearPolicyEnv(t *testing.T) {
 		"PERSONAL_TRUSTED_CIDRS", "LOCAL_AUTH_CIDRS",
 		"PERSONAL_ALLOWED_ORIGINS", "PERSONAL_ALLOWED_DOMAINS",
 		"PERSONAL_TRUSTED_PROXIES", "PERSONAL_ALLOW_LOOPBACK",
+		"PERSONAL_TRUSTED_GATEWAY_ORIGINS",
 		"TRUSTED_PROXIES", "PERSONAL_DATA_DIR", "PERSONAL_NETWORK_CONFIG",
 		"wizard_personal_network_mode", "wizard_personal_trusted_cidrs",
 		"wizard_personal_allowed_origins", "wizard_personal_trusted_proxies",
+		"wizard_personal_trusted_gateway_origins",
 		"wizard_personal_allow_loopback",
 	} {
 		t.Setenv(key, "")
@@ -368,5 +372,136 @@ func TestConfigFilePriorityAndValidation(t *testing.T) {
 	}
 	if err := ValidateConfigFile(cfgPath); err == nil || !strings.Contains(err.Error(), "trusted CIDR") {
 		t.Fatalf("ValidateConfigFile should reject bad CIDR, got %v", err)
+	}
+}
+
+func TestTrustedGatewayWebViewOrigins(t *testing.T) {
+	clearPolicyEnv(t)
+	t.Setenv("PERSONAL_TRUSTED_GATEWAY_ORIGINS", "office.app.5ddd.com")
+
+	gatewayReq := func(origin, host string, port string) *http.Request {
+		r := req("POST", "http://localhost/api/auth/personal-session", "203.0.113.9:1234", "localhost")
+		r = r.WithContext(appbase.WithPrefix(r.Context(), "/app/stickynote-personal"))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Forwarded-Host", "author.fnos.net")
+		r.Header.Set("X-Forwarded-Proto", "https")
+		r.Header.Set(GatewayAppHeader, GatewayAppID)
+		return WithGatewayRequest(r)
+	}
+
+	// Real failing mobile WebView shape: dynamic HTTPS port + no Sec-Fetch-Site.
+	for _, port := range []string{"53158", "58017", "58042", "58056", "443"} {
+		origin := "https://office.app.5ddd.com"
+		if port != "443" {
+			origin += ":" + port
+		}
+		if v := EvaluateOrigin(gatewayReq(origin, "localhost", port)); !v.Allowed || !v.Gateway || !v.GatewayWebView {
+			t.Fatalf("trusted gateway WebView origin port %s should pass: %+v", port, v)
+		}
+	}
+	// Explicitly scoped to the Unix Socket gateway: plain TCP cannot spoof headers or context.
+	direct := gatewayReq("https://office.app.5ddd.com:53158", "localhost", "53158")
+	direct = direct.WithContext(appbase.WithPrefix(direct.Context(), "/app/stickynote-personal")) // keep ctx but drop marker
+	directMarker := req("POST", "http://localhost/api/auth/personal-session", "203.0.113.9:1234", "localhost")
+	directMarker.Header = gatewayReq("https://office.app.5ddd.com:53158", "localhost", "53158").Header.Clone()
+	directMarker.Header.Set("X-Gateway", "1")
+	if v := EvaluateOrigin(directMarker); v.Allowed || v.Gateway {
+		t.Fatalf("TCP request with gateway headers/context must be rejected: %+v", v)
+	}
+	// Context header is mandatory for the configured gateway origin.
+	noCtx := gatewayReq("https://office.app.5ddd.com:53158", "localhost", "53158")
+	noCtx.Header.Del(GatewayAppHeader)
+	if EvaluateOrigin(noCtx).Allowed {
+		t.Fatal("gateway trusted origin without app context header must be rejected")
+	}
+	wrongCtx := gatewayReq("https://office.app.5ddd.com:53158", "localhost", "53158")
+	wrongCtx.Header.Set(GatewayAppHeader, "other-app")
+	if EvaluateOrigin(wrongCtx).Allowed {
+		t.Fatal("gateway trusted origin with wrong app context header must be rejected")
+	}
+	// Preflight only advertises the header and carries no actual request header.
+	pre := req("OPTIONS", "http://localhost/api/notes", "203.0.113.9:1234", "localhost")
+	pre.Header.Set("Origin", "https://office.app.5ddd.com:53158")
+	pre.Header.Set("X-Forwarded-Host", "author.fnos.net")
+	pre.Header.Set("X-Forwarded-Proto", "https")
+	pre.Header.Set("Access-Control-Request-Method", "POST")
+	pre.Header.Set("Access-Control-Request-Headers", "content-type,x-stickynote-app")
+	pre = pre.WithContext(appbase.WithPrefix(pre.Context(), "/app/stickynote-personal"))
+	pre = WithGatewayRequest(pre)
+	if !GatewayWebViewOriginAllowed(pre) || !EvaluateOrigin(pre).Allowed {
+		t.Fatal("gateway trusted preflight should pass when it requests the app context header")
+	}
+	// Cross-site and invalid origins stay rejected even on configured host.
+	for _, bad := range []*http.Request{
+		func() *http.Request {
+			r := gatewayReq("https://office.app.5ddd.com:53158", "", "")
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			return r
+		}(),
+		gatewayReq("http://office.app.5ddd.com:53158", "", ""),
+		gatewayReq("https://evil.office.app.5ddd.com:53158", "", ""),
+		gatewayReq("https://office.app.5ddd.com.evil.example:53158", "", ""),
+		gatewayReq("https://5ddd.com:53158", "", ""),
+		gatewayReq("null", "", ""),
+	} {
+		if EvaluateOrigin(bad).Allowed {
+			t.Fatalf("unsafe gateway origin must be rejected: %s", bad.Header.Get("Origin"))
+		}
+	}
+	// A gateway route for another app is not accepted, nor is a route without this app's prefix.
+	other := gatewayReq("https://office.app.5ddd.com:53158", "", "")
+	other = other.WithContext(appbase.WithPrefix(other.Context(), "/app/other-app"))
+	if EvaluateOrigin(other).Allowed {
+		t.Fatal("gateway prefix for another app must be rejected")
+	}
+	noPrefix := req("POST", "http://localhost/api/auth/personal-session", "203.0.113.9:1234", "localhost")
+	noPrefix.Header = gatewayReq("https://office.app.5ddd.com:53158", "", "").Header.Clone()
+	noPrefix = WithGatewayRequest(noPrefix)
+	if EvaluateOrigin(noPrefix).Allowed {
+		t.Fatal("gateway trusted origin without this app mount prefix must be rejected")
+	}
+	// Unconfigured host still rejected.
+	if EvaluateOrigin(gatewayReq("https://unlisted.example.com:53158", "", "")).Allowed {
+		t.Fatal("unconfigured gateway host must be rejected")
+	}
+}
+
+func TestTrustedGatewayConfigValidationAndPersistence(t *testing.T) {
+	clearPolicyEnv(t)
+	dir := t.TempDir()
+	SetDataDir(dir)
+	cfgPath := filepath.Join(dir, NetworkConfigFilename)
+	if err := WriteConfigFile(cfgPath, ConfigInput{
+		Mode:                  "trusted",
+		AllowedOrigins:        "https://notes.example.com",
+		TrustedGatewayOrigins: "office.app.5ddd.com, GATEWAY.Example.ORG",
+	}); err != nil {
+		t.Fatalf("WriteConfigFile: %v", err)
+	}
+	if err := ValidateConfigFile(cfgPath); err != nil {
+		t.Fatalf("ValidateConfigFile: %v", err)
+	}
+	s := CurrentSettings()
+	if len(s.TrustedGatewayOrigins) != 2 || s.TrustedGatewayOrigins[0] != "office.app.5ddd.com" || s.TrustedGatewayOrigins[1] != "gateway.example.org" {
+		t.Fatalf("trusted gateway origins not loaded: %+v", s.TrustedGatewayOrigins)
+	}
+	if !strings.Contains(s.Summary(), "trusted_gateway_origins=2") {
+		t.Fatalf("summary missing gateway count: %s", s.Summary())
+	}
+	for _, bad := range []string{"*", "*.app.5ddd.com", "https://office.app.5ddd.com", "office.app.5ddd.com:53158", "office.app.5ddd.com/path", "127.0.0.1", "localhost", "bad host"} {
+		if err := WriteConfigFile(cfgPath, ConfigInput{Mode: "trusted", TrustedGatewayOrigins: bad}); err == nil {
+			t.Fatalf("invalid trusted gateway host %q must be rejected", bad)
+		}
+	}
+	// Backward-compatible old config without the new field remains valid.
+	old := `{"mode":"trusted","allowed_origins":"https://notes.example.com"}`
+	if err := os.WriteFile(cfgPath, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateConfigFile(cfgPath); err != nil {
+		t.Fatalf("legacy config without trusted_gateway_origins must remain valid: %v", err)
+	}
+	if len(CurrentSettings().TrustedGatewayOrigins) != 0 {
+		t.Fatalf("legacy config should default to no trusted gateway hosts")
 	}
 }

@@ -337,7 +337,7 @@
               ref="viewContentRef"
               v-scroll-hint
               class="view-content"
-              @click="openImageViewer"
+              @click="handleContentClick"
               @change="onPreviewCheckboxToggle"
               v-html="sanitizedContent"
             />
@@ -463,7 +463,7 @@
               v-else
               ref="notePreviewContentRef"
               class="note-preview-content"
-              @click="openImageViewer"
+              @click="handleContentClick"
               @change="onPreviewCheckboxToggle"
               v-html="previewSanitizedContent"
             />
@@ -669,7 +669,7 @@ const {
   folderStore, tagStore, customFolders,
   currentNote, currentTagInput, editMode, previewMode, isMobile, sidebarOpen, sidebarCollapsed,
   imageViewerVisible, imageViewerList, imageViewerIndex, openingNote, editorRef,
-  openImageViewer, onPreviewCheckboxToggle,
+  handleContentClick, onPreviewCheckboxToggle,
   noteSidebarWidth, persistNoteSidebarWidth,
   notes, displayedNotes, recentNotes, loading, listError, loadingMore, total, effectivePinnedTotal, pinnedExpanded, hasMore, togglePinnedExpanded,
   noteListRef, onListScroll,

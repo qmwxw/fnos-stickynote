@@ -36,34 +36,37 @@ const (
 // Settings is the effective personal-mode network policy.
 // Priority: explicit PERSONAL_* env > persistent config file > fnOS wizard_* env > built-in defaults.
 type Settings struct {
-	Mode                string
-	TrustedCIDRs        []*net.IPNet
-	TrustedCIDRStrings  []string
-	AllowedOrigins      []string
-	TrustedProxies      []*net.IPNet
-	TrustedProxyStrings []string
-	AllowLoopback       bool
-	ConfigFile          string
-	ConfigFileLoaded    bool
-	ConfigFileError     error
+	Mode                  string
+	TrustedCIDRs          []*net.IPNet
+	TrustedCIDRStrings    []string
+	AllowedOrigins        []string
+	TrustedProxies        []*net.IPNet
+	TrustedProxyStrings   []string
+	TrustedGatewayOrigins []string
+	AllowLoopback         bool
+	ConfigFile            string
+	ConfigFileLoaded      bool
+	ConfigFileError       error
 }
 
 type fileConfig struct {
-	Mode           string          `json:"mode"`
-	TrustedCIDRs   json.RawMessage `json:"trusted_cidrs"`
-	AllowedOrigins json.RawMessage `json:"allowed_origins"`
-	AllowedDomains json.RawMessage `json:"allowed_domains"`
-	TrustedProxies json.RawMessage `json:"trusted_proxies"`
-	AllowLoopback  *bool           `json:"allow_loopback"`
+	Mode                  string          `json:"mode"`
+	TrustedCIDRs          json.RawMessage `json:"trusted_cidrs"`
+	AllowedOrigins        json.RawMessage `json:"allowed_origins"`
+	AllowedDomains        json.RawMessage `json:"allowed_domains"`
+	TrustedProxies        json.RawMessage `json:"trusted_proxies"`
+	TrustedGatewayOrigins json.RawMessage `json:"trusted_gateway_origins"`
+	AllowLoopback         *bool           `json:"allow_loopback"`
 }
 
 // ConfigInput is validated and persisted to the data directory by the FPK lifecycle scripts.
 type ConfigInput struct {
-	Mode           string
-	TrustedCIDRs   string
-	AllowedOrigins string
-	TrustedProxies string
-	AllowLoopback  bool
+	Mode                  string
+	TrustedCIDRs          string
+	AllowedOrigins        string
+	TrustedProxies        string
+	TrustedGatewayOrigins string
+	AllowLoopback         bool
 }
 
 func normalizeMode(v string) string {
@@ -213,6 +216,10 @@ func CurrentSettings() Settings {
 	if v := firstNonEmptyEnv("wizard_personal_trusted_proxies"); v != "" {
 		proxyEntries = splitList(v)
 	}
+	var gatewayOriginEntries []string
+	if v := firstNonEmptyEnv("wizard_personal_trusted_gateway_origins"); v != "" {
+		gatewayOriginEntries = splitList(v)
+	}
 	if v := firstNonEmptyEnv("wizard_personal_allow_loopback"); v != "" {
 		s.AllowLoopback = parseBool(v)
 	}
@@ -245,6 +252,9 @@ func CurrentSettings() Settings {
 				if items, ok := rawList(fc.TrustedProxies); ok {
 					proxyEntries = items
 				}
+				if items, ok := rawList(fc.TrustedGatewayOrigins); ok {
+					gatewayOriginEntries = items
+				}
 				if fc.AllowLoopback != nil {
 					s.AllowLoopback = *fc.AllowLoopback
 				}
@@ -273,6 +283,9 @@ func CurrentSettings() Settings {
 	if v := firstNonEmptyEnv("PERSONAL_TRUSTED_PROXIES"); v != "" {
 		proxyEntries = splitList(v)
 	}
+	if v := firstNonEmptyEnv("PERSONAL_TRUSTED_GATEWAY_ORIGINS"); v != "" {
+		gatewayOriginEntries = splitList(v)
+	}
 	if v := firstNonEmptyEnv("PERSONAL_ALLOW_LOOPBACK"); v != "" {
 		s.AllowLoopback = parseBool(v)
 	}
@@ -282,6 +295,11 @@ func CurrentSettings() Settings {
 		entry = strings.TrimSpace(entry)
 		if entry != "" {
 			s.AllowedOrigins = append(s.AllowedOrigins, entry)
+		}
+	}
+	for _, entry := range gatewayOriginEntries {
+		if host, ok := normalizeGatewayOriginHost(entry); ok {
+			s.TrustedGatewayOrigins = append(s.TrustedGatewayOrigins, host)
 		}
 	}
 
@@ -348,6 +366,24 @@ func validateAllowedOriginEntry(entry string) error {
 	return nil
 }
 
+// normalizeGatewayOriginHost validates an exact HTTPS gateway WebView origin host.
+// Scheme, port, paths and wildcards are intentionally rejected: one host entry covers
+// dynamically changing ports on that exact host only (never sibling/subdomains).
+func normalizeGatewayOriginHost(entry string) (string, bool) {
+	e := strings.TrimSpace(entry)
+	if e == "" || len(e) > 253 || strings.ContainsAny(e, "*/\\ \t\r\n:@?#") || strings.Contains(e, "://") {
+		return "", false
+	}
+	host, _, ok := splitHostHeader(e)
+	if !ok || host == "" || net.ParseIP(host) != nil || !strings.Contains(host, ".") || !validHostToken(host) {
+		return "", false
+	}
+	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") || strings.Contains(host, "..") {
+		return "", false
+	}
+	return host, true
+}
+
 // ValidateConfigFile strictly validates a persisted network config file.
 func ValidateConfigFile(path string) error {
 	data, err := os.ReadFile(path)
@@ -392,6 +428,13 @@ func ValidateConfigFile(path string) error {
 			return err
 		}
 	}
+	if items, ok := rawList(fc.TrustedGatewayOrigins); ok {
+		for _, entry := range items {
+			if _, ok := normalizeGatewayOriginHost(entry); !ok {
+				return fmt.Errorf("invalid trusted gateway origin host %q (expected exact HTTPS hostname without scheme/port/wildcard)", entry)
+			}
+		}
+	}
 	return nil
 }
 
@@ -416,18 +459,26 @@ func WriteConfigFile(path string, in ConfigInput) error {
 			return err
 		}
 	}
+	gatewayHosts := splitList(in.TrustedGatewayOrigins)
+	for _, entry := range gatewayHosts {
+		if _, ok := normalizeGatewayOriginHost(entry); !ok {
+			return fmt.Errorf("invalid trusted gateway origin host %q (expected exact HTTPS hostname without scheme/port/wildcard)", entry)
+		}
+	}
 	payload := struct {
-		Mode           string `json:"mode"`
-		TrustedCIDRs   string `json:"trusted_cidrs"`
-		AllowedOrigins string `json:"allowed_origins"`
-		TrustedProxies string `json:"trusted_proxies"`
-		AllowLoopback  bool   `json:"allow_loopback"`
+		Mode                  string `json:"mode"`
+		TrustedCIDRs          string `json:"trusted_cidrs"`
+		AllowedOrigins        string `json:"allowed_origins"`
+		TrustedProxies        string `json:"trusted_proxies"`
+		TrustedGatewayOrigins string `json:"trusted_gateway_origins"`
+		AllowLoopback         bool   `json:"allow_loopback"`
 	}{
-		Mode:           mode,
-		TrustedCIDRs:   strings.Join(splitList(in.TrustedCIDRs), ","),
-		AllowedOrigins: strings.Join(splitList(in.AllowedOrigins), ","),
-		TrustedProxies: strings.Join(splitList(in.TrustedProxies), ","),
-		AllowLoopback:  in.AllowLoopback,
+		Mode:                  mode,
+		TrustedCIDRs:          strings.Join(splitList(in.TrustedCIDRs), ","),
+		AllowedOrigins:        strings.Join(splitList(in.AllowedOrigins), ","),
+		TrustedProxies:        strings.Join(splitList(in.TrustedProxies), ","),
+		TrustedGatewayOrigins: strings.Join(gatewayHosts, ","),
+		AllowLoopback:         in.AllowLoopback,
 	}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
