@@ -106,7 +106,10 @@ jobs:
                    fnpack/cmd/uninstall_init \
                    fnpack/cmd/uninstall_callback \
                    fnpack/cmd/upgrade_init \
-                   fnpack/cmd/upgrade_callback; do
+                   fnpack/cmd/upgrade_callback \
+                   fnpack/cmd/config_init \
+                   fnpack/cmd/config_callback \
+                   fnpack/cmd/personal_network_lib.sh; do
             bash -n "$f" && echo "✅ bash -n $f"
           done
       - name: prepare embed placeholder
@@ -232,7 +235,8 @@ jobs:
                   if bytes([13, 10]) in p.read_bytes():
                       bad.append(f"CRLF: {p}")
           for name in ("install_init", "install_callback", "uninstall_init", "uninstall_callback",
-                       "upgrade_init", "upgrade_callback", "main"):
+                       "upgrade_init", "upgrade_callback", "config_init", "config_callback", "main",
+                       "personal_network_lib.sh"):
               if not Path(f"fnpack/cmd/{name}").is_file():
                   bad.append(f"缺钩子: fnpack/cmd/{name}")
           # 3. app 模板含 ui/（server/www 为组包时由 build-fnpack.sh 动态创建填充，

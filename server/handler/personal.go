@@ -1,13 +1,10 @@
 package handler
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -16,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"stickynote/logger"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 const personalUserConfigKey = "personal_user_id"
@@ -37,114 +35,29 @@ func personalModeEnabled() bool {
 	return true
 }
 
-type gatewayContextKey struct{}
-
 // MarkGatewayRequest marks requests accepted over the fnOS gateway unix socket.
 // Only the gateway listener wraps its handler with this marker.
 func MarkGatewayRequest(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), gatewayContextKey{}, true)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+	return personalpolicy.MarkGatewayRequest(next)
 }
 
 func isGatewayRequest(r *http.Request) bool {
-	v, _ := r.Context().Value(gatewayContextKey{}).(bool)
-	return v
+	return personalpolicy.IsGatewayRequest(r)
 }
 
-var personalTrustedNets = []*net.IPNet{
-	mustCIDR("10.0.0.0/8"),
-	mustCIDR("172.16.0.0/12"),
-	mustCIDR("192.168.0.0/16"),
-	mustCIDR("fc00::/7"),
-	mustCIDR("fe80::/10"),
+// ConfigurePersonalNetwork binds the persistent config directory and logs the
+// effective policy once at startup.
+func ConfigurePersonalNetwork(dataDir string) {
+	personalpolicy.SetDataDir(dataDir)
+	logger.Info("Personal network policy: %s", personalpolicy.CurrentSettings().Summary())
 }
 
-func mustCIDR(s string) *net.IPNet {
-	_, n, err := net.ParseCIDR(s)
-	if err != nil {
-		panic(err)
-	}
-	return n
-}
-
-func personalLoopbackAllowed() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("PERSONAL_ALLOW_LOOPBACK")))
-	return v == "1" || v == "true" || v == "yes" || v == "on"
-}
-
-func personalConfiguredCIDRs() []*net.IPNet {
-	var nets []*net.IPNet
-	for _, key := range []string{"PERSONAL_TRUSTED_CIDRS", "LOCAL_AUTH_CIDRS"} {
-		for _, entry := range strings.Split(os.Getenv(key), ",") {
-			entry = strings.TrimSpace(entry)
-			if entry == "" {
-				continue
-			}
-			if _, n, err := net.ParseCIDR(entry); err == nil {
-				nets = append(nets, n)
-			}
-		}
-	}
-	return nets
-}
-
-func personalPeerIP(remote string) net.IP {
-	host, _, err := net.SplitHostPort(remote)
-	if err != nil {
-		host = strings.Trim(remote, "[]")
-	}
-	return net.ParseIP(host)
-}
-
-// personalAccessAllowed never trusts forwarded headers. It uses the direct TCP peer
-// or the gateway unix-socket marker. Loopback is denied by default so a local reverse
-// proxy cannot accidentally expose the personal account to the public internet.
 func personalAccessAllowed(c *gin.Context) bool {
-	if isGatewayRequest(c.Request) {
-		return true
-	}
-	ip := personalPeerIP(c.Request.RemoteAddr)
-	if ip == nil {
-		return false
-	}
-	for _, n := range personalConfiguredCIDRs() {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	if ip.IsLoopback() {
-		return personalLoopbackAllowed()
-	}
-	for _, n := range personalTrustedNets {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return personalpolicy.AccessAllowed(c.Request)
 }
 
-// personalSameOrigin rejects explicit cross-site browser requests while allowing
-// CLI/API clients that omit browser fetch metadata and same-origin browser requests.
 func personalSameOrigin(c *gin.Context) bool {
-	if strings.EqualFold(strings.TrimSpace(c.GetHeader("Sec-Fetch-Site")), "cross-site") {
-		return false
-	}
-	origin := strings.TrimSpace(c.GetHeader("Origin"))
-	if origin == "" || strings.EqualFold(origin, "null") {
-		return origin == ""
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	reqHost := c.Request.Host
-	if h, _, err := net.SplitHostPort(reqHost); err == nil {
-		reqHost = h
-	}
-	reqHost = strings.Trim(reqHost, "[]")
-	return strings.EqualFold(u.Hostname(), reqHost)
+	return personalpolicy.OriginAllowed(c.Request)
 }
 
 var personalAccountMu sync.Mutex
@@ -256,23 +169,40 @@ func InitPersonalAccount() {
 	logger.Info("Personal mode enabled: account id=%d username=%s", u.ID, u.Username)
 }
 
-// currentPersonalUser enforces mode, trusted network and same-origin policy.
-func currentPersonalUser(c *gin.Context) (*model.User, int, string) {
+// currentPersonalUserWithCode enforces mode, trusted network and origin policy and
+// reports a stable machine-readable code for the frontend retry view.
+func currentPersonalUserWithCode(c *gin.Context) (*model.User, int, string, string) {
 	if !personalModeEnabled() {
-		return nil, http.StatusOK, ""
+		return nil, http.StatusOK, "", ""
 	}
 	if !personalAccessAllowed(c) {
-		return nil, http.StatusForbidden, "personal mode is unavailable from this network"
+		return nil, http.StatusForbidden, "personal mode is unavailable from this network address; check trusted networks or enable all-sources mode", "personal_network_forbidden"
 	}
-	if !personalSameOrigin(c) {
-		return nil, http.StatusForbidden, "cross-site request rejected"
+	verdict := personalpolicy.EvaluateOrigin(c.Request)
+	if !verdict.Allowed {
+		msg := "request origin is not allowed"
+		switch verdict.Reason {
+		case personalpolicy.ReasonCrossSite:
+			msg = "cross-site request rejected"
+		case personalpolicy.ReasonInvalidOrigin:
+			msg = "request origin is invalid"
+		case personalpolicy.ReasonDNSRebinding:
+			msg = "request host is not trusted; add this domain to allowed origins/domains"
+		}
+		return nil, http.StatusForbidden, msg, "personal_origin_rejected"
 	}
 	u, err := resolvePersonalUser()
 	if err != nil {
 		if errors.Is(err, errPersonalAmbiguous) {
-			return nil, http.StatusServiceUnavailable, err.Error()
+			return nil, http.StatusServiceUnavailable, err.Error(), "personal_account_ambiguous"
 		}
-		return nil, http.StatusServiceUnavailable, "personal user unavailable"
+		return nil, http.StatusServiceUnavailable, "personal user unavailable", "personal_account_unavailable"
 	}
-	return u, http.StatusOK, ""
+	return u, http.StatusOK, "", ""
+}
+
+// currentPersonalUser keeps the legacy three-value signature for existing callers/tests.
+func currentPersonalUser(c *gin.Context) (*model.User, int, string) {
+	u, status, msg, _ := currentPersonalUserWithCode(c)
+	return u, status, msg
 }

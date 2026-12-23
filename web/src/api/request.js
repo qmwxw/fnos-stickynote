@@ -2,6 +2,12 @@ import axios from 'axios'
 import { message } from '@/utils/message'
 import { apiBase, withBase } from '@/utils/appBase'
 import { grantHeader, clearGrants } from '@/utils/folderGrants'
+import {
+  classifyPersonalError,
+  classifyPersonalResponse,
+  savePersonalError,
+  clearPersonalError
+} from '@/utils/personalError'
 
 // 双通道认证：
 // - httpOnly cookie 为主通道（浏览器环境，XSS 无法读取）
@@ -152,9 +158,27 @@ const NO_REFRESH_PATHS = [
   '/auth/login',
   '/auth/register',
   '/auth/refresh',
+  '/auth/personal-session',
   '/auth/forgot-password',
   '/auth/verify-answer'
 ]
+
+function isExplicitStandardMode() {
+  return localStorage.getItem('personal_mode') === 'false'
+}
+
+function redirectToPersonalUnavailable(info) {
+  savePersonalError(info)
+  try { localStorage.setItem('personal_mode', 'true') } catch { /* ignore */ }
+  clearTokens()
+  clearGrants()
+  localStorage.removeItem('user')
+  localStorage.removeItem('userId')
+  const target = withBase('/personal-unavailable')
+  if (window.location.pathname !== target) {
+    window.location.replace(target)
+  }
+}
 
 api.interceptors.response.use(
   res => res,
@@ -162,16 +186,18 @@ api.interceptors.response.use(
     const status = err.response?.status
     const url = err.config?.url || ''
     const skipRefresh = NO_REFRESH_PATHS.some(p => url.includes(p))
+    const urlIsPersonalSession = url.includes('/auth/personal-session')
 
     if (status === 401 && !skipRefresh && !err.config.__retried) {
       let renewed = false
+      let personalFailure = null
       try {
         await refreshSession()
         renewed = true
       } catch {
         // refresh 失效：免登录个人模式下尝试重新建立个人会话（不要求用户登录）
       }
-      if (!renewed && !url.includes('/auth/personal-session')) {
+      if (!renewed && !urlIsPersonalSession) {
         try {
           const { data } = await axios.post(`${apiBase()}/auth/personal-session`, {}, {
             headers: { 'X-Personal-Session': '1' }
@@ -184,16 +210,34 @@ api.interceptors.response.use(
             }
             localStorage.setItem('personal_mode', 'true')
             localStorage.removeItem(LOGGED_OUT_KEY)
+            clearPersonalError()
             renewed = true
+          } else if (data?.enabled === false && !data?.error && data?.personal_mode !== true && !data?.code) {
+            // 后端明确关闭个人模式：继续标准登录流程
+          } else {
+            personalFailure = classifyPersonalResponse(data)
           }
-        } catch {
-          // 个人模式不可用（标准认证或网络拒绝）：走下方登录跳转
+        } catch (e) {
+          const explicitStandard = isExplicitStandardMode()
+          const hasServerData = !!(e?.response?.data && (e.response.data.personal_mode === true || e.response.data.error || e.response.data.code))
+          if (!explicitStandard || hasServerData) {
+            personalFailure = classifyPersonalError(e)
+          }
         }
       }
       if (renewed) {
         err.config.__retried = true
         return api(err.config)
       }
+      if (personalFailure) {
+        redirectToPersonalUnavailable(personalFailure)
+        return Promise.reject(err)
+      }
+    }
+
+    if (status === 401 && urlIsPersonalSession && !isExplicitStandardMode()) {
+      redirectToPersonalUnavailable(classifyPersonalError(err))
+      return Promise.reject(err)
     }
 
     // v21.107 P1-6：429 统一兜底提示（同文案去重，透传调用点弹相同文案不会双弹）；

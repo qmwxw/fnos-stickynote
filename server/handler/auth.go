@@ -423,14 +423,14 @@ func PersonalSession(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"enabled": false})
 		return
 	}
-	user, status, msg := currentPersonalUser(c)
+	user, status, msg, code := currentPersonalUserWithCode(c)
 	if status != http.StatusOK {
-		c.JSON(status, gin.H{"enabled": false, "error": msg})
+		c.JSON(status, gin.H{"enabled": false, "personal_mode": true, "error": msg, "code": code})
 		return
 	}
 	access, refresh, err := issueTokenPair(c, user, true)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "session creation failed"})
+		c.JSON(http.StatusInternalServerError, gin.H{"enabled": false, "personal_mode": true, "error": "session creation failed", "code": "personal_session_failed"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"enabled": true, "user": user, "access_token": access, "refresh_token": refresh})

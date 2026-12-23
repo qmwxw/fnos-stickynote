@@ -49,12 +49,13 @@ Differences from the official StickyNote package:
 
 ### Option 1: fnOS FPK (primary delivery)
 
-1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.6-fnos-amd64.fpk`).
+1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.7-fnos-amd64.fpk`).
 2. Open fnOS App Center → Manual install → upload the FPK.
-3. Confirm the LAN port in the wizard (default `13390`) and wait for the app to start.
+3. Configure the app port (default `13390`) and network access settings (default Trusted Network mode; optionally custom trusted IP/CIDRs, allowed domains/origins and trusted reverse proxies) in the wizard, then wait for the app to start.
 4. Click the「个人笔记」desktop icon:
-   - Through the fnOS gateway at `/app/stickynote-personal`, no login, registration or MCP key is needed.
+   - Through the fnOS gateway at `/app/stickynote-personal` (including FN Connect domains such as `https://author.fnos.net` with gateway `Host: localhost`), no login, registration or MCP key is needed.
    - On the same LAN you can also open `http://<NAS_IP>:13390`.
+   - VPN/Tailscale (`100.64.0.0/10`), private IPv6 ranges, and custom domains via an explicitly trusted reverse proxy all use the same personal notes and data.
 
 Notes:
 
@@ -75,13 +76,13 @@ docker compose up -d --build
 Or build and run directly:
 
 ```bash
-docker build -t stickynote-personal:2.7.6 .
+docker build -t stickynote-personal:2.7.7 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.6
+  stickynote-personal:2.7.7
 ```
 
 - Inside the container: `PERSONAL_MODE=1`, `PORT=13390`, `DATA_DIR=/app/data`; healthcheck hits `/api/health`.
@@ -92,7 +93,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.6/sticky-note
+./release/2.7.7/sticky-note
 ```
 
 Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded at build time). Common environment variables:
@@ -108,16 +109,93 @@ Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded
 | `UPLOAD_MAX_MB` | `30` | Per-file upload limit in MB |
 | `PERSONAL_USER_ID` | auto | Explicit personal account ID |
 | `PERSONAL_ALLOW_LOOPBACK` | off | Set to `1` to allow loopback access in personal mode (development/tests only) |
-| `PERSONAL_TRUSTED_CIDRS` | empty | Extra trusted non-loopback CIDRs separated by commas |
+| `PERSONAL_NETWORK_MODE` / `PERSONAL_ACCESS_MODE` | `trusted` | `trusted` (default) or explicit `all` (allow all source IPs) |
+| `PERSONAL_TRUSTED_CIDRS` / `LOCAL_AUTH_CIDRS` | empty | Extra trusted source IPs/CIDRs (IPv4/IPv6), appended to built-in trusted ranges |
+| `PERSONAL_ALLOWED_ORIGINS` / `PERSONAL_ALLOWED_DOMAINS` | empty | Allowed domains, full origins or `*.subdomain` entries |
+| `PERSONAL_TRUSTED_PROXIES` | empty | Explicit trusted reverse proxy IPs/CIDRs; forwarded headers are parsed only from these direct peers |
+| `PERSONAL_NETWORK_CONFIG` | `$DATA_DIR/personal-network.json` | Persistent network config file path |
+| `PERSONAL_DATA_DIR` | `$DATA_DIR` | Data directory used to locate the network config (normally unset) |
 
 Per-user storage quota can be adjusted with `max_storage_mb_per_user` (default `1024` MB, `0` = unlimited).
+
+## Network access control and configuration
+
+Personal login-free mode is decoupled from network access control: blocked sources never fall back to the standard login page; the frontend shows an explicit reason and a "Retry" page instead. The default is **Trusted Network mode**; `all` mode is never enabled automatically.
+
+### Access modes
+
+| Mode | Behavior | Use case |
+|---|---|---|
+| `trusted` (default) | Allows built-in private/link-local/shared ranges, the real fnOS Unix Socket gateway, custom trusted IPs/CIDRs and explicitly trusted proxy sources; configure allowed domains/origins for custom hostnames | LAN, VPN, FN Connect, reverse proxy |
+| `all` (explicit allow-all sources) | Skips source-IP filtering so any reachable IPv4/IPv6 client can create a personal session; Origin/CSRF/DNS-rebinding protections and the unforgeable gateway marker still apply | Complex multi-subnet/container networks that genuinely need open sources |
+
+> Security warning for `all` mode: **anyone who can connect to the service may read and modify all notes and attachments.** Confirm outer network isolation/authentication first. It does not disable CSRF/Origin checks.
+
+### Built-in trusted ranges and gateway behavior
+
+- IPv4: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` (VPN/Tailscale/shared addressing).
+- IPv6: `fc00::/7` (unique local), `fe80::/10` (link local).
+- Loopback is denied by default; enable only via `PERSONAL_ALLOW_LOOPBACK=1` or `all` mode.
+- The fnOS Unix Socket gateway (`app.sock`) is wrapped by a dedicated listener marker. It accepts browser-facing `Origin: https://author.fnos.net` with `Host: localhost` and `Sec-Fetch-Site: same-origin`, and honors `X-Forwarded-Proto`/`Host` on that channel. Ordinary TCP requests cannot spoof the marker or the same headers.
+
+### Configuring from the fnOS app UI (no SSH required)
+
+Open fnOS App Center →「个人笔记」→ app settings/wizard:
+
+- **App port**: default `13390`.
+- **Network access mode**: Trusted Network (recommended) or Allow All Sources (caution).
+- **Custom trusted IP/CIDR**: extra direct sources, e.g. `2001:db8:abcd::/48`, `198.51.100.0/24`.
+- **Allowed domains or origins**: e.g. `notes.example.com,https://notes.example.org,*.home.example.net`; used for both global CORS and same-origin checks.
+- **Trusted reverse proxy addresses/CIDRs**: e.g. `127.0.0.1,::1,172.18.0.0/16`. `X-Forwarded-For/Host/Proto` is parsed only when the direct peer matches; forwarded headers from untrusted peers are ignored and malformed chains are rejected.
+- On save the settings are validated and written atomically; invalid input never overwrites the old file. If the app is running, the config callback stops the old process and starts a new one to load the new settings.
+
+### Config file, priority and persistence
+
+- FPK path: `${TRIM_PKGVAR}/data/personal-network.json` (Docker/binary: `$DATA_DIR/personal-network.json`), mode `0600`:
+
+```json
+{
+  "mode": "trusted",
+  "trusted_cidrs": "100.64.0.0/10,2001:db8:abcd::/48",
+  "allowed_origins": "notes.example.com,https://notes.example.org",
+  "trusted_proxies": "127.0.0.1,::1",
+  "allow_loopback": false
+}
+```
+
+- Priority: explicit env (`PERSONAL_*` > `wizard_personal_*`) > persistent config file > built-in defaults. Global `TRUSTED_PROXIES` is appended as an explicit trusted proxy unless set to `none`. Env vars only override their own fields.
+- The file is re-read on each request, so manual edits apply immediately; the fnOS wizard also restarts the service after saving. `upgrade_init` backs up `personal-network.json` alongside the database, uploads and `.jwt_secret` (retaining the latest 3 backups), and `upgrade_callback` / port-only `config_callback` never overwrite an existing network config.
+- CLI helper:
+
+```bash
+sticky-note validate-personal-network /path/to/personal-network.json
+sticky-note write-personal-network /path/to/personal-network.json \
+  --mode trusted --trusted-cidrs "100.64.0.0/10,2001:db8::/32" \
+  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" --allow-loopback=false
+```
+
+### Multi-entry and multi-domain examples
+
+- LAN IP: `http://192.168.1.10:13390` (allowed by default).
+- VPN IP: `http://100.95.143.49:13390` (allowed by default via `100.64.0.0/10`) or custom IPv6 ranges.
+- fnOS desktop / FN Connect: `https://author.fnos.net/app/stickynote-personal` (automatic over the real Unix Socket gateway).
+- Custom domain/direct proxy: add the domain to allowed domains/origins and the proxy address to trusted proxies. A proxy on loopback or a Docker bridge must be explicitly added as a trusted proxy.
+- Docker: mount the config at `/app/data/personal-network.json` (the `./data` volume persists it), or pass `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES` via `docker-compose.yaml`.
+
+### Frontend initialization and errors
+
+- Opening the app automatically creates the personal session and enters the notes home; stale PWA precaches are cleaned after updates.
+- On 401 the frontend attempts to rebuild the personal session. If it fails it navigates to the "personal session unavailable" page with the specific reason (network source not allowed, origin/domain rejected, multiple accounts, personal account unavailable, cannot connect to service, etc.) and a Retry button.
+- The standard login/registration flow is used only when `PERSONAL_MODE=0` is explicitly set or the backend unambiguously returns `enabled=false` with no error.
 
 ## MCP
 
 When personal mode is enabled, the native MCP endpoint is:
 
-- Direct: `http://<NAS_IP>:13390/mcp`
-- fnOS gateway: `http://<fnOS_HOST>/app/stickynote-personal/mcp`
+- LAN/VPN direct: `http://<NAS_IP>:13390/mcp` (VPN e.g. `http://100.95.143.49:13390/mcp`, source range must be allowed)
+- fnOS gateway / FN Connect: `https://author.fnos.net/app/stickynote-personal/mcp`
+- Custom domain/trusted reverse proxy: `https://notes.example.com/mcp` (add to allowed domains and trusted proxies)
+- Docker network: `http://<container-or-host>:13390/mcp` (built-in RFC1918 and `100.64.0.0/10` trusted)
 
 Properties:
 
@@ -133,10 +211,20 @@ Example client configuration (field names vary by client):
     "stickynote-personal": {
       "type": "http",
       "url": "http://192.168.1.10:13390/mcp"
+    },
+    "stickynote-vpn": {
+      "type": "http",
+      "url": "http://100.95.143.49:13390/mcp"
+    },
+    "stickynote-fnos": {
+      "type": "http",
+      "url": "https://author.fnos.net/app/stickynote-personal/mcp"
     }
   }
 }
 ```
+
+Configure these URLs in Codeg, Claude Code, Codex or any Streamable HTTP MCP client; no API key/token is required. Web and MCP share the same stable personal account and database.
 
 Available tools:
 
@@ -181,9 +269,10 @@ Limits and behavior:
 Confirm these boundaries match your environment:
 
 - Requests arriving over the fnOS gateway (`app.sock`) are treated as controlled access and need no app-level login. `allUsers: true` only makes the web entry visible to all fnOS users; it does not make the app public. Verify your gateway's authentication and forwarding scope yourself.
-- Direct TCP access is accepted only from private/link-local ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) and explicitly configured `PERSONAL_TRUSTED_CIDRS`. Loopback is denied by default; set `PERSONAL_ALLOW_LOOPBACK=1` explicitly for local proxies/tests.
-- Forwarded headers such as `X-Forwarded-For` are never trusted; the decision uses the actual connection source. Even a local reverse proxy on loopback is not automatically allowed.
-- Explicit cross-site browser requests (`Sec-Fetch-Site: cross-site` or a cross-origin `Origin`) are rejected.
+- Direct TCP access accepts private/link-local/shared ranges by default (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`) plus explicitly configured custom trusted IPs/CIDRs. Loopback is denied by default; enable only with `PERSONAL_ALLOW_LOOPBACK=1` or `all` mode.
+- Forwarded headers (`X-Forwarded-For`/`Host`/`Proto`) are parsed only from direct peers explicitly listed as trusted reverse proxies (or the real Unix Socket gateway); headers from untrusted peers are ignored and malformed chains fail closed. A local loopback proxy is not automatically trusted or allowed.
+- Explicit cross-site browser requests (`Sec-Fetch-Site: cross-site`, `Origin: null`, invalid/cross-origin `Origin`) are rejected, and unknown public hostnames are rejected under the DNS-rebinding policy unless explicitly allowed.
+- If `all` mode is enabled explicitly, only source-IP filtering is removed; CSRF, Origin and DNS-rebinding protections remain active. Verify your outer network isolation first.
 - To use standard login and multi-user isolation, set `PERSONAL_MODE=0` and restart; `/mcp` is disabled in that mode.
 - If an existing database has multiple users and no saved personal account setting, personal mode refuses to guess (HTTP 503); set `PERSONAL_USER_ID` explicitly to avoid touching the wrong user's data.
 
@@ -192,7 +281,7 @@ Confirm these boundaries match your environment:
 Requirements: Go 1.26.12+, Node.js 22+.
 
 ```bash
-make build          # build frontend and binary at release/2.7.6/sticky-note
+make build          # build frontend and binary at release/2.7.7/sticky-note
 make build-fpk      # build Linux amd64/arm64 payloads and package with official fnpack
 ```
 
@@ -201,7 +290,7 @@ FPK notes:
 - The official fnpack CLI must be in `PATH`, or set `FNPACK=/path/to/fnpack`; `FNPACK_ARCHS="amd64"` limits architectures.
 - Signing: uses the developer certificate imported into `fnpack` by default, or set `FNPACK_KEY` and `FNPACK_CERT`. Without a certificate, set `FNPACK_NOSIGN=1` for an unsigned local-verification candidate (cannot be submitted to the fnOS store).
 - Pipeline: `scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh` (assembled in a temporary stage, source templates untouched) → `scripts/verify-fpk.sh`.
-- Outputs are in `release/v2.7.6/`, e.g. `stickynote-personal-v2.7.6-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
+- Outputs are in `release/v2.7.7/`, e.g. `stickynote-personal-v2.7.7-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
 - Packaging self-test: `bash scripts/test-pack-fpk.sh`.
 
 ## Tests and quality gates
@@ -225,8 +314,9 @@ python3 scripts/check_secrets.py
 
 ## Data and upgrades
 
-- Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`.
-- Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up data before replacing files and preserves the database, attachments and settings.
+- Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`, `personal-network.json`.
+- Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up a consistent DB snapshot, attachments, legacy upload, `.jwt_secret` and `personal-network.json` (latest 3 copies) before replacing files; backup failure blocks the upgrade.
+- In-place upgrade from v2.7.6: install the v2.7.7 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and the old process is replaced.
 - Uninstalling keeps data by default; it only deletes personal-edition directories when explicitly chosen in the wizard.
 - Recommended backup: scheduled WebDAV `.snbak` archives, or copy the whole data directory while the service is stopped for SQLite consistency.
 

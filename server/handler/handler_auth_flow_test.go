@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 // ============================================================================
@@ -392,16 +393,31 @@ func TestCookieSecureAndIsHTTPS(t *testing.T) {
 	})
 	t.Run("默认跟随协议", func(t *testing.T) {
 		t.Setenv("COOKIE_SECURE", "")
+		t.Setenv("PERSONAL_TRUSTED_PROXIES", "")
+		t.Setenv("TRUSTED_PROXIES", "")
 		c, _ := newNoteContext("GET", "/", "")
 		if cookieSecure(c) {
 			t.Error("HTTP 默认应 false")
 		}
 		c.Request.Header.Set("X-Forwarded-Proto", "https")
-		if !cookieSecure(c) {
-			t.Error("X-Forwarded-Proto=https 应 true")
+		if cookieSecure(c) {
+			t.Error("未配置可信代理时伪造的 X-Forwarded-Proto 不应使 cookie 变 Secure")
 		}
+		if isHTTPS(c) {
+			t.Error("未配置可信代理时 isHTTPS 不应信任 XFP")
+		}
+		cg, _ := newNoteContext("GET", "/", "")
+		cg.Request.Header.Set("X-Forwarded-Proto", "https")
+		cg.Request = personalpolicy.WithGatewayRequest(cg.Request)
+		if !isHTTPS(cg) {
+			t.Error("真实网关标记请求应识别 XFP=https")
+		}
+		t.Setenv("PERSONAL_TRUSTED_PROXIES", "192.0.2.1/32")
 		if !isHTTPS(c) {
-			t.Error("isHTTPS 应识别 XFP")
+			t.Error("显式可信代理的 XFP=https 应生效")
+		}
+		if !cookieSecure(c) {
+			t.Error("显式可信代理 HTTPS 请求 cookie 应为 Secure")
 		}
 	})
 }

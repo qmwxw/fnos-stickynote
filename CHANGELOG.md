@@ -5,6 +5,18 @@
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 - Security: upgraded `axios` to 1.23.0 and `postcss-html` to 2.0.1, and pinned `postcss-selector-parser` 7.2.1 plus `htmlparser2` 12.0.0 via overrides to clear all npm audit advisories without widening the vulnerability baseline.
 
+## 2.7.7
+
+### 个人笔记（StickyNote Personal 网络访问与免登录修复）
+
+- Fixed fnOS desktop / FN Connect gateway access: requests arriving over the marked Unix Socket gateway now accept the browser-facing `Origin: https://author.fnos.net` with `Host: localhost` and `Sec-Fetch-Site: same-origin`; the same headers (or forged gateway headers) over ordinary TCP are still rejected.
+- Default trusted CIDRs now include `100.64.0.0/10` for VPN/Tailscale/shared addressing; added custom IPv4/IPv6 trusted CIDRs, allowed domains/origins, explicit trusted reverse proxies (`X-Forwarded-For`/`Host`/`Proto` with `Secure` cookies when HTTPS is forwarded), and DNS-rebinding protection for unlisted hostnames.
+- Added persistent network-access settings and fnOS wizard fields: trusted-network mode (default) or explicit allow-all-sources mode, custom trusted CIDRs, allowed domains/origins, and trusted proxies. Settings are validated, written atomically to `${DATA_DIR}/personal-network.json` (0600), take effect after callback restart/hot-reload, and are backed up and preserved across upgrades. `all` mode skips source-IP filtering only and still enforces Origin/CSRF/DNS-rebinding protections; ordinary HTTP headers can never spoof the Unix Socket gateway marker.
+- Frontend personal-mode failures (network blocked, origin rejected, ambiguous/unavailable account, connection failure) now show explicit messages with a retry page instead of falling back to the standard login/registration page; standard mode is used only when explicitly configured (`PERSONAL_MODE=0`) or when the backend unambiguously returns `enabled=false`.
+- MCP `initialize` reports the runtime server version, CORS preflight allows `X-Personal-Session`, and the PWA cleans outdated precaches after updates.
+- Expanded `personal_smoke_test.py` with real Unix-socket fnOS gateway requests, forged-header rejection, VPN/CIDR/trusted-proxy/all-mode/CSRF/DNS-rebinding cases, config hot-reload/precedence, and FPK config-callback/upgrade backup retention checks.
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.7.6
 
 ### 个人笔记（StickyNote Personal 发行版）

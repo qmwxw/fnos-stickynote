@@ -49,12 +49,13 @@
 
 ### 方式一：飞牛 fnOS FPK（主要交付方式）
 
-1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.6-fnos-amd64.fpk`）。
+1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.7-fnos-amd64.fpk`）。
 2. 打开飞牛应用中心 → 手动安装 → 上传 FPK。
-3. 按向导确认局域网直连端口（默认 `13390`），等待应用启动。
+3. 按向导配置应用端口（默认 `13390`）与网络访问设置（默认「可信网络模式」；可填写自定义可信 IP/CIDR、允许域名/Origin、可信反向代理），等待应用启动。
 4. 点击飞牛桌面「个人笔记」图标即可使用：
-   - 经飞牛统一网关访问 `/app/stickynote-personal`，无需登录、无需注册、无需配置 MCP 密钥；
-   - 同一局域网也可直接访问 `http://<NAS_IP>:13390`。
+   - 经飞牛统一网关访问 `/app/stickynote-personal`，兼容 FN Connect 域名（如 `https://author.fnos.net` 经 Unix Socket 网关转发时的 `Host: localhost`），无需登录、无需注册、无需配置 MCP 密钥；
+   - 同一局域网也可直接访问 `http://<NAS_IP>:13390`；
+   - VPN/Tailscale（`100.64.0.0/10`）、其他私有 IPv6 网段、自定义域名经可信反向代理访问，均进入同一套个人笔记与数据。
 
 安装/运行说明：
 
@@ -75,13 +76,13 @@ docker compose up -d --build
 或直接构建运行：
 
 ```bash
-docker build -t stickynote-personal:2.7.6 .
+docker build -t stickynote-personal:2.7.7 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.6
+  stickynote-personal:2.7.7
 ```
 
 - 容器内默认 `PERSONAL_MODE=1`、`PORT=13390`、`DATA_DIR=/app/data`，健康检查访问 `/api/health`。
@@ -92,7 +93,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.6/sticky-note
+./release/2.7.7/sticky-note
 ```
 
 默认监听 `13390`、数据目录 `./data`、静态资源目录 `./www`（构建时已内嵌到二进制）。常用环境变量：
@@ -108,16 +109,93 @@ make build
 | `UPLOAD_MAX_MB` | `30` | 单文件上传上限（MB） |
 | `PERSONAL_USER_ID` | 自动解析 | 显式指定个人账号 ID |
 | `PERSONAL_ALLOW_LOOPBACK` | 关闭 | 设为 `1` 时允许本机回环地址直连个人模式（仅开发/本地测试） |
-| `PERSONAL_TRUSTED_CIDRS` | 空 | 逗号分隔的额外可信源网段（非回环），用于受控环境 |
+| `PERSONAL_NETWORK_MODE` / `PERSONAL_ACCESS_MODE` | `trusted` | `trusted`（可信网络）或 `all`（显式全部来源放行） |
+| `PERSONAL_TRUSTED_CIDRS` / `LOCAL_AUTH_CIDRS` | 空 | 逗号/空格分隔的额外可信源 IP/CIDR（IPv4/IPv6 均可），在默认可信网段之上追加 |
+| `PERSONAL_ALLOWED_ORIGINS` / `PERSONAL_ALLOWED_DOMAINS` | 空 | 逗号/空格分隔的允许域名、完整 Origin 或 `*.子域` |
+| `PERSONAL_TRUSTED_PROXIES` | 空 | 逗号/空格分隔的显式可信反向代理 IP/CIDR（仅这些直连 peer 的 `X-Forwarded-*` 才会被采信） |
+| `PERSONAL_NETWORK_CONFIG` | `$DATA_DIR/personal-network.json` | 持久化网络配置文件路径 |
+| `PERSONAL_DATA_DIR` | `$DATA_DIR` | 网络配置查找的数据目录（通常无需单独设置） |
 
 单用户存储配额可在应用配置中通过 `max_storage_mb_per_user` 调整（默认 `1024` MB，`0` 为不限）。
+
+## 网络访问控制与配置
+
+个人免登录模式与网络访问控制相互独立：来源受限时不会回退到传统登录页，而是返回明确错误代码并在前端显示原因与「重试连接」入口。默认采用**可信网络模式**，不会自动暴露公网。
+
+### 访问模式
+
+| 模式 | 行为 | 适用场景 |
+|---|---|---|
+| `trusted` 可信网络模式（默认） | 仅允许默认私有/链路本地/共享网段、真实飞牛 Unix Socket 网关、自定义可信 IP/CIDR、显式可信反代来源；需要允许域名时配置允许域名/Origin | 局域网、VPN、飞牛 FN Connect、反向代理 |
+| `all` 全部来源放行模式 | 显式开启后不再按来源 IP 过滤，任意可连接服务的 IPv4/IPv6 客户端均可建立个人会话；仍保留跨站请求、Origin、DNS Rebinding 防护，且网关标记不可通过普通 HTTP Header 伪造 | 多网段/复杂容器网络等确需放开来源的场景 |
+
+> 全部来源放行模式的安全提示：**任何能够连接服务的人都可能读取和修改笔记及附件**。开启前请确认外层网络隔离或认证；该模式不等于关闭 CSRF/Origin 校验。
+
+### 默认可信范围
+
+- IPv4：`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`100.64.0.0/10`（VPN/Tailscale 等共享地址网段）。
+- IPv6：`fc00::/7`（唯一本地）、`fe80::/10`（链路本地）。
+- 本机回环默认拒绝；仅在 `PERSONAL_ALLOW_LOOPBACK=1` 或 `all` 模式放行。
+- 飞牛 Unix Socket 网关（`app.sock`）由独立监听处理器标记为受控网关请求，可兼容 `Origin: https://author.fnos.net` + `Host: localhost` + `Sec-Fetch-Site: same-origin`，并采信该通道内的 `X-Forwarded-Proto`/`X-Forwarded-Host`；普通 TCP 请求即使伪造同名 Header 或自造网关 Header 也不会被信任。
+
+### 在飞牛应用配置中修改（无需 SSH）
+
+打开飞牛应用中心 →「个人笔记」→ 应用设置/配置向导：
+
+- **应用端口**：默认 `13390`。
+- **网络访问模式**：`可信网络模式（推荐）` 或 `全部来源放行模式（谨慎开启）`。
+- **自定义可信 IP/CIDR**：额外允许直连的来源，例如 `100.64.0.0/10`（已默认包含）、`2001:db8:abcd::/48`、`198.51.100.0/24`。
+- **允许的域名或 Origin**：自定义域名或多域名，例如 `notes.example.com,https://notes.example.org,*.home.example.net`，同时用于全局 CORS 与同源校验。
+- **可信反向代理地址/网段**：例如 `127.0.0.1,::1,172.18.0.0/16`。只有直连来源匹配这些地址时才会解析 `X-Forwarded-For/Host/Proto`；非可信来源的转发头会被忽略，畸形转发链会被拒绝。
+- 保存时先严格校验并原子写入持久化配置；校验失败不会覆盖旧配置；校验成功后若应用正在运行，配置回调会停止旧进程并启动新进程加载新配置。
+
+### 配置文件、优先级与持久化
+
+- FPK 默认路径：`${TRIM_PKGVAR}/data/personal-network.json`（Docker/二进制为 `$DATA_DIR/personal-network.json`），权限 `0600`，字段示例：
+
+```json
+{
+  "mode": "trusted",
+  "trusted_cidrs": "100.64.0.0/10,2001:db8:abcd::/48",
+  "allowed_origins": "notes.example.com,https://notes.example.org",
+  "trusted_proxies": "127.0.0.1,::1",
+  "allow_loopback": false
+}
+```
+
+- 优先级：显式环境变量（`PERSONAL_*` > `wizard_personal_*`）> 持久化配置文件 > 内置默认值；全局 `TRUSTED_PROXIES` 作为额外显式可信反代追加（值为 `none` 时忽略）。环境变量只覆盖其对应字段，未设置字段继续沿用文件与默认值。
+- 配置文件会在每次请求时重新读取，因此手动修改后立即生效；飞牛向导保存则同时负责重启服务。升级前 `upgrade_init` 会自动备份 `personal-network.json`（与数据库、附件、`.jwt_secret` 一起保留最近 3 份），`upgrade_callback` 与升级时仅提交端口字段的 `config_callback` 都不会覆盖已有网络配置。
+- 可用二进制命令校验/写入配置：
+
+```bash
+sticky-note validate-personal-network /path/to/personal-network.json
+sticky-note write-personal-network /path/to/personal-network.json \
+  --mode trusted --trusted-cidrs "100.64.0.0/10,2001:db8::/32" \
+  --allowed-origins "notes.example.com" --trusted-proxies "127.0.0.1" --allow-loopback=false
+```
+
+### 多入口与多域名示例
+
+- 局域网 IP：`http://192.168.1.10:13390`（默认允许）。
+- VPN IP：`http://100.95.143.49:13390`（默认允许 `100.64.0.0/10`）或自定义 IPv6 网段。
+- 飞牛桌面图标 / FN Connect：`https://author.fnos.net/app/stickynote-personal`（真实 Unix Socket 网关自动兼容）。
+- 自定义域名直连/反代：在「允许的域名或 Origin」加入域名，并将反向代理地址加入「可信反向代理」；若反向代理在本机或 Docker 网桥，需显式加入对应地址/网段。
+- Docker：将配置挂载到 `/app/data/personal-network.json`（`./data` 卷已持久化），或通过 `docker-compose.yaml` 的 `environment` 传入 `PERSONAL_NETWORK_MODE`/`PERSONAL_TRUSTED_CIDRS`/`PERSONAL_ALLOWED_ORIGINS`/`PERSONAL_TRUSTED_PROXIES`。
+
+### 前端初始化与错误提示
+
+- 首次打开自动请求个人会话并直接进入笔记主页；移动端、飞牛桌面图标、PWA 更新后的缓存过期资源会自动清理。
+- 会话失效（401）时自动尝试重建个人会话；重建失败时跳转到「个人会话暂时无法建立」页面，按错误代码显示「当前网络来源未被允许」「访问来源或域名校验未通过」「检测到多个账号」「个人账号初始化异常」「无法连接到服务」等明确原因，并提供「重试连接」。
+- 仅当显式设置 `PERSONAL_MODE=0` 或后端明确返回 `enabled=false`（且无错误）时，才进入标准登录/注册流程。
 
 ## MCP
 
 个人模式开启时，内置原生 MCP 端点位于：
 
-- 直连：`http://<NAS_IP>:13390/mcp`
-- 飞牛网关：`http://<飞牛地址>/app/stickynote-personal/mcp`
+- 局域网/VPN 直连：`http://<NAS_IP>:13390/mcp`（VPN 例如 `http://100.95.143.49:13390/mcp`，来源网段需被允许）
+- 飞牛网关 / FN Connect：`https://author.fnos.net/app/stickynote-personal/mcp`
+- 自定义域名/可信反向代理：`https://notes.example.com/mcp`（需加入允许域名，并将反代地址加入可信反代）
+- Docker 容器网络：`http://<容器或宿主机地址>:13390/mcp`（默认可信网段已含 RFC1918 与 `100.64.0.0/10`）
 
 特性：
 
@@ -133,10 +211,20 @@ make build
     "stickynote-personal": {
       "type": "http",
       "url": "http://192.168.1.10:13390/mcp"
+    },
+    "stickynote-vpn": {
+      "type": "http",
+      "url": "http://100.95.143.49:13390/mcp"
+    },
+    "stickynote-fnos": {
+      "type": "http",
+      "url": "https://author.fnos.net/app/stickynote-personal/mcp"
     }
   }
 }
 ```
+
+已用 Codeg、Claude Code、Codex 等支持的 Streamable HTTP 客户端配置上述 URL 即可，无需 API Key/Token；Web 与 MCP 共用同一稳定个人账号与同一数据库。
 
 已提供工具：
 
@@ -181,9 +269,10 @@ make build
 请确认以下边界符合你的环境：
 
 - 经飞牛网关（`app.sock`）进入的请求视为受控访问，应用层不再要求登录；`allUsers: true` 仅表示所有飞牛用户可见该 Web 入口，不等于公网开放。请自行确认飞牛网关的认证与转发范围。
-- 直接 TCP 访问时，只接受私有网段/链路本地地址（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`、`fe80::/10`）及显式配置的 `PERSONAL_TRUSTED_CIDRS`；默认拒绝回环地址，必须显式设置 `PERSONAL_ALLOW_LOOPBACK=1` 才允许本机代理/测试访问。
-- 应用不信任任意 `X-Forwarded-For` 等转发头，判断基于实际连接来源；即使反向代理在本机回环，也不会自动放行。
-- 明确的跨站浏览器请求（`Sec-Fetch-Site: cross-site` 或跨域 `Origin`）会被拒绝，降低浏览器跨站滥用风险。
+- 直接 TCP 访问时，默认只接受私有/链路本地/共享地址（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10`）及显式配置的自定义可信 IP/CIDR；默认拒绝回环地址，必须显式设置 `PERSONAL_ALLOW_LOOPBACK=1`（或使用 `all` 模式）才允许本机代理/测试访问。
+- 应用仅在直连 peer 属于显式可信反向代理（或真实 Unix Socket 网关）时解析 `X-Forwarded-For`/`Host`/`Proto`；非可信来源的转发头一律忽略，畸形转发链 fail-closed。即使反向代理在本机回环，也不会自动放行或自动信任。
+- 明确的跨站浏览器请求（`Sec-Fetch-Site: cross-site`、`Origin: null`、跨域/非法 `Origin`）会被拒绝；非网关直连访问未知公网域名会按 DNS Rebinding 策略拒绝，需显式加入允许域名。
+- 如显式开启 `all` 全部来源放行模式，仅取消来源 IP 过滤；跨站请求、Origin 与 DNS Rebinding 防护仍然生效，请务必确认外层网络隔离。
 - 如必须使用标准登录与多用户隔离，请设置 `PERSONAL_MODE=0` 并重启；此时 `/mcp` 端点关闭。
 - 若现有数据库包含多个用户且未保存个人账号配置，个人模式会拒绝自行猜测账号并返回 503，需通过 `PERSONAL_USER_ID` 显式指定，避免操作到错误用户的数据。
 
@@ -192,7 +281,7 @@ make build
 前置：Go 1.26.12+、Node.js 22+。
 
 ```bash
-make build          # 构建前端并编译单二进制到 release/2.7.6/sticky-note
+make build          # 构建前端并编译单二进制到 release/2.7.7/sticky-note
 make build-fpk      # 构建 Linux amd64/arm64 载荷并调用官方 fnpack 生成 FPK
 ```
 
@@ -201,7 +290,7 @@ FPK 构建说明：
 - 官方 fnpack CLI 需位于 `PATH`，或用 `FNPACK=/path/to/fnpack` 指定；`FNPACK_ARCHS="amd64"` 可只构建单架构。
 - 签名：默认使用 `fnpack` 已导入的开发者证书；也可通过 `FNPACK_KEY`、`FNPACK_CERT` 指定证书文件。未配置证书时设置 `FNPACK_NOSIGN=1` 可生成用于本地安装验证的未签名候选包（不可提交飞牛商店）。
 - 组包流程：`scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh`（临时 stage 内组装，不修改源模板）→ `scripts/verify-fpk.sh` 强制校验。
-- 产物位于 `release/v2.7.6/`，包含 `stickynote-personal-v2.7.6-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
+- 产物位于 `release/v2.7.7/`，包含 `stickynote-personal-v2.7.7-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
 - 组包自测：`bash scripts/test-pack-fpk.sh`。
 
 ## 测试与质量
@@ -225,8 +314,9 @@ python3 scripts/check_secrets.py
 
 ## 数据与升级
 
-- 数据目录结构：`notepad.db`（SQLite + FTS5）、`upload/`（附件）、`logs/`、`tmp/`、`.jwt_secret`。
-- 升级前请先退出应用或使用提供的升级脚本；FPK 升级脚本会先备份数据再替换文件，保留既有数据库、附件与设置。
+- 数据目录结构：`notepad.db`（SQLite + FTS5）、`upload/`（附件）、`logs/`、`tmp/`、`.jwt_secret`、`personal-network.json`（网络访问配置）。
+- 升级前请先退出应用或使用提供的升级脚本；FPK 升级脚本会先备份数据（数据库一致性快照、附件、历史 upload、`.jwt_secret`、`personal-network.json`，保留最近 3 份）再替换文件，保留既有数据库、附件与设置；备份失败会阻断升级。
+- 从 v2.7.6 覆盖升级：直接在飞牛应用中心手动安装 v2.7.7 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置；升级后旧进程被替换并重新加载新配置。
 - 卸载时默认保留数据；仅当在卸载向导显式选择删除数据时才清理个人版自身目录。
 - 备份建议：定期使用 WebDAV `.snbak` 备份，或直接备份整个数据目录（请先停止服务以保证 SQLite 一致性）。
 

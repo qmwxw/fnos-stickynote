@@ -12,6 +12,7 @@
 ###   2. data/notepad.db-wal / -shm（WAL 边车文件，直接 cp 主库不带它们会丢最近事务）
 ###   3. data/upload/（当前默认附件目录）与旧版 upload/（历史兼容目录），升级不应丢
 ###   4. .jwt_secret（丢失会导致重启后全部 token 失效、用户被强制下线）
+###   5. data/personal-network.json（网络访问模式/可信网段/允许域名/可信反代配置）
 ###
 ### 校验：备份后尝试 sqlite3 PRAGMA integrity_check（VM 上有 sqlite3 时）；
 ### 失败行为：备份成功 → exit 0 继续升级；任何失败 → exit 1 阻断升级（v21.90 语义变更，
@@ -118,7 +119,19 @@ if [ -f "${TRIM_PKGVAR}/data/.jwt_secret" ]; then
   fi
 fi
 
-# 4. 一致性校验：VM 有 sqlite3 时对备份副本做 integrity_check（应用运行中直接查主库会锁库，查副本安全）
+# 4. 网络访问配置（存在时备份，失败阻断升级）
+if [ -f "${TRIM_PKGVAR}/data/personal-network.json" ]; then
+  if cp -- "${TRIM_PKGVAR}/data/personal-network.json" "${BACKUP_DIR}/personal-network.json" \
+     && chmod 600 "${BACKUP_DIR}/personal-network.json"; then
+    :
+  else
+    rm -rf -- "${BACKUP_DIR}"
+    echo "错误：personal-network.json 备份失败（阻断升级）" >&2
+    exit 1
+  fi
+fi
+
+# 5. 一致性校验：VM 有 sqlite3 时对备份副本做 integrity_check（应用运行中直接查主库会锁库，查副本安全）
 if command -v sqlite3 >/dev/null 2>&1; then
   RESULT="$(sqlite3 "${BACKUP_DIR}/notepad.db" "PRAGMA integrity_check;" 2>/dev/null)"
   if [ "${RESULT}" != "ok" ]; then
@@ -128,8 +141,8 @@ if command -v sqlite3 >/dev/null 2>&1; then
   fi
 fi
 
-# 5. 只保留最近 3 份备份，防共享目录被备份文件撑爆
+# 6. 只保留最近 3 份备份，防共享目录被备份文件撑爆
 ls -1dt "${SHARE_ROOT}"/stickynote-personal-upgrade-backup.* 2>/dev/null | tail -n +4 | xargs -r rm -rf --
 
-echo "升级前备份完成：${BACKUP_DIR}（DB+data/upload+历史 upload+.jwt_secret，目录 700/文件 600）"
+echo "升级前备份完成：${BACKUP_DIR}（DB+data/upload+历史 upload+.jwt_secret+personal-network.json，目录 700/文件 600）"
 exit 0

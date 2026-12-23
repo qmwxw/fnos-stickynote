@@ -304,6 +304,27 @@ PYEOF
     else
       ok "wizard 默认端口统一为个人版 13390"
     fi
+    if [ -f "$TMP/cmd/personal_network_lib.sh" ] \
+       && grep -q 'personal-network.json' "$TMP/cmd/personal_network_lib.sh" \
+       && grep -q 'wizard_personal_network_mode' "$TMP/wizard/config" \
+       && grep -q 'wizard_personal_network_mode' "$TMP/wizard/install" \
+       && grep -q 'wizard_personal_trusted_cidrs' "$TMP/wizard/config" \
+       && grep -q 'wizard_personal_allowed_origins' "$TMP/wizard/config" \
+       && grep -q 'wizard_personal_trusted_proxies' "$TMP/wizard/config"; then
+      ok "网络访问配置向导字段与持久化辅助脚本随包分发"
+    else
+      fail "网络访问配置向导字段或 personal_network_lib.sh 缺失"
+    fi
+    if grep -q 'personal-network.json' "$TMP/cmd/upgrade_init" \
+       && grep -q 'personal-network.json' "$TMP/cmd/upgrade_callback" \
+       && [ -x "$TMP/cmd/config_callback" ] \
+       && grep -q 'MAIN}" stop' "$TMP/cmd/config_callback" \
+       && grep -q 'MAIN}" start' "$TMP/cmd/config_callback" \
+       && grep -q 'wizard_personal_network_mode' "$TMP/cmd/config_callback"; then
+      ok "升级备份/保留网络配置与 config_callback 重启逻辑已随包"
+    else
+      fail "升级网络配置备份/保留或 config_callback 逻辑缺失"
+    fi
     for hook in uninstall_init uninstall_callback; do
       if grep -q 'stickynote-personal' "$TMP/cmd/$hook" \
          && grep -q 'stickynote-personal-upgrade-backup' "$TMP/cmd/$hook" \

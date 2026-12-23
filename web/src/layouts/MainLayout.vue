@@ -197,6 +197,7 @@
                   </el-icon>关于
                 </el-dropdown-item>
                 <el-dropdown-item
+                  v-if="!auth.personalMode"
                   command="logout"
                   divided
                 >
@@ -288,6 +289,7 @@ async function handleUserCmd(cmd) {
   else if (cmd === 'admin-backup') router.push('/admin-backup')
   else if (cmd === 'about') showAbout() // v21.168：移动端「关于」，与侧边栏同一实现
   else if (cmd === 'logout') {
+    if (auth.personalMode) return
     // v21.108 P1-10：明示登出=全设备下线（后端 logout 递增 token_version 踢掉所有设备）
     const ok = await message.confirm('确定要退出登录吗？退出后该账号在**所有设备**上都会下线，需要重新登录。', {
       title: '提示',

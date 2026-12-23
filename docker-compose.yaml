@@ -1,16 +1,17 @@
 # 个人笔记（StickyNote Personal）Docker 备用部署。
 # 独立容器/端口 13390/数据卷 ./data，与官方 StickyNote（13389）并存互不冲突。
-# 安全边界：默认免登录，任何能访问该端口的人都可读写全部笔记；仅用于可信局域网、
-# 受控网关或 VPN，禁止直接映射到公网。需要登录/多用户模式时设置 PERSONAL_MODE=0。
+# 安全边界：默认免登录，任何能访问该端口的人都可读写全部笔记；默认「可信网络模式」，
+# 仅用于可信局域网、受控网关或 VPN，禁止直接映射到公网。
+# 网络访问配置持久化在 ./data/personal-network.json，可通过下方环境变量覆盖（见 README）。
 services:
   stickynote-personal:
     build:
       context: .
       args:
-        VERSION: ${STICKYNOTE_PERSONAL_VERSION:-2.7.6}
+        VERSION: ${STICKYNOTE_PERSONAL_VERSION:-2.7.7}
         BUILD_TIME: ${BUILD_TIME:-unknown}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
-    image: stickynote-personal:${STICKYNOTE_PERSONAL_VERSION:-2.7.6}
+    image: stickynote-personal:${STICKYNOTE_PERSONAL_VERSION:-2.7.7}
     container_name: stickynote-personal
     ports:
       - "13390:13390"
@@ -22,6 +23,13 @@ services:
       - DATA_DIR=/app/data
       # JWT_SECRET 留空即可：首次启动自动生成随机密钥并持久化到 data/.jwt_secret（0600）
       - TZ=Asia/Shanghai
+      # 网络访问控制（默认可信网络模式：RFC1918 / 100.64.0.0/10 / IPv6 私有与链路本地）
+      # - PERSONAL_NETWORK_MODE=trusted        # trusted（默认）或 all（全部来源放行，谨慎开启）
+      # - PERSONAL_TRUSTED_CIDRS=              # 额外可信 IP/CIDR，例如 2001:db8::/32,198.51.100.0/24
+      # - PERSONAL_ALLOWED_ORIGINS=            # 允许域名或 Origin，例如 https://notes.example.com
+      # - PERSONAL_TRUSTED_PROXIES=            # 显式可信反代地址/网段，例如 172.18.0.0/16
+      # - PERSONAL_ALLOW_LOOPBACK=1            # 仅本地测试允许回环直连
+      # 需要登录/多用户模式时设置 PERSONAL_MODE=0
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:13390/api/health || exit 1"]
       interval: 30s

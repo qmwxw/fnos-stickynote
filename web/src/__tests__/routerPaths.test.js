@@ -34,6 +34,10 @@ describe('路由扁平化（v2.1.3）', () => {
     expect(paths).toContain('profile')
   })
 
+  it('个人会话不可用错误页在路由表中', () => {
+    expect(paths).toContain('/personal-unavailable')
+  })
+
   it('管理后台五个页面均在路由表中（扁平命名）', () => {
     for (const p of ['admin-users', 'admin-logs', 'admin-configs', 'admin-limits', 'admin-backup']) {
       expect(paths, `缺少路由 ${p}`).toContain(p)

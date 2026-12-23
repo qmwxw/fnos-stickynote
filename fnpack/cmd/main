@@ -61,6 +61,7 @@ log_msg "端口：${wizard_app_port}；"
 log_msg "网关socket：${TRIM_APPDEST}/app.sock；"
 log_msg "web目录：${WEB_DIR}；"
 log_msg "数据目录：${DATA_DIR}；"
+log_msg "网络访问配置：${DATA_DIR}/personal-network.json；"
 log_msg "上传目录：${UPLOAD_DIR}；"
 log_msg "共享目录：${SHARE_DIRS_PARAM}；"
 

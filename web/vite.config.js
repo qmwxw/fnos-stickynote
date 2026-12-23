@@ -28,6 +28,8 @@ export default defineConfig(() => ({
     VitePWA({
       // v1.0.175 P0-A（v20 §120）：桌面构建不注入 Service Worker 注册脚本
       registerType: 'autoUpdate',
+      // 新版本构建后清理过期预缓存，避免旧资源长期滞留（网关子路径/PWA 更新）
+      cleanupOutdatedCaches: true,
       includeAssets: ['favicon.svg', 'favicon.png'],
       manifest: {
         name: 'Sticky note',

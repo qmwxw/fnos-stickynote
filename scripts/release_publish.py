@@ -6,9 +6,9 @@
 
 用法示例：
     python scripts/release_publish.py \
-      --repo qmwxw/fnos-stickynote --tag v2.7.6 \
-      --assets release/v2.7.6/stickynote-personal-v2.7.6-fnos-amd64.fpk \
-               release/v2.7.6/SHA256SUMS.txt
+      --repo qmwxw/fnos-stickynote --tag v2.7.7 \
+      --assets release/v2.7.7/stickynote-personal-v2.7.7-fnos-amd64.fpk \
+               release/v2.7.7/SHA256SUMS.txt
 
     python scripts/release_publish.py ... --publish
 

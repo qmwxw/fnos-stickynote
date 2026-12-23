@@ -1,2 +1,3 @@
 #!/bin/bash
+# 配置变更前预检：不修改现有配置。真正的校验、原子写入和按需重启在 config_callback 中完成。
 exit 0

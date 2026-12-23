@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"stickynote/auth"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 type mcpRPCError struct {
@@ -173,7 +173,7 @@ func TestPersonalAccessAndOriginPolicy(t *testing.T) {
 	})
 	t.Run("gateway marker", func(t *testing.T) {
 		c, _ := personalTestContext(http.MethodGet, "http://notes.local/api/notes", "203.0.113.9:1234")
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), gatewayContextKey{}, true))
+		c.Request = personalpolicy.WithGatewayRequest(c.Request)
 		if !personalAccessAllowed(c) {
 			t.Fatal("gateway request should be allowed")
 		}

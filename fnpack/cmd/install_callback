@@ -1,6 +1,14 @@
 #!/bin/bash
-# 安装回调：留空是有意为之。
-# 后端二进制启动时会自动完成初始化（创建数据目录、建库建表、迁移 schema、
-# 持久化 JWT 密钥），无需在安装阶段做任何动作。
-# 端口合法性由 wizard 表单正则（1024-65535）与 cmd/main 二次校验双重保证。
+# 安装回调：首次安装时把网络访问设置持久化到数据目录；已有配置永不覆盖。
+# 后端首次启动会自动建库、建表、初始化稳定个人账号和 JWT 密钥。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=personal_network_lib.sh
+. "${SCRIPT_DIR}/personal_network_lib.sh"
+
+DEST="$(personal_network_config_path)"
+if [ ! -f "${DEST}" ]; then
+  write_personal_network_config || exit 1
+fi
 exit 0

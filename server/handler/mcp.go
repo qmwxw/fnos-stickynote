@@ -36,9 +36,9 @@ func MCP(c *gin.Context) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
-	user, status, msg := currentPersonalUser(c)
+	user, status, msg, code := currentPersonalUserWithCode(c)
 	if status != http.StatusOK {
-		c.JSON(status, gin.H{"error": msg})
+		c.JSON(status, gin.H{"error": msg, "code": code})
 		return
 	}
 	uid := user.ID
@@ -147,7 +147,11 @@ func MCP(c *gin.Context) {
 		if p.ProtocolVersion == "2025-06-18" || p.ProtocolVersion == "2025-11-25" || p.ProtocolVersion == "2025-03-26" {
 			version = p.ProtocolVersion
 		}
-		reply(gin.H{"protocolVersion": version, "capabilities": gin.H{"tools": gin.H{}}, "serverInfo": gin.H{"name": "stickynote-personal", "version": "2.7.6"}})
+		serverVersion := Version
+		if serverVersion == "" {
+			serverVersion = "dev"
+		}
+		reply(gin.H{"protocolVersion": version, "capabilities": gin.H{"tools": gin.H{}}, "serverInfo": gin.H{"name": "stickynote-personal", "version": serverVersion}})
 	case "ping":
 		reply(gin.H{})
 	case "tools/list":

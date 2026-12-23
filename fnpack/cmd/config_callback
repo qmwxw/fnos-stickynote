@@ -1,5 +1,35 @@
 #!/bin/bash
-# 配置变更回调：留空是有意为之。
-# 当前可配项仅应用端口；端口变更由 fnOS 重启应用生效（cmd/main 启动时读取
-# wizard_app_port 并做范围校验），无需在此额外处理。
+# 配置变更回调：先严格校验并原子写入持久化网络配置，再在应用原本运行时
+# 停止旧进程并启动新进程，确保新配置（端口/网络模式/可信网段/域名/反代）立即生效。
+# 写入失败不会破坏旧配置，也不会停止正在运行的服务。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=personal_network_lib.sh
+. "${SCRIPT_DIR}/personal_network_lib.sh"
+
+MAIN="${SCRIPT_DIR}/main"
+was_running=0
+if [ -x "${MAIN}" ] && "${MAIN}" status >/dev/null 2>&1; then
+  was_running=1
+fi
+
+# 升级向导只提交端口字段时保留已有网络访问配置，避免以默认值覆盖用户设置
+network_cfg="${TRIM_PKGVAR:-}/data/personal-network.json"
+if [ -z "${wizard_personal_network_mode:-}" ] && [ -f "${network_cfg}" ]; then
+  echo "保留已有网络访问配置：${network_cfg}"
+else
+  write_personal_network_config || exit 1
+fi
+
+if [ "${was_running}" = "1" ]; then
+  if ! "${MAIN}" stop >/dev/null 2>&1; then
+    echo "错误：旧进程停止失败，新配置尚未生效" >&2
+    exit 1
+  fi
+  if ! "${MAIN}" start >/dev/null 2>&1; then
+    echo "错误：应用重启失败，请检查端口占用与 info.log" >&2
+    exit 1
+  fi
+fi
 exit 0

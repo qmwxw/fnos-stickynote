@@ -92,6 +92,7 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// v21.93 P1：DB 就绪后再初始化登录防爆破——此前该动作挂在 handler 包级 init()
 	// 中，执行早于 database.Init，导致「从 DB 恢复未过期失败记录」从未真正执行。
 	handler.InitLoginGuard()
+	handler.ConfigurePersonalNetwork(cfg.DataDir)
 	handler.InitPersonalAccount()
 
 	// v21.101：启动期一次性排序自愈——历史「移动至顶部」缺陷可能留下重复 sort_order，

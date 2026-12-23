@@ -14,8 +14,12 @@ import tempfile
 import time
 import urllib.parse
 
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(ROOT_DIR, "VERSION"), encoding="utf-8") as _vf:
+    REPO_VERSION = _vf.read().strip()
+
 BIN = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "release", "2.7.6", "sticky-note"
+    ROOT_DIR, "release", REPO_VERSION, "sticky-note"
 )
 WEB = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "dist"
@@ -117,9 +121,12 @@ def start_server(data_dir, env_overrides=None, socket_path=""):
     PORT = free_port()
     BASE = f"127.0.0.1:{PORT}"
     env = dict(os.environ)
-    for k in ("JWT_SECRET", "PERSONAL_MODE", "AUTH_MODE", "PERSONAL_USER_ID",
-              "PERSONAL_ALLOW_LOOPBACK", "PERSONAL_TRUSTED_CIDRS", "LOCAL_AUTH_CIDRS", "TRIM_APPDEST"):
-        env.pop(k, None)
+    for k in list(env.keys()):
+        if k.startswith("wizard_personal_") or k.startswith("PERSONAL_") or k in (
+            "JWT_SECRET", "PERSONAL_MODE", "AUTH_MODE", "LOCAL_AUTH_CIDRS", "TRUSTED_PROXIES",
+            "TRIM_APPDEST", "TRIM_PKGVAR", "TRIM_DATA_SHARE_PATHS", "COOKIE_SECURE",
+        ):
+            env.pop(k, None)
     env["NOTEPAD_DISABLE_RATE_LIMIT"] = "1"
     if env_overrides:
         env.update(env_overrides)
@@ -252,6 +259,23 @@ def phase_personal_full():
         s, _, _, _, _ = request("POST", "/mcp", body={"jsonrpc": "2.0", "id": 1, "method": "ping"},
                                 headers={"Sec-Fetch-Site": "cross-site"})
         check("跨站 MCP 被拒绝 403", s == 403, f"status={s}")
+
+        fnos_headers = {
+            "Host": "localhost",
+            "Origin": "https://author.fnos.net",
+            "Sec-Fetch-Site": "same-origin",
+            "X-Forwarded-Proto": "https",
+        }
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=fnos_headers)
+        check("普通 TCP 伪造飞牛网关同源头被拒绝 403",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+        spoof_headers = dict(fnos_headers, **{
+            "X-Gateway": "1", "X-FnOS-Gateway": "true", "X-Fnos-Gateway": "1",
+            "X-Forwarded-For": "100.95.143.49", "X-Forwarded-Host": "author.fnos.net",
+        })
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=spoof_headers)
+        check("伪造网关/转发 HTTP Header 不能绕过校验",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
 
         # 文件夹 / 标签 / 笔记 / 历史 / 回收站 / 批量
         s, folder, _, _, _ = auth_json("POST", "/api/folders", token, {"name": "工作"})
@@ -438,7 +462,7 @@ def phase_personal_full():
             info = (j or {}).get("result", {}).get("serverInfo", {})
             check(f"MCP initialize 协商 {proto}",
                   s == 200 and (j or {}).get("result", {}).get("protocolVersion") == proto
-                  and info.get("name") == "stickynote-personal" and info.get("version") == "2.7.6",
+                  and info.get("name") == "stickynote-personal" and info.get("version") == REPO_VERSION,
                   f"status={s} body={j}")
             check("MCP 响应 no-store", "no-store" in (hdrs.get("cache-control") or ""), str(hdrs.get("cache-control")))
 
@@ -652,9 +676,25 @@ def phase_loopback_and_gateway():
         token = (j or {}).get("access_token")
         s, j, _, _, _ = auth_get("/api/notes", token, unix=sock_path)
         check("经网关 unix socket 访问笔记 200", s == 200, f"status={s} body={str(j)[:160]}")
-        s, j, _, _, _ = mcp_call("tools/list", None, 3, unix=sock_path)
-        check("经网关 unix socket 访问 MCP 200",
+        fnos_headers = {
+            "Host": "localhost",
+            "Origin": "https://author.fnos.net",
+            "Sec-Fetch-Site": "same-origin",
+            "X-Forwarded-Proto": "https",
+        }
+        s, j, headers_gw, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=fnos_headers, unix=sock_path)
+        check("飞牛真实网关形态（Host localhost / Origin author.fnos.net / same-origin）免登录 200",
+              s == 200 and j.get("enabled") is True, f"status={s} body={str(j)[:160]}")
+        check("网关 HTTPS 转发（X-Forwarded-Proto=https）Cookie 带 Secure",
+              "secure" in (headers_gw.get("set-cookie") or "").lower(), str(headers_gw.get("set-cookie")))
+        s, j, _, _, _ = mcp_call("tools/list", None, 3, unix=sock_path,
+                                 headers={"Host": "localhost", "Origin": "https://author.fnos.net",
+                                          "Sec-Fetch-Site": "same-origin"})
+        check("经飞牛网关访问 MCP 200",
               s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 32, f"status={s}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, unix=sock_path,
+                                headers={"Host": "localhost", "Origin": "https://evil.example"})
+        check("网关无同源元数据的外域 Origin 仍被拒绝", s == 403, f"status={s} body={j}")
         s, j, _, _, _ = mcp_call("ping", None, 4, unix=sock_path, headers={"Origin": "http://evil.example"})
         check("网关通道仍拒绝跨域浏览器 Origin", s == 403, f"status={s} body={j}")
     finally:
@@ -767,6 +807,276 @@ def phase_standard_and_existing_db_compat():
     print("  [compat] 既有单用户账号 ID =", legacy_user_id, "第二用户 ID =", second_user_id)
 
 
+def write_network_config_cli(path, *args):
+    return subprocess.run([BIN, "write-personal-network", path, *args],
+                          capture_output=True, text=True)
+
+
+def phase_network_modes_and_config():
+    print("== 4. 网络访问模式、可信代理、自定义域名与配置热加载 ==")
+    data_dir = tempfile.mkdtemp(prefix="sn-personal-policy-")
+    proc = log = None
+    try:
+        proc, log = start_server(data_dir, {"PERSONAL_ALLOW_LOOPBACK": "1"})
+        origin = f"http://127.0.0.1:{PORT}"
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"})
+        check("可信模式同源直连允许", s == 200 and j.get("enabled") is True, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Host": "evil.example.com", "Origin": "http://evil.example.com"})
+        check("未配置域名被 DNS Rebinding 防护拒绝",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Origin": origin, "Sec-Fetch-Site": "cross-site"})
+        check("同源但 Sec-Fetch-Site=cross-site 仍拒绝 403", s == 403, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Origin": "null"})
+        check("Origin: null 被拒绝 403", s == 403, f"status={s} body={j}")
+        stop_server(proc, log)
+        proc = log = None
+
+        proc, log = start_server(data_dir, {"PERSONAL_NETWORK_MODE": "all"})
+        s, j, _, _, _ = personal_session()
+        check("全部来源放行模式回环免配置即可访问", s == 200 and j.get("enabled") is True, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Host": "localhost", "Origin": "https://author.fnos.net",
+                                         "Sec-Fetch-Site": "same-origin"})
+        check("全部来源放行仍拒绝未授权域名/Origin 组合", s == 403, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Origin": f"http://127.0.0.1:{PORT}", "Sec-Fetch-Site": "cross-site"})
+        check("全部来源放行仍拒绝跨站请求", s == 403, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Host": "evil.example.com", "Origin": "http://evil.example.com"})
+        check("全部来源放行仍拒绝 DNS Rebinding",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+        s, j, _, _, _ = mcp_call("ping", None, 5, headers={"Sec-Fetch-Site": "cross-site"})
+        check("全部来源放行下 /mcp 仍拒绝跨站", s == 403, f"status={s} body={j}")
+        stop_server(proc, log)
+        proc = log = None
+
+        cfg = os.path.join(data_dir, "personal-network.json")
+        r = write_network_config_cli(
+            cfg, "--mode", "trusted",
+            "--trusted-cidrs", "100.64.0.0/10,2001:db8:abcd::/48,198.51.100.0/24",
+            "--allowed-origins", "https://notes.example.com,notes2.example.org",
+            "--trusted-proxies", "127.0.0.1/32,::1/128",
+            "--allow-loopback=false",
+        )
+        check("配置写入命令严格校验并生成持久化文件", r.returncode == 0 and os.path.isfile(cfg), r.stderr)
+        try:
+            file_mode = os.stat(cfg).st_mode & 0o777
+        except OSError:
+            file_mode = 0
+        check("持久化配置文件权限为 600", file_mode == 0o600, oct(file_mode))
+        old_bytes = open(cfg, "rb").read()
+        r = write_network_config_cli(cfg, "--mode", "trusted", "--allowed-origins", "*")
+        check("非法配置写入失败且保留原配置",
+              r.returncode != 0 and open(cfg, "rb").read() == old_bytes, f"rc={r.returncode} {r.stderr}")
+
+        proc, log = start_server(data_dir)
+        s, j, _, _, _ = personal_session()
+        check("可信模式默认拒绝回环直连（即使已配置可信代理）",
+              s == 403 and j.get("code") == "personal_network_forbidden", f"status={s} body={j}")
+        vpn_headers = {
+            "Host": "localhost",
+            "Origin": "https://notes.example.com",
+            "Sec-Fetch-Site": "same-origin",
+            "X-Forwarded-For": "100.95.143.49",
+            "X-Forwarded-Host": "notes.example.com",
+            "X-Forwarded-Proto": "https",
+        }
+        s, j, hdrs, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=vpn_headers)
+        check("VPN/共享网段 100.64.0.0/10 经可信反代免登录 200",
+              s == 200 and j.get("enabled") is True, f"status={s} body={j}")
+        check("可信反代 HTTPS 转发 Cookie 带 Secure",
+              "secure" in (hdrs.get("set-cookie") or "").lower(), str(hdrs.get("set-cookie")))
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=dict(
+            vpn_headers, **{"X-Forwarded-For": "2001:db8:abcd::5"}))
+        check("自定义 IPv6 可信网段放行", s == 200, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=dict(
+            vpn_headers, **{"X-Forwarded-For": "2001:db8:ffff::5"}))
+        check("非可信 IPv6 来源按配置拒绝",
+              s == 403 and j.get("code") == "personal_network_forbidden", f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=dict(
+            vpn_headers, **{"X-Forwarded-For": "203.0.113.9"}))
+        check("非可信公网 IPv4 来源按配置拒绝",
+              s == 403 and j.get("code") == "personal_network_forbidden", f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=dict(
+            vpn_headers, **{"X-Forwarded-For": "100.95.143.49, not-an-ip"}))
+        check("畸形转发链 fail-closed 拒绝", s == 403, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers=dict(
+            vpn_headers, **{"Origin": "https://evil.example.com"}))
+        check("可信反代下外域 Origin 仍被拒绝", s == 403, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, headers={
+            "Host": "notes2.example.org",
+            "Origin": "http://notes2.example.org",
+            "X-Forwarded-For": "198.51.100.7",
+        })
+        check("自定义允许域名直连访问正常", s == 200, f"status={s} body={j}")
+        s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={},
+                                headers={"Host": "evil.example.com", "Origin": "http://evil.example.com",
+                                         "X-Forwarded-For": "198.51.100.7"})
+        check("即使来源 IP 可信，未允许域名仍被防重绑定拒绝",
+              s == 403 and j.get("code") == "personal_origin_rejected", f"status={s} body={j}")
+        s, j, _, _, _ = mcp_call("tools/list", None, 6, headers=dict(vpn_headers, **{
+            "Host": "notes.example.com", "Origin": "https://notes.example.com", "Sec-Fetch-Site": "same-origin"
+        }))
+        check("可信反代与自定义域名下 MCP 可用",
+              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 32, f"status={s} body={str(j)[:200]}")
+
+        r = write_network_config_cli(cfg, "--mode", "all", "--allow-loopback=false")
+        check("运行中切换为全部来源放行模式写入成功", r.returncode == 0, r.stderr)
+        s, j, _, _, _ = personal_session()
+        check("配置热加载：无需重启切换 all 后回环访问生效", s == 200 and j.get("enabled") is True, f"status={s} body={j}")
+        r = write_network_config_cli(cfg, "--mode", "trusted", "--allow-loopback=false")
+        check("运行中切回可信模式写入成功", r.returncode == 0, r.stderr)
+        s, j, _, _, _ = personal_session()
+        check("配置热加载：切回 trusted 后回环再次被拒绝",
+              s == 403 and j.get("code") == "personal_network_forbidden", f"status={s} body={j}")
+        stop_server(proc, log)
+        proc = log = None
+
+        r = write_network_config_cli(cfg, "--mode", "all", "--allow-loopback=false")
+        proc, log = start_server(data_dir, {"PERSONAL_NETWORK_MODE": "trusted"})
+        s, j, _, _, _ = personal_session()
+        check("环境变量优先级高于持久化配置文件",
+              r.returncode == 0 and s == 403 and j.get("code") == "personal_network_forbidden",
+              f"status={s} body={j}")
+        stop_server(proc, log)
+        proc = log = None
+    finally:
+        if proc:
+            stop_server(proc, log)
+        shutil.rmtree(data_dir, ignore_errors=True)
+
+
+def phase_fpk_config_lifecycle():
+    print("== 5. FPK 配置回调、重启语义与升级备份保留 ==")
+    root = tempfile.mkdtemp(prefix="sn-fpk-lifecycle-")
+    try:
+        var_dir = os.path.join(root, "var")
+        data_dir = os.path.join(var_dir, "data")
+        share_root = os.path.join(root, "share")
+        appdest = os.path.join(root, "appdest")
+        server_bin_dir = os.path.join(appdest, "server")
+        cmd_dir = os.path.join(root, "cmd")
+        for d in (data_dir, os.path.join(data_dir, "upload"), os.path.join(var_dir, "upload"),
+                  share_root, server_bin_dir, cmd_dir):
+            os.makedirs(d, exist_ok=True)
+        os.symlink(os.path.abspath(BIN), os.path.join(server_bin_dir, "sticky-note"))
+        for name in ("config_callback", "personal_network_lib.sh"):
+            shutil.copy2(os.path.join(ROOT_DIR, "fnpack", "cmd", name), os.path.join(cmd_dir, name))
+        os.chmod(os.path.join(cmd_dir, "config_callback"), 0o755)
+
+        # 构造升级前数据与网络配置
+        db_path = os.path.join(data_dir, "notepad.db")
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("CREATE TABLE t(x INTEGER)")
+            conn.execute("INSERT INTO t(x) VALUES (42)")
+            conn.commit()
+        finally:
+            conn.close()
+        with open(os.path.join(data_dir, "upload", "a.txt"), "w") as f:
+            f.write("attachment-a")
+        with open(os.path.join(var_dir, "upload", "hist.txt"), "w") as f:
+            f.write("attachment-hist")
+        with open(os.path.join(data_dir, ".jwt_secret"), "w") as f:
+            f.write("secret-test")
+        cfg = os.path.join(data_dir, "personal-network.json")
+        r = write_network_config_cli(
+            cfg, "--mode", "trusted", "--trusted-cidrs", "100.64.0.0/10,10.9.0.0/16",
+            "--allowed-origins", "https://notes.example.com", "--trusted-proxies", "127.0.0.1",
+        )
+        check("准备升级前网络配置", r.returncode == 0, r.stderr)
+        cfg_bytes = open(cfg, "rb").read()
+
+        base_env = {k: v for k, v in os.environ.items()
+                    if not (k.startswith("wizard_personal_") or k.startswith("PERSONAL_"))}
+        base_env.update({
+            "TRIM_PKGVAR": var_dir,
+            "TRIM_DATA_SHARE_PATHS": share_root,
+            "TRIM_APPDEST": appdest,
+        })
+        r = subprocess.run(["bash", os.path.join(ROOT_DIR, "fnpack", "cmd", "upgrade_init")],
+                           env=base_env, capture_output=True, text=True)
+        backups = sorted(
+            os.path.join(share_root, d) for d in os.listdir(share_root)
+            if d.startswith("stickynote-personal-upgrade-backup.")
+        )
+        backup_files = set(os.listdir(backups[-1])) if backups else set()
+        check("upgrade_init 备份 DB/附件/历史 upload/.jwt_secret/personal-network.json",
+              r.returncode == 0 and backups and {"notepad.db", "data-upload", "upload",
+                                                 ".jwt_secret", "personal-network.json"} <= backup_files,
+              f"rc={r.returncode} files={backup_files} stderr={r.stderr[:200]}")
+        backup_cfg_ok = bool(backups) and open(
+            os.path.join(backups[-1], "personal-network.json"), "rb").read() == cfg_bytes
+        check("升级前备份的网络配置内容一致", backup_cfg_ok,
+              str(backups[-1]) if backups else "no backup dir")
+
+        r = subprocess.run(["bash", os.path.join(ROOT_DIR, "fnpack", "cmd", "upgrade_callback")],
+                           env=base_env, capture_output=True, text=True)
+        check("upgrade_callback 不覆盖已有网络配置",
+              r.returncode == 0 and open(cfg, "rb").read() == cfg_bytes,
+              f"rc={r.returncode} stderr={r.stderr[:200]}")
+
+        # config_callback：模拟 wizard 只提交端口字段（无 wizard_personal_network_mode）
+        main_log = os.path.join(root, "main.log")
+        main_path = os.path.join(cmd_dir, "main")
+        with open(main_path, "w") as f:
+            f.write('#!/bin/bash\necho "$1" >> "${FAKE_MAIN_LOG}"\nexit 0\n')
+        os.chmod(main_path, 0o755)
+        cb_env = dict(base_env, FAKE_MAIN_LOG=main_log)
+        r = subprocess.run(["bash", os.path.join(cmd_dir, "config_callback")],
+                           env=cb_env, capture_output=True, text=True)
+        check("config_callback 无网络字段时保留已有配置",
+              r.returncode == 0 and open(cfg, "rb").read() == cfg_bytes,
+              f"rc={r.returncode} stderr={r.stderr[:200]}")
+        calls = open(main_log).read().split() if os.path.exists(main_log) else []
+        check("保留已有配置并按配置回调重启服务", calls == ["status", "stop", "start"], str(calls))
+
+        # 配置修改：严格写入并 stop/start
+        os.remove(main_log) if os.path.exists(main_log) else None
+        update_env = dict(cb_env, **{
+            "wizard_personal_network_mode": "trusted",
+            "wizard_personal_trusted_cidrs": "100.64.0.0/10,2001:db8::/32",
+            "wizard_personal_allowed_origins": "https://notes.example.com,notes2.example.org",
+            "wizard_personal_trusted_proxies": "127.0.0.1",
+        })
+        r = subprocess.run(["bash", os.path.join(cmd_dir, "config_callback")],
+                           env=update_env, capture_output=True, text=True)
+        saved = json.load(open(cfg)) if os.path.isfile(cfg) else {}
+        calls = open(main_log).read().split() if os.path.exists(main_log) else []
+        check("config_callback 校验保存配置并重启服务",
+              r.returncode == 0 and saved.get("mode") == "trusted"
+              and "2001:db8::/32" in saved.get("trusted_cidrs", "")
+              and calls == ["status", "stop", "start"], f"rc={r.returncode} calls={calls} saved={saved}")
+        good_bytes = open(cfg, "rb").read()
+
+        os.remove(main_log) if os.path.exists(main_log) else None
+        bad_env = dict(update_env, wizard_personal_allowed_origins="*")
+        r = subprocess.run(["bash", os.path.join(cmd_dir, "config_callback")],
+                           env=bad_env, capture_output=True, text=True)
+        calls = open(main_log).read().split() if os.path.exists(main_log) else []
+        check("config_callback 非法配置失败且不覆盖/不重启",
+              r.returncode != 0 and open(cfg, "rb").read() == good_bytes and "stop" not in calls,
+              f"rc={r.returncode} calls={calls} stderr={r.stderr[:200]}")
+
+        all_env = dict(update_env, wizard_personal_network_mode="all",
+                       wizard_personal_trusted_cidrs="", wizard_personal_allowed_origins="",
+                       wizard_personal_trusted_proxies="")
+        r = subprocess.run(["bash", os.path.join(cmd_dir, "config_callback")],
+                           env=all_env, capture_output=True, text=True)
+        saved = json.load(open(cfg)) if os.path.isfile(cfg) else {}
+        check("config_callback 可切换为全部来源放行模式",
+              r.returncode == 0 and saved.get("mode") == "all" and saved.get("allowed_origins") == "",
+              f"rc={r.returncode} saved={saved} stderr={r.stderr[:200]}")
+        check("配置写入保持 600 权限", (os.stat(cfg).st_mode & 0o777) == 0o600,
+              oct(os.stat(cfg).st_mode & 0o777))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     if not os.path.isfile(BIN):
         print(f"binary not found: {BIN}")
@@ -775,6 +1085,8 @@ def main():
     shutil.rmtree(d1, ignore_errors=True)
     phase_loopback_and_gateway()
     phase_standard_and_existing_db_compat()
+    phase_network_modes_and_config()
+    phase_fpk_config_lifecycle()
     print(f"\nPersonal smoke result: PASS={len(passed)} FAIL={len(failed)}")
     if failed:
         for name in failed:

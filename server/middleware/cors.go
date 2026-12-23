@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"stickynote/logger"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 // CORS（v18 收紧）：前后端本就同源部署（SPA 由同一进程服务），
@@ -67,7 +67,7 @@ var originsLoader = allowedCorsOrigins
 func CORS() gin.HandlerFunc {
 	cc := cors.New(cors.Config{
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Folder-Grants"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Folder-Grants", "X-Personal-Session"},
 		ExposeHeaders:    []string{"Content-Length"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
@@ -79,7 +79,7 @@ func CORS() gin.HandlerFunc {
 				// P10：* 配置不再放行任意来源（防"任意来源+凭据"），仅告警提示
 				return false
 			}
-			return origins[strings.ToLower(origin)]
+			return origins[strings.ToLower(origin)] || personalpolicy.OriginAllowedByConfig(origin)
 		},
 	})
 	return func(c *gin.Context) {
@@ -114,22 +114,24 @@ func CORS() gin.HandlerFunc {
 		origin := c.GetHeader("Origin")
 		if origin != "" {
 			origins, all := originsLoader()
-			if !all && origins[strings.ToLower(origin)] {
+			if !all && (origins[strings.ToLower(origin)] || personalpolicy.OriginAllowedByConfig(origin)) {
 				cc(c)
 				return
 			}
 		}
 
-		// 方案 B 诊断：Origin host 与 Host host 失配时记一条画像（5s 节流防刷屏）。
-		// 用途：安卓中继形态的实锤取证——验证「WebView 请求头形态」推断，
-		// 并区分 403 来自应用层（本中间件已放行，不可能再发）还是网关层。
+		// 方案 B 诊断：与个人模式共用同一 Origin/CSRF/DNS Rebinding 判定，
+		// 仅在策略拒绝时节流记一条画像（5s）。
 		if origin != "" && diagnoseAllow() {
-			if u, err := url.Parse(origin); err == nil && u.Host != "" &&
-				!strings.EqualFold(u.Hostname(), hostnameOnly(c.Request.Host)) {
+			verdict := personalpolicy.EvaluateOrigin(c.Request)
+			if !verdict.Allowed {
 				logger.InfoS("cors-origin-mismatch",
 					"path", p,
+					"reason", verdict.Reason,
+					"gateway", verdict.Gateway,
 					"origin", origin,
 					"host", c.Request.Host,
+					"effective_host", verdict.EffectiveHost,
 					"referer", c.GetHeader("Referer"),
 					"sec_fetch_site", c.GetHeader("Sec-Fetch-Site"),
 					"ua", truncateUA(c.GetHeader("User-Agent")))

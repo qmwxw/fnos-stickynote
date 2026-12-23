@@ -108,9 +108,9 @@ def selftest() -> int:
             except SystemExit as e:
                 failures.append(f"{desc}: 预期成功却失败: {e}")
 
-    good = dict(version="2.7.6", tag="v2.7.6", commit="a" * 40,
-                fpk_name="stickynote-personal-v2.7.6-fnos-amd64.fpk",
-                tar_name="sticky-note-2.7.6-linux-amd64.tar.gz")
+    good = dict(version="2.7.7", tag="v2.7.7", commit="a" * 40,
+                fpk_name="stickynote-personal-v2.7.7-fnos-amd64.fpk",
+                tar_name="sticky-note-2.7.7-linux-amd64.tar.gz")
 
     expect_ok("正常路径", present=list(good[k] for k in ("fpk_name", "tar_name")), **good)
     expect_fail("缺 fpk 资产", present=[good["tar_name"]], **good)

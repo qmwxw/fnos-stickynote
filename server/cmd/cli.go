@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"database/sql"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"stickynote/config"
 	"stickynote/database"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 func ExecuteCLI(args []string) {
@@ -43,6 +45,12 @@ func ExecuteCLI(args []string) {
 	switch args[0] {
 	case "backup", "verify-backup", "restore-backup":
 		os.Exit(runBackupCLI(args))
+	case "validate-personal-network":
+		validatePersonalNetworkCLI(args[1:])
+		return
+	case "write-personal-network":
+		writePersonalNetworkCLI(args[1:])
+		return
 	}
 
 	cfg := config.Load(0, "", "", "", "")
@@ -75,6 +83,54 @@ func printUsage() {
 	fmt.Println("  sticky-note backup <out.snbak> [source.db]   Create an encrypted backup archive (WebDAV-independent)")
 	fmt.Println("  sticky-note verify-backup <in.snbak>         Verify an encrypted archive (GCM+hash+integrity, read-only)")
 	fmt.Println("  sticky-note restore-backup <in.snbak> <dir>  Verify+extract archive to <dir> (does NOT overwrite live data)")
+	fmt.Println("  sticky-note validate-personal-network <file> Validate a personal-network.json file")
+	fmt.Println("  sticky-note write-personal-network <file> [--mode trusted|all] [--trusted-cidrs list] [--allowed-origins list] [--trusted-proxies list] [--allow-loopback]")
+}
+
+func validatePersonalNetworkCLI(args []string) {
+	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
+		fmt.Fprintln(os.Stderr, "Usage: sticky-note validate-personal-network <file>")
+		os.Exit(2)
+	}
+	if err := personalpolicy.ValidateConfigFile(args[0]); err != nil {
+		fmt.Fprintf(os.Stderr, "Invalid personal network config: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println("OK")
+}
+
+func writePersonalNetworkCLI(args []string) {
+	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
+		fmt.Fprintln(os.Stderr, "Usage: sticky-note write-personal-network <file> [flags]")
+		os.Exit(2)
+	}
+	out := strings.TrimSpace(args[0])
+	fs := flag.NewFlagSet("write-personal-network", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	mode := fs.String("mode", "trusted", "trusted or all")
+	trusted := fs.String("trusted-cidrs", "", "comma/space separated IPs or CIDRs")
+	origins := fs.String("allowed-origins", "", "comma/space separated domains or origins")
+	proxies := fs.String("trusted-proxies", "", "comma/space separated proxy IPs or CIDRs")
+	allowLoopback := fs.Bool("allow-loopback", false, "allow loopback clients")
+	if err := fs.Parse(args[1:]); err != nil {
+		os.Exit(2)
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", fs.Args())
+		os.Exit(2)
+	}
+	err := personalpolicy.WriteConfigFile(out, personalpolicy.ConfigInput{
+		Mode:           *mode,
+		TrustedCIDRs:   *trusted,
+		AllowedOrigins: *origins,
+		TrustedProxies: *proxies,
+		AllowLoopback:  *allowLoopback,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Invalid personal network config: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Wrote personal network config: %s\n", out)
 }
 
 // backupDB 生成 SQLite 一致性单文件快照（v21.95 H-03'，审计 P2）。

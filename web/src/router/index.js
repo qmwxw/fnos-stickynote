@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, LOGGED_OUT_KEY } from '@/stores/auth'
-import { getSetupStatus, getPersonalSession } from '@/api/auth'
+import { getSetupStatus } from '@/api/auth'
 import { message } from '@/utils/message'
 import { detectBase } from '@/utils/appBase'
 
@@ -25,6 +25,13 @@ const routes = [
     path: '/share',
     name: 'Share',
     component: () => import('@/views/ShareView.vue')
+  },
+  {
+    // 个人模式初始化失败（网络来源受限/来源校验失败/服务不可用/账号异常）的明确错误与重试页；
+    // 单段路由，兼容飞牛网关子路径，不显示传统登录或注册表单。
+    path: '/personal-unavailable',
+    name: 'PersonalUnavailable',
+    component: () => import('@/views/PersonalUnavailableView.vue')
   },
   {
     path: '/',
@@ -123,27 +130,42 @@ const router = createRouter({
 
 // 自动登录恢复每次应用加载只尝试一次（避免每次导航都请求 refresh）
 let refreshAttempted = false
-let personalAttempted = false
 
 router.beforeEach(async (to, from, next) => {
   const auth = useAuthStore()
 
-  if (!auth.isAuthenticated && !personalAttempted && to.name !== "Share") {
-    personalAttempted = true
-    try {
-      const { data } = await getPersonalSession()
-      if (data.enabled && data.user) {
-        auth.setPersonalMode(true)
-        auth.setAuth({ access: data.access_token, refresh: data.refresh_token }, data.user)
-      } else if (data.enabled === false && !data.error) {
-        auth.setPersonalMode(false)
+  if (to.name !== 'Share') {
+    // 个人模式默认开启：首屏自动建立个人会话，不要求注册/登录/输入密码。
+    // 错误由 store 分类保存（来源受限、域名/同源校验、账号异常、服务连接失败），
+    // 通过 /personal-unavailable 展示并重试；仅后端明确关闭个人模式才进入标准登录。
+    if (!auth.isAuthenticated && !auth.hasPersonalError) {
+      await auth.initPersonalSession()
+    }
+
+    if (!auth.isAuthenticated && auth.hasPersonalError) {
+      if (to.name !== 'PersonalUnavailable') {
+        const query = to.fullPath && to.fullPath !== '/' ? { from: to.fullPath } : {}
+        next({ name: 'PersonalUnavailable', query })
+        return
       }
-    } catch (e) {
-      if (e.response?.status === 403) {
-        auth.setPersonalMode(false)
+      next()
+      return
+    }
+
+    if (to.name === 'PersonalUnavailable') {
+      if (auth.isAuthenticated) {
+        next('/')
+      } else if (auth.personalMode === false) {
+        next('/login')
       } else {
-        console.error("Personal session unavailable", e)
+        next()
       }
+      return
+    }
+
+    if ((to.name === 'Login' || to.name === 'Register' || to.name === 'ForgotPassword') && auth.personalMode !== false) {
+      next(auth.isAuthenticated ? '/' : '/personal-unavailable')
+      return
     }
   }
 
@@ -176,7 +198,7 @@ router.beforeEach(async (to, from, next) => {
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
-    next('/login')
+    next(auth.personalMode === false ? '/login' : '/personal-unavailable')
   } else if (to.meta.requiresAdmin && !auth.isAdmin) {
     // v21.107 P2-14：非管理员进后台不再静默弹回首页（此前表现为"点了没反应"）
     message.error('该页面需要管理员权限')

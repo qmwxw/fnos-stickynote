@@ -3,6 +3,13 @@ import { ref, computed } from 'vue'
 import api, { setTokens, clearTokens, refreshSession } from '../api/request'
 import { readJSON, writeJSON } from '../utils/storage'
 import { clearGrants } from '../utils/folderGrants'
+import { getPersonalSession } from '../api/auth'
+import {
+  classifyPersonalError,
+  classifyPersonalResponse,
+  savePersonalError,
+  clearPersonalError
+} from '../utils/personalError'
 
 // 双通道认证（见 api/request.js）：cookie 为主、Authorization 头兜底。
 // localStorage 中的 user / userId 为非敏感展示数据；token 存储遵循"记住我"语义。
@@ -17,10 +24,15 @@ export const useAuthStore = defineStore('auth', () => {
   // 会让本store 初始化中断 → 根组件渲染中断 → 纯白屏（2026-10-08 绿色版实证）。
   // readJSON 对毒值/非法 JSON 一律清键并回落 null，见 utils/storage.js。
   const user = ref(readJSON('user'))
-  const personalMode = ref(readJSON('personal_mode') === true)
+  const storedPersonalMode = readJSON('personal_mode')
+  const personalMode = ref(storedPersonalMode === true)
+  const personalModeKnown = ref(storedPersonalMode === true || storedPersonalMode === false)
+  const personalError = ref(null)
+  const personalInitLoading = ref(false)
 
   const isAuthenticated = computed(() => !!user.value)
   const isAdmin = computed(() => user.value?.role === 'admin')
+  const hasPersonalError = computed(() => !!personalError.value)
 
   function setAuth(tokens, u, remember = false) {
     if (tokens?.access) {
@@ -41,7 +53,66 @@ export const useAuthStore = defineStore('auth', () => {
 
   function setPersonalMode(enabled) {
     personalMode.value = !!enabled
+    personalModeKnown.value = true
     try { localStorage.setItem('personal_mode', enabled ? 'true' : 'false') } catch { /* ignore */ }
+  }
+
+  function resetPersonalError() {
+    personalError.value = null
+    clearPersonalError()
+  }
+
+  let personalInitPromise = null
+
+  // 个人模式初始化：浏览器直连、VPN、自定义域名与飞牛网关都自动建立同一稳定账号会话。
+  // 仅当后端明确返回「个人模式已关闭」(enabled=false 且无 error/code) 才回退标准登录；
+  // 其他失败保留个人模式上下文并记录明确错误，由错误页提供重试，不跳转登录页。
+  async function initPersonalSession({ force = false } = {}) {
+    if (personalInitPromise) return personalInitPromise
+    if (personalError.value && !force) return { ok: false, personal: true, error: personalError.value }
+    if (force) resetPersonalError()
+    personalInitLoading.value = true
+    const task = (async () => {
+      try {
+        const { data } = await getPersonalSession()
+        if (data?.enabled && data?.user) {
+          resetPersonalError()
+          setPersonalMode(true)
+          setAuth({ access: data.access_token, refresh: data.refresh_token }, data.user, false)
+          return { ok: true, personal: true }
+        }
+        if (data?.enabled === false && !data?.error && data?.personal_mode !== true && !data?.code) {
+          resetPersonalError()
+          setPersonalMode(false)
+          return { ok: false, standard: true }
+        }
+        const info = classifyPersonalResponse(data, 403)
+        personalError.value = info
+        setPersonalMode(true)
+        savePersonalError(info)
+        return { ok: false, personal: true, error: info }
+      } catch (e) {
+        const explicitStandard = localStorage.getItem('personal_mode') === 'false'
+        const hasServerData = !!(e?.response?.data && (e.response.data.personal_mode === true || e.response.data.error || e.response.data.code))
+        if (explicitStandard && !hasServerData && !e?.response) {
+          resetPersonalError()
+          return { ok: false, standard: true }
+        }
+        const info = classifyPersonalError(e)
+        personalError.value = info
+        setPersonalMode(true)
+        savePersonalError(info)
+        return { ok: false, personal: true, error: info }
+      } finally {
+        personalInitLoading.value = false
+      }
+    })()
+    personalInitPromise = task.finally(() => { personalInitPromise = null })
+    return personalInitPromise
+  }
+
+  function retryPersonalSession() {
+    return initPersonalSession({ force: true })
   }
 
   function clearAuth() {
@@ -123,7 +194,14 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     personalMode,
+    personalModeKnown,
+    personalError,
+    personalInitLoading,
+    hasPersonalError,
     setPersonalMode,
+    resetPersonalError,
+    initPersonalSession,
+    retryPersonalSession,
     isAuthenticated,
     isAdmin,
     login,

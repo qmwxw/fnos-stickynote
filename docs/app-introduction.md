@@ -1,6 +1,6 @@
 # 个人笔记（StickyNote Personal）— 应用介绍
 
-当前版本：2.7.6（以 `VERSION` 与 `fnpack/manifest` 为准）
+当前版本：2.7.7（以 `VERSION` 与 `fnpack/manifest` 为准）
 
 ## 概述
 
@@ -15,7 +15,10 @@
 - 打开 Web 或飞牛桌面「个人笔记」图标即用，无需注册、登录或配置密码。
 - 系统自动维护稳定个人账号并兼容既有单用户数据库；多用户数据库未配置账号时拒绝猜测（503），可通过 `PERSONAL_USER_ID` 显式指定。
 - 设置 `PERSONAL_MODE=0` 可恢复标准登录/多用户模式；该模式下 `/mcp` 关闭。
-- 直接 TCP 免登录访问仅接受私有网段/链路本地来源，回环默认拒绝（`PERSONAL_ALLOW_LOOPBACK=1` 可显式开启），不信任转发头；跨站浏览器请求被拒绝。飞牛网关 `app.sock` 请求视为受控访问。
+- 默认「可信网络模式」：允许局域网私有 IPv4/IPv6、链路本地、`100.64.0.0/10`（VPN/Tailscale）与自定义可信 IP/CIDR；真实飞牛 Unix Socket 网关兼容 `Origin: https://author.fnos.net` + `Host: localhost` + `Sec-Fetch-Site: same-origin`；仅在直连 peer 为显式可信反代或真实网关时处理转发头。
+- 支持自定义允许域名/Origin（同时用于 CORS 与同源校验）与显式可信反向代理；未知公网域名按 DNS Rebinding 防护拒绝，跨站请求、`Origin: null` 与非法 Origin 被拒绝，普通 HTTP Header 无法伪造网关身份。
+- 可在飞牛应用配置中切换「全部来源放行模式」、填写可信网段/允许域名/可信反代；配置持久化到 `personal-network.json`（0600），保存时校验、原子写入并自动重启，升级备份并保留。全部来源放行仅跳过来源 IP 过滤，仍保留 Origin/CSRF/DNS Rebinding 防护。
+- 前端会话初始化失败时按错误代码显示明确原因（网络来源未允许、域名校验失败、多账号歧义、账号异常、连接失败等）并提供重试页，不回退传统登录/注册；仅 `PERSONAL_MODE=0` 或后端 `enabled=false` 时启用标准模式。
 
 ### 写作、阅读与组织
 
@@ -75,14 +78,15 @@
 | 默认端口 | 13390 |
 | 网关前缀 | `/app/stickynote-personal` |
 | 数据目录 | fnOS：`${TRIM_PKGVAR}/data`（历史 `${TRIM_PKGVAR}/upload` 自动沿用）；二进制：`./data`；Docker：`/app/data` |
-| 访问方式 | 飞牛桌面「个人笔记」图标，或 `http://<NAS_IP>:13390` |
-| 安装包 | `stickynote-personal-v2.7.6-fnos-amd64.fpk` / `-arm64.fpk` |
+| 网络配置 | 数据目录下 `personal-network.json`；飞牛应用配置向导可设置模式/可信网段/允许域名/可信反代；环境变量 `PERSONAL_*` 优先级更高 |
+| 访问方式 | 飞牛桌面「个人笔记」图标 / FN Connect；`http://<NAS_IP>:13390`；VPN/Tailscale `http://<VPN_IP>:13390`；自定义域名经可信反代 |
+| 安装包 | `stickynote-personal-v2.7.7-fnos-amd64.fpk` / `-arm64.fpk` |
 | Docker | `docker compose up -d --build`（独立服务 `stickynote-personal`，不发布公共镜像） |
-| MCP 地址 | `http://<NAS_IP>:13390/mcp` 或 `http://<飞牛地址>/app/stickynote-personal/mcp` |
+| MCP 地址 | `http://<NAS_IP>:13390/mcp`、`http://<VPN_IP>:13390/mcp` 或 `https://author.fnos.net/app/stickynote-personal/mcp` |
 | 桌面端 | 不提供独立桌面客户端；飞牛桌面图标仅为 Web 入口 |
 | 运行用户 | fnOS 包用户 `stickynote-personal`；Docker 容器用户 `stickynote-personal`（UID 1000） |
 
-> **安全提示**：个人模式默认免登录，任何能访问应用的人都可以读写全部笔记。仅在可信局域网、受控飞牛网关或 VPN 内使用，禁止直接将端口暴露到公网。需要登录隔离时设置 `PERSONAL_MODE=0`。
+> **安全提示**：个人模式默认免登录，任何能访问应用的人都可以读写全部笔记。默认采用可信网络模式，仅在可信局域网、受控飞牛网关或 VPN 内使用，禁止直接将端口暴露到公网。显式开启「全部来源放行模式」后同样必须确保外层网络隔离或认证，该模式仍保留跨站/Origin/DNS Rebinding 防护但不限制来源 IP。需要登录隔离时设置 `PERSONAL_MODE=0`。
 
 ## 首次使用
 

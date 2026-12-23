@@ -1,5 +1,5 @@
 appname               = stickynote-personal
-version               = 2.7.6
+version               = 2.7.7
 display_name          = 个人笔记
 platform              = x86
 # checksum 字段由 fnpack build 自动计算注入，请勿手动填写
@@ -22,13 +22,23 @@ desc                  = """
 · 安全与备份：支持笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（.snbak）与隔离恢复校验；备份包含数据库及全部附件元数据与文件。
 · 纯 Web 交付：不包含独立桌面客户端；飞牛桌面图标仅作为 Web 入口，统一网关前缀 /app/stickynote-personal，默认 TCP 端口 13390，与官方 StickyNote 独立共存。
 
-【安全边界与使用提示】
-· 免登录意味着任何能访问该应用的人都可以读写全部笔记；请仅在可信局域网、受控飞牛网关或 VPN 内使用，禁止将端口直接暴露到公网。
-· 如需恢复标准登录/多用户模式，可设置环境变量 PERSONAL_MODE=0 后重启应用。
+【网络访问与安全边界】
+· 默认「可信网络模式」：支持局域网私有 IPv4/IPv6、链路本地、100.64.0.0/10 VPN 共享网段（Tailscale 等）、真实飞牛 Unix Socket 网关、显式可信反向代理，以及自定义可信 IP/CIDR 与允许域名/Origin；可同时通过局域网 IP、VPN IP、飞牛 FN Connect 域名与自定义域名访问同一份数据。
+· 可在飞牛应用配置中切换「全部来源放行模式」、填写自定义可信网段/允许域名/可信反向代理，配置保存在数据目录 personal-network.json，修改后由配置回调自动重启生效；升级保留用户配置。
+· 全部来源放行模式会跳过来源 IP 限制（任何能连接服务的人都可能读写全部笔记与附件），但仍保留跨站请求、Origin 与 DNS Rebinding 防护及网关身份校验，不信任普通 HTTP 转发头。
+· 默认不开启全部来源放行，请勿将端口直接暴露到公网；如需恢复标准登录/多用户模式，可设置环境变量 PERSONAL_MODE=0 后重启应用。
 · 运行权限：以非 root 独立包用户（stickynote-personal）运行，数据保存在应用数据目录（data-share）；卸载时可选择保留或删除个人版数据，不会触碰官方 StickyNote 目录或数据。
 · 开源协议：AGPL-3.0-or-later（上游项目：https://github.com/yangzhenwei777/fnos-stickynote ，个人版仓库：https://github.com/qmwxw/fnos-stickynote）。
 """
 changelog             = """
+个人版 v2.7.7：
+- 修复飞牛桌面图标 / FN Connect 域名经 Unix Socket 网关访问时 personal-session 403：基于真实网关标记兼容 Host=localhost 与 Origin=https://author.fnos.net / Sec-Fetch-Site=same-origin，普通 TCP 伪造同头或网关 Header 仍拒绝；
+- 默认可信网段加入 100.64.0.0/10，VPN/Tailscale 直连免登录；支持多 IPv4/IPv6 CIDR、自定义允许域名/Origin、显式可信反向代理 X-Forwarded-For/Host/Proto 与 Secure Cookie；
+- 新增网络访问模式配置（可信网络/全部来源放行）与持久化 personal-network.json：飞牛应用配置向导可设置端口/模式/可信网段/允许域名/可信反代，保存时校验、原子写入并自动重启，升级备份并保留用户配置；
+- 全部来源放行模式仍强制 Origin/CSRF/DNS Rebinding 防护；不信任普通 HTTP 转发头，不通过 Header 伪造网关身份；
+- 前端个人会话失败时按网络来源、域名校验、账号歧义、连接失败等明确提示并提供重试页，不再回退传统登录/注册页；仅显式 PERSONAL_MODE=0 或后端 enabled=false 时启用标准模式；
+- MCP serverInfo 版本动态读取，CORS 预检补齐 X-Personal-Session，PWA 开启过期缓存清理。
+
 个人版 v2.7.6：
 - 独立个人版 FPK 标识 stickynote-personal、显示名「个人笔记」、网关 /app/stickynote-personal 与默认端口 13390，可与官方 StickyNote 并存；
 - Web 端免登录直接使用，稳定个人账号自动解析，原生 /mcp MCP 端点免密钥可用（Streamable HTTP），补齐文件夹/标签/历史/回收站/批量与附件工具；

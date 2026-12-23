@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +11,7 @@ import (
 	"stickynote/auth"
 	"stickynote/logger"
 	"stickynote/model"
+	"stickynote/personalpolicy"
 )
 
 func cookieSecure(c *gin.Context) bool {
@@ -24,12 +24,10 @@ func cookieSecure(c *gin.Context) bool {
 	return isHTTPS(c)
 }
 
-// isHTTPS 判断当前请求是否经 HTTPS 到达（直连 TLS 或反代透传 X-Forwarded-Proto）。
+// isHTTPS reports whether the browser-facing request uses HTTPS. X-Forwarded-Proto
+// is honored only from the real gateway marker or an explicitly trusted proxy.
 func isHTTPS(c *gin.Context) bool {
-	if c.Request.TLS != nil {
-		return true
-	}
-	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	return personalpolicy.IsHTTPSRequest(c.Request)
 }
 
 // issueTokenPair 签发 access + refresh 双 token 并下发 httpOnly cookie。
