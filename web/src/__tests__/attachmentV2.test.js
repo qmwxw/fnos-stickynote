@@ -151,7 +151,7 @@ describe('v2.7.9 附件图标/卡片/元数据', () => {
     expect(clickSpy).toHaveBeenCalledTimes(1)
     const anchor = clickSpy.mock.instances[0]
     expect(anchor.href).toContain('/uploads/static.pdf?download=1')
-    expect(anchor.download).toContain('static.pdf')
+    expect(anchor.download).toContain('历史文档.pdf')
 
     handleStaticAttachmentClick({ target: card.querySelector('.sn-att-more'), preventDefault: vi.fn(), stopPropagation: vi.fn() })
     expect(card.classList.contains('is-menu-open')).toBe(true)
