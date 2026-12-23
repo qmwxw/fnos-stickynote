@@ -21,18 +21,31 @@ on:
         type: boolean
         required: false
         default: true
+  workflow_call:
+    inputs:
+      archs:
+        type: string
+        required: false
+        default: "amd64"
+      fnpack_url:
+        type: string
+        required: false
+        default: ""
+      nosign:
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
-
-concurrency:
-  group: build-fpk-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    concurrency:
+      group: build-fpk-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
 
