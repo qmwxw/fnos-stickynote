@@ -3,6 +3,7 @@
 ## Unreleased
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
+- Security: upgraded `axios` to 1.23.0 and `postcss-html` to 2.0.1, and pinned `postcss-selector-parser` 7.2.1 plus `htmlparser2` 12.0.0 via overrides to clear all npm audit advisories without widening the vulnerability baseline.
 
 ## 2.7.6
 
