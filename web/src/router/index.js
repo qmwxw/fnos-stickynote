@@ -99,6 +99,12 @@ const routes = [
         name: 'AdminBackup',
         component: () => import('@/views/admin/BackupView.vue'),
         meta: { requiresAdmin: true }
+      },
+      {
+        path: 'admin-mcp',
+        name: 'AdminMcp',
+        component: () => import('@/views/admin/McpView.vue'),
+        meta: { requiresAdmin: true }
       }
     ]
   }
@@ -113,7 +119,8 @@ const legacyAdminRedirects = [
   ['/admin/logs', '/admin-logs'],
   ['/admin/configs', '/admin-configs'],
   ['/admin/limits', '/admin-limits'],
-  ['/admin/backup', '/admin-backup']
+  ['/admin/backup', '/admin-backup'],
+  ['/admin/mcp', '/admin-mcp']
 ].map(([from, to]) => ({
   path: from,
   redirect: (route) => ({ path: to, query: route.query, hash: route.hash })

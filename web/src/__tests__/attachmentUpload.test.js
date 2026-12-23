@@ -230,6 +230,41 @@ describe('工具栏附件上传与笔记切换保护', () => {
     expect(api.post).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('粘贴剪贴板非图片文件时走附件上传队列并插入附件卡片', async () => {
+    api.post.mockResolvedValueOnce({
+      data: {
+        url: '/uploads/paste-uuid.pdf',
+        filename: 'paste-uuid.pdf',
+        original_name: '粘贴文档.pdf',
+        size: 2048,
+        mime: 'application/pdf',
+        sha256: 'paste-sha'
+      }
+    })
+    const wrapper = mount(TiptapEditor, { props: { modelValue: '<p>正文</p>' } })
+    const ed = await waitEditor(wrapper)
+    const event = {
+      clipboardData: {
+        files: [fileOf('粘贴文档.pdf', 'application/pdf', 2048)],
+        items: [],
+        getData: () => ''
+      },
+      preventDefault: vi.fn()
+    }
+    const handled = ed.view.someProp('handlePaste', f => f(ed.view, event))
+    expect(handled).toBe(true)
+    expect(event.preventDefault).toHaveBeenCalled()
+    await flushPromises()
+    await sleep(0)
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    const html = ed.getHTML()
+    expect(html).toContain('class="sn-attachment-card"')
+    expect(html).toContain('href="/uploads/paste-uuid.pdf?download=1"')
+    expect(html).toContain('粘贴文档.pdf')
+    wrapper.unmount()
+  })
 })
 
 describe('网关子路径下的附件卡片与链接', () => {

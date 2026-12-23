@@ -38,8 +38,8 @@ describe('路由扁平化（v2.1.3）', () => {
     expect(paths).toContain('/personal-unavailable')
   })
 
-  it('管理后台五个页面均在路由表中（扁平命名）', () => {
-    for (const p of ['admin-users', 'admin-logs', 'admin-configs', 'admin-limits', 'admin-backup']) {
+  it('管理后台六个页面均在路由表中（扁平命名）', () => {
+    for (const p of ['admin-users', 'admin-logs', 'admin-configs', 'admin-limits', 'admin-backup', 'admin-mcp']) {
       expect(paths, `缺少路由 ${p}`).toContain(p)
     }
   })
@@ -48,7 +48,7 @@ describe('路由扁平化（v2.1.3）', () => {
     const pairs = Array.from(
       routerSource.matchAll(/\['(\/admin\/[^']+)',\s*'(\/[^']+)'\]/g)
     ).map(m => [m[1], m[2]])
-    expect(pairs.length, '兼容重定向表为空——老链接会 404').toBe(5)
+    expect(pairs.length, '兼容重定向表为空——老链接会 404').toBe(6)
     for (const [from, to] of pairs) {
       expect(from.startsWith('/admin/'), `源路径不像旧深链接：${from}`).toBe(true)
       expect(paths, `重定向目标 ${to} 不在路由表中`).toContain(to.replace(/^\//, ''))

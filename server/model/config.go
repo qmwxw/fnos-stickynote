@@ -40,6 +40,10 @@ var internalConfigKeys = map[string]bool{
 	"title_entities_unescaped": true,
 	"orphan_snapshots_purged":  true,
 	"personal_user_id":         true,
+	// 个人版 MCP 配置由「MCP 服务」独立管理接口读写，不在通用配置列表重复暴露。
+	"mcp_enabled":          true,
+	"mcp_read_only":        true,
+	"mcp_manual_endpoints": true,
 }
 
 // IsInternalConfigKey 判断 key 是否为系统内部标记旗标。

@@ -1,6 +1,6 @@
 # 个人笔记（StickyNote Personal）— 应用介绍
 
-当前版本：2.7.7（以 `VERSION` 与 `fnpack/manifest` 为准）
+当前版本：2.7.8（以 `VERSION` 与 `fnpack/manifest` 为准）
 
 ## 概述
 
@@ -34,13 +34,18 @@
 - 支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；允许列表排除 HTML/SVG/JS/CSS 等同源可执行内容。
 - 持久化原始文件名、UUID 文件名、大小、MIME、SHA256、归属与上传时间，旧附件自动回退到内部文件名；数据库迁移向后兼容。
 - 安全下载：通用附件默认 `attachment`，中文文件名使用 RFC 5987 编码，带 `nosniff`；图片内联显示；PDF/文本在受控 sandbox CSP 下预览，其余类型下载；所有下载校验收件归属。
-- 前端统一附件按钮，支持多选、拖拽、上传队列进度、失败重试与轻量卡片；切换笔记时销毁旧编辑器实例，避免误插入。
+- 前端统一附件按钮，支持多选、拖拽、剪贴板粘贴非图片文件进入附件上传队列、上传队列进度、失败重试与轻量卡片；上传队列适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时销毁旧编辑器实例，避免误插入。
+- 飞牛手机 App / iOS 适配：主布局使用 `100dvh` 与顶部/左右/底部安全区，移动端滚动收敛与标题省略，移动端管理菜单包含「MCP 服务」。
 - 复制、保留测试覆盖附件状态、引用校验与孤儿清理规则。
 
 ### MCP
 
 - 原生 Streamable HTTP MCP 端点 `/mcp`，无需 Token、API Key 或鉴权头，与 Web 共用同一稳定个人账号。
-- 工具覆盖笔记/文件夹/标签/历史/回收站/批量操作与附件上传、下载、关联、列表、删除。
+- 系统设置新增独立「MCP 服务」可视化管理页（`/admin-mcp`）：展示真实运行状态、协议/服务版本、传输与免密钥鉴权方式、动态工具数与只读数量，支持持久化启停和只读/读写切换（后端强制校验）。
+- 自动探测局域网 IP、VPN/ULA、当前访问域名、飞牛网关与自定义域名 MCP 地址并支持一键复制，手动地址仅作兜底；提供 Codeg、Claude Code、Codex、Cursor 配置示例与复制。
+- 真实连接测试执行只读 `initialize` 与 `tools/list` 并校验 JSON-RPC 结果；展示全部 38 个已注册工具的中文说明、参数、分类与读写标识（笔记/搜索/文件夹/标签/附件/历史/分享/回收站/批量/配额）。
+- 调用记录包含时间、工具名、结果与耗时，最多保留 500 条且不保存笔记正文或敏感附件参数；页面明确提示免密钥 MCP 的读写权限与公网暴露风险，并展示统一个人网络访问策略。
+- 工具覆盖笔记/文件夹/标签/历史/分享/回收站/批量操作/配额与附件上传、下载、关联、列表、删除。
 - 严格校验参数 schema、分页、大小与版本；更新类操作使用乐观锁，冲突不覆盖。
 - 复用加密笔记、文件夹锁、配额、附件归属与回收站规则。
 - 附件 base64 上传单次上限 8 MiB（解码后），下载返回 base64 上限 8 MiB。
@@ -80,7 +85,7 @@
 | 数据目录 | fnOS：`${TRIM_PKGVAR}/data`（历史 `${TRIM_PKGVAR}/upload` 自动沿用）；二进制：`./data`；Docker：`/app/data` |
 | 网络配置 | 数据目录下 `personal-network.json`；飞牛应用配置向导可设置模式/可信网段/允许域名/可信反代；环境变量 `PERSONAL_*` 优先级更高 |
 | 访问方式 | 飞牛桌面「个人笔记」图标 / FN Connect；`http://<NAS_IP>:13390`；VPN/Tailscale `http://<VPN_IP>:13390`；自定义域名经可信反代 |
-| 安装包 | `stickynote-personal-v2.7.7-fnos-amd64.fpk` / `-arm64.fpk` |
+| 安装包 | `stickynote-personal-v2.7.8-fnos-amd64.fpk` / `-arm64.fpk` |
 | Docker | `docker compose up -d --build`（独立服务 `stickynote-personal`，不发布公共镜像） |
 | MCP 地址 | `http://<NAS_IP>:13390/mcp`、`http://<VPN_IP>:13390/mcp` 或 `https://author.fnos.net/app/stickynote-personal/mcp` |
 | 桌面端 | 不提供独立桌面客户端；飞牛桌面图标仅为 Web 入口 |

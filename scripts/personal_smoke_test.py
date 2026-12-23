@@ -482,8 +482,9 @@ def phase_personal_full():
             "history_list", "history_get", "history_restore",
             "trash_list", "trash_empty",
             "attachment_list", "attachment_upload", "attachment_link", "attachment_download", "attachment_delete",
+            "note_pin", "note_copy", "share_list", "share_create", "share_revoke", "quota_get",
         }
-        check("MCP tools/list 返回全部 32 个工具", s == 200 and expected_tools.issubset(set(tool_names)) and len(tool_names) == 32,
+        check("MCP tools/list 返回全部 38 个工具", s == 200 and expected_tools.issubset(set(tool_names)) and len(tool_names) == 38,
               f"status={s} got={len(tool_names)} missing={expected_tools - set(tool_names)}")
         check("MCP 工具 schema 禁止未知字段",
               bool(tools) and all(t.get("inputSchema", {}).get("additionalProperties") is False for t in tools), str(tool_names[:5]))
@@ -627,6 +628,70 @@ def phase_personal_full():
         all_folders = mcp_json("folder_list").get("folders", [])
         check("MCP folder_delete 仅删除空文件夹成功", all(f.get("id") != f2_id for f in all_folders), str(all_folders)[:240])
 
+        # MCP 可视化管理 API：状态、开关、只读、探测、日志脱敏
+        s, j, _, _, _ = auth_get("/api/mcp/status", token)
+        check("MCP status 返回真实状态与动态工具数",
+              s == 200 and j.get("enabled") is True and j.get("status") == "running"
+              and j.get("tool_count") == 38 and j.get("read_only_tool_count") == 13
+              and j.get("server", {}).get("version") == REPO_VERSION
+              and j.get("transport", {}).get("name") == "Streamable HTTP"
+              and j.get("auth", {}).get("mode") == "none"
+              and len(j.get("categories", [])) == 10 and len(j.get("endpoints", [])) >= 1
+              and any("读写权限" in w for w in j.get("warnings", [])), str(j)[:320])
+        check("MCP status 含统一网络策略说明",
+              j.get("network_policy", {}).get("mode") in ("trusted", "all")
+              and len(j.get("network_policy", {}).get("default_trusted_cidrs", [])) >= 6
+              and "可信局域网" in j.get("network_policy", {}).get("summary", ""),
+              str(j.get("network_policy"))[:240])
+
+        s, j, _, _, _ = auth_json("POST", "/api/mcp/test", token, {})
+        steps = (j or {}).get("steps", [])
+        check("MCP 真实连接测试执行 initialize 与 tools/list",
+              s == 200 and j.get("ok") is True and j.get("mode") == "in_process"
+              and j.get("tool_count") == 38 and j.get("registry_tool_count") == 38
+              and len(steps) == 2 and all(st.get("ok") for st in steps)
+              and j.get("read_only_requests") == ["initialize", "tools/list"],
+              str(j)[:320])
+
+        s, j, _, _, _ = auth_json("PUT", "/api/mcp/config", token, {"read_only": True})
+        check("MCP 配置切到只读模式 200", s == 200 and j.get("status", {}).get("read_only") is True, str(j)[:200])
+        s, j, _, _, _ = mcp_call("tools/list", None, 30)
+        ro_tools = ((j or {}).get("result") or {}).get("tools", [])
+        check("MCP 只读模式暴露 13 个只读工具",
+              s == 200 and len(ro_tools) == 13 and all(t.get("annotations", {}).get("readOnlyHint") for t in ro_tools),
+              f"status={s} count={len(ro_tools)}")
+        s, j, _, _, _ = mcp_call("tools/call", {"name": "note_create", "arguments": {"title": "只读应拒绝"}}, 31)
+        check("MCP 只读模式后端拒绝写工具 -32003",
+              s == 200 and (j.get("error") or {}).get("code") == -32003, str(j)[:200])
+        s, j, _, _, _ = auth_json("PUT", "/api/mcp/config", token, {"read_only": False})
+        check("MCP 配置切回读写模式 200", s == 200 and j.get("status", {}).get("read_only") is False, str(j)[:200])
+
+        s, j, _, _, _ = auth_json("PUT", "/api/mcp/config", token, {"enabled": False})
+        check("MCP 禁用配置 200", s == 200 and j.get("status", {}).get("enabled") is False, str(j)[:200])
+        s, j, _, _, _ = mcp_call("ping", None, 32)
+        check("MCP 禁用后后端返回 403 mcp_disabled",
+              s == 403 and (j or {}).get("code") == "mcp_disabled", f"status={s} body={j}")
+        s, j, _, _, _ = auth_json("PUT", "/api/mcp/config", token, {"enabled": True})
+        check("MCP 重新启用 200", s == 200 and j.get("status", {}).get("enabled") is True, str(j)[:200])
+        s, j, _, _, _ = auth_json("PUT", "/api/mcp/config", token, {"manual_endpoints": ["https://user:pass@notes.example.com/mcp"]})
+        check("MCP 非法手动地址被拒绝 400", s == 400, f"status={s} body={j}")
+
+        s, j, _, _, _ = auth_get("/api/mcp/logs?page=1&page_size=100", token)
+        logs = (j or {}).get("logs", [])
+        result_names = {item.get("result") for item in logs}
+        logs_text = json.dumps(logs, ensure_ascii=False)
+        check("MCP 调用记录包含工具名/结果/耗时且已脱敏",
+              s == 200 and j.get("total", 0) >= len(logs) > 0
+              and all("tool_name" in item and "duration_ms" in item and item.get("created_at") for item in logs)
+              and "success" in result_names and "readonly_denied" in result_names
+              and "MCP 笔记" not in logs_text and "mcp-one" not in logs_text
+              and "MCP说明.txt" not in logs_text and "arguments" not in logs_text,
+              str(j)[:320])
+        s, j, _, _, _ = auth_json("DELETE", "/api/mcp/logs", token)
+        check("MCP 调用记录可清空", s == 200, f"status={s} body={j}")
+        s, j, _, _, _ = auth_get("/api/mcp/logs?page=1&page_size=20", token)
+        check("MCP 调用记录清空后为空", s == 200 and j.get("total") == 0 and len(j.get("logs", [])) == 0, str(j)[:200])
+
         # 重启持久化与账号稳定
         first_uid = user_id
         stop_server(proc, log)
@@ -691,7 +756,7 @@ def phase_loopback_and_gateway():
                                  headers={"Host": "localhost", "Origin": "https://author.fnos.net",
                                           "Sec-Fetch-Site": "same-origin"})
         check("经飞牛网关访问 MCP 200",
-              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 32, f"status={s}")
+              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 38, f"status={s}")
         s, j, _, _, _ = request("POST", "/api/auth/personal-session", body={}, unix=sock_path,
                                 headers={"Host": "localhost", "Origin": "https://evil.example"})
         check("网关无同源元数据的外域 Origin 仍被拒绝", s == 403, f"status={s} body={j}")
@@ -922,7 +987,7 @@ def phase_network_modes_and_config():
             "Host": "notes.example.com", "Origin": "https://notes.example.com", "Sec-Fetch-Site": "same-origin"
         }))
         check("可信反代与自定义域名下 MCP 可用",
-              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 32, f"status={s} body={str(j)[:200]}")
+              s == 200 and len(((j or {}).get("result") or {}).get("tools", [])) == 38, f"status={s} body={str(j)[:200]}")
 
         r = write_network_config_cli(cfg, "--mode", "all", "--allow-loopback=false")
         check("运行中切换为全部来源放行模式写入成功", r.returncode == 0, r.stderr)

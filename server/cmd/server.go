@@ -38,6 +38,7 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	}
 
 	cfg := config.Load(port, dataDir, webDir, uploadDir, shareDirs)
+	handler.SetServerPort(cfg.Port)
 
 	if err := logger.Init(cfg.LogDir()); err != nil {
 		fmt.Printf("Failed to initialize logger: %v\n", err)

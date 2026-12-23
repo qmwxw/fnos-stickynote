@@ -213,6 +213,7 @@ export function useAppSidebar() {
     else if (cmd === 'admin-configs') router.push('/admin-limits')
     else if (cmd === 'admin-logs') router.push('/admin-logs')
     else if (cmd === 'admin-backup') router.push('/admin-backup')
+    else if (cmd === 'admin-mcp') router.push('/admin-mcp')
     else if (cmd === 'logout') {
       // v21.108 P1-10：明示登出=全设备下线（后端 logout 递增 token_version 踢掉所有设备）
       const ok = await message.confirm('确定要退出登录吗？退出后该账号在**所有设备**上都会下线，需要重新登录。', {

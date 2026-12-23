@@ -148,6 +148,12 @@
                     <el-icon><FolderOpened /></el-icon>系统备份
                   </el-dropdown-item>
                   <el-dropdown-item
+                    command="admin-mcp"
+                    divided
+                  >
+                    <el-icon><Connection /></el-icon>MCP 服务
+                  </el-dropdown-item>
+                  <el-dropdown-item
                     command="admin-logs"
                     divided
                   >
@@ -227,7 +233,7 @@
 import { withBase } from '@/utils/appBase'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete } from '@element-plus/icons-vue'
+import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete, Connection } from '@element-plus/icons-vue'
 import AppSidebar from '@/components/AppSidebar.vue'
 import AboutDialog from '@/components/AboutDialog.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -287,6 +293,7 @@ async function handleUserCmd(cmd) {
   else if (cmd === 'admin-configs') router.push('/admin-limits')
   else if (cmd === 'admin-logs') router.push('/admin-logs')
   else if (cmd === 'admin-backup') router.push('/admin-backup')
+  else if (cmd === 'admin-mcp') router.push('/admin-mcp')
   else if (cmd === 'about') showAbout() // v21.168：移动端「关于」，与侧边栏同一实现
   else if (cmd === 'logout') {
     if (auth.personalMode) return
@@ -308,6 +315,7 @@ async function handleUserCmd(cmd) {
 .main-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-secondary);
 }
@@ -324,11 +332,15 @@ async function handleUserCmd(cmd) {
   min-width: 0;
   overflow-y: auto;
   height: 100vh;
+  height: 100dvh;
+  -webkit-overflow-scrolling: touch;
 }
 
 .main-layout.mobile .main-content {
   height: auto;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* v2.7.1-4：笔记列表（/notes-list）取消滚动条展示，保留鼠标滚轮滑动 */
@@ -355,7 +367,8 @@ async function handleUserCmd(cmd) {
   /* v21.207：保留蓝色顶栏（v21.87 用户需求），去阴影/渐变/毛玻璃，改实心 */
   background: var(--header-gradient);
   padding: 0;
-  height: 56px;
+  height: calc(56px + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
   position: relative;
   z-index: 100;
 }
@@ -365,7 +378,7 @@ async function handleUserCmd(cmd) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
 }
 
 .header-left {
@@ -378,6 +391,7 @@ async function handleUserCmd(cmd) {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   text-decoration: none;
   color: white;
   cursor: pointer;
@@ -396,6 +410,9 @@ async function handleUserCmd(cmd) {
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-right {

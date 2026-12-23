@@ -117,6 +117,32 @@ func ensureAdminLogsTable() error {
 	return nil
 }
 
+// ensureMCPCallLogsTable 个人版 MCP 调用元数据日志表（只保存方法/工具/结果/耗时，
+// 不保存参数、笔记正文或附件内容/文件名）。
+func ensureMCPCallLogsTable() error {
+	has, err := tableExists("mcp_call_logs")
+	if err != nil {
+		return err
+	}
+	if !has {
+		if _, err := DB.Exec(`CREATE TABLE mcp_call_logs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			method TEXT NOT NULL DEFAULT '',
+			tool_name TEXT NOT NULL DEFAULT '',
+			result TEXT NOT NULL DEFAULT '',
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			created_at TIMESTAMP DEFAULT (datetime('now','localtime'))
+		)`); err != nil {
+			return fmt.Errorf("failed to create mcp_call_logs: %w", err)
+		}
+		logger.Info("Schema: mcp_call_logs table created")
+	}
+	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_mcp_call_logs_created ON mcp_call_logs(created_at)"); err != nil {
+		logger.Error("mcp_call_logs index creation failed: %v", err)
+	}
+	return nil
+}
+
 // ensureLoginFailsTable 登录防爆破持久化表（v20.8 审计优化 P2）。
 func ensureLoginFailsTable() error {
 	has, err := tableExists("login_fails")
@@ -248,6 +274,8 @@ func columnExists(table, column string) (bool, error) {
 		"note_shares": true,
 		// 2.7.3 用户标签目录与排序表（与 ensureUserTagsTable DDL 同步登记）
 		"user_tags": true,
+		// 2.7.8 个人版 MCP 调用元数据日志表（与 ensureMCPCallLogsTable DDL 同步登记）
+		"mcp_call_logs": true,
 	}
 	if !allowedTables[table] {
 		return false, fmt.Errorf("invalid table for PRAGMA: %q", table)

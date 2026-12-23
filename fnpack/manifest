@@ -1,5 +1,5 @@
 appname               = stickynote-personal
-version               = 2.7.7
+version               = 2.7.8
 display_name          = 个人笔记
 platform              = x86
 # checksum 字段由 fnpack build 自动计算注入，请勿手动填写
@@ -16,7 +16,8 @@ desc                  = """
 
 【核心特性】
 · 免登录直达：点击飞牛桌面图标或打开 Web 即用，无需注册、登录或配置 MCP 密钥；系统自动维护稳定的个人账号与数据归属，兼容单用户/既有数据库。
-· 原生 MCP：内置 Streamable HTTP MCP 端点 /mcp，无鉴权头要求；支持笔记/文件夹/标签/历史/回收站/批量操作与附件上传下载，附件 base64 上传单次上限 8 MiB。
+· 原生 MCP：内置 Streamable HTTP MCP 端点 /mcp，无鉴权头要求；支持笔记/文件夹/标签/历史/回收站/分享/批量操作与附件上传下载共 38 个工具，附件 base64 上传单次上限 8 MiB。
+· MCP 可视化管理：系统设置新增「MCP 服务」入口，实时展示运行状态、协议/版本、传输与鉴权方式、动态工具清单与参数、自动探测的局域网/VPN/飞牛网关/自定义域名地址、一键复制与 Codeg/Claude Code/Codex/Cursor 配置示例、真实 initialize + tools/list 连接测试、只读/读写切换与调用记录（不记录正文与敏感参数），并提供密钥暴露风险提示。
 · 通用附件管理：支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；记录原始文件名、UUID 文件名、大小、MIME、SHA256 与归属，安全下载与受控预览，前端支持多选、拖拽、进度与失败重试。
 · 富文本与组织：所见即所得编辑、任务清单、表格列宽与合并、全文搜索（SQLite FTS5）、文件夹树、标签管理、版本历史、回收站、公开只读分享与长图/Markdown/ZIP 导出。
 · 安全与备份：支持笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（.snbak）与隔离恢复校验；备份包含数据库及全部附件元数据与文件。
@@ -31,6 +32,15 @@ desc                  = """
 · 开源协议：AGPL-3.0-or-later（上游项目：https://github.com/yangzhenwei777/fnos-stickynote ，个人版仓库：https://github.com/qmwxw/fnos-stickynote）。
 """
 changelog             = """
+个人版 v2.7.8：
+- 新增「MCP 服务」可视化管理页（系统设置/用户菜单/移动端入口）：展示真实运行状态、协议与服务版本、传输方式、免密钥鉴权、动态工具数与只读数量；
+- MCP 支持持久化启停与只读/读写模式（后端强制校验，只读模式仅暴露 13 个只读工具并拒绝写调用）；自动探测局域网/VPN/飞牛网关/自定义域名地址，手动地址仅作兜底；
+- 提供一键复制地址、Codeg/Claude Code/Codex/Cursor 配置示例与复制、真实 initialize + tools/list JSON-RPC 连接测试、统一网络策略摘要和密钥免鉴权风险警告；
+- 展示 38 个已注册工具的名称/中文说明/参数/分类（笔记/搜索/文件夹/标签/附件/历史/分享/回收站/批量/配额），新增分享、配额、置顶、复制等缺失能力；
+- 新增 MCP 调用记录（时间/方法/工具/结果/耗时，最多 500 条，不保存正文和敏感附件参数），支持分页与清空；
+- 附件体验与飞牛手机 App 适配：剪贴板粘贴非图片文件自动进入附件上传队列，队列适配移动端安全区、动态视口与暗色主题；主布局修复 iOS/飞牛 App 安全区与 100dvh 滚动。
+- 修复历史个人版功能与网络策略兼容，无破坏性数据库变更与新增运行时依赖。
+
 个人版 v2.7.7：
 - 修复飞牛桌面图标 / FN Connect 域名经 Unix Socket 网关访问时 personal-session 403：基于真实网关标记兼容 Host=localhost 与 Origin=https://author.fnos.net / Sec-Fetch-Site=same-origin，普通 TCP 伪造同头或网关 Header 仍拒绝；
 - 默认可信网段加入 100.64.0.0/10，VPN/Tailscale 直连免登录；支持多 IPv4/IPv6 CIDR、自定义允许域名/Origin、显式可信反向代理 X-Forwarded-For/Host/Proto 与 Secure Cookie；

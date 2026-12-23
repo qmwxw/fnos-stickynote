@@ -81,11 +81,12 @@ defineEmits(['clear', 'retry'])
 <style>
 .sn-attachment-queue {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 3000;
-  width: min(360px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
   max-height: 50vh;
+  max-height: 50dvh;
   overflow-y: auto;
   padding: 10px 12px;
   border: 1px solid var(--border-color, #dcdfe6);
@@ -103,12 +104,22 @@ defineEmits(['clear', 'retry'])
   font-weight: 600;
 }
 .sn-aq-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
   border: none;
+  border-radius: var(--radius-sm, 4px);
   background: transparent;
   cursor: pointer;
   font-size: 18px;
   line-height: 1;
   color: var(--text-secondary, #606266);
+  touch-action: manipulation;
+}
+.sn-aq-close:hover {
+  background: var(--bg-hover, #f0f2f5);
 }
 .sn-aq-row { padding: 6px 0; border-top: 1px solid var(--border-light, #ebeef5); }
 .sn-aq-info { display: flex; justify-content: space-between; gap: 8px; }
@@ -122,17 +133,39 @@ defineEmits(['clear', 'retry'])
   overflow: hidden;
 }
 .sn-aq-progress { height: 100%; background: var(--primary-color, #409eff); transition: width 0.15s; }
-.sn-aq-progress.done { background: #67c23a; }
-.sn-aq-progress.error { background: #f56c6c; }
+.sn-aq-progress.done { background: var(--success-color, #67c23a); }
+.sn-aq-progress.error { background: var(--danger-color, #f56c6c); }
 .sn-aq-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary, #606266); }
-.sn-aq-error { color: #f56c6c; }
+.sn-aq-error { color: var(--danger-text-color, #f56c6c); }
 .sn-aq-retry {
   flex-shrink: 0;
+  min-height: 28px;
   border: 1px solid var(--primary-color, #409eff);
   border-radius: 4px;
   background: transparent;
   color: var(--primary-color, #409eff);
-  padding: 1px 8px;
+  padding: 2px 10px;
   cursor: pointer;
+  touch-action: manipulation;
+}
+@media (max-width: 768px) {
+  .sn-attachment-queue {
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: 45vh;
+    max-height: 45dvh;
+    padding: 10px 12px;
+  }
+  .sn-aq-close {
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 20px;
+  }
+  .sn-aq-retry {
+    min-height: 36px;
+    padding: 4px 12px;
+  }
 }
 </style>

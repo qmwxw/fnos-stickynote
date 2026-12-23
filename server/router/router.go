@@ -206,6 +206,11 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		admin.PUT("/configs/:key", handler.UpdateConfig)
 		admin.GET("/logs", handler.GetAdminLogs) // v20.8
 		admin.DELETE("/logs", handler.ClearAdminLogs)
+		admin.GET("/mcp/status", handler.GetMCPStatus)
+		admin.PUT("/mcp/config", handler.UpdateMCPConfig)
+		admin.POST("/mcp/test", handler.TestMCPConnection)
+		admin.GET("/mcp/logs", handler.GetMCPCallLogs)
+		admin.DELETE("/mcp/logs", handler.ClearMCPCallLogs)
 
 		// v1.0.167 系统备份（WebDAV）——路径约定沿用 /api/backup/...（非 /api/admin/...）
 		admin.GET("/backup/status", handler.BackupStatus)
@@ -407,6 +412,8 @@ func legacyAdminRoute(p string) (string, bool) {
 		return "/admin-limits", true
 	case "/admin/backup":
 		return "/admin-backup", true
+	case "/admin/mcp":
+		return "/admin-mcp", true
 	}
 	return "", false
 }

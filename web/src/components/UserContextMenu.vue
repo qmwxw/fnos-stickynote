@@ -44,6 +44,14 @@
         <button
           class="sn-ctx-item"
           type="button"
+          @click="choose('admin-mcp')"
+        >
+          <span class="sn-item-icon"><el-icon><Connection /></el-icon></span>
+          <span>MCP 服务</span>
+        </button>
+        <button
+          class="sn-ctx-item"
+          type="button"
           @click="choose('admin-logs')"
         >
           <span class="sn-item-icon"><el-icon><Document /></el-icon></span>
@@ -107,7 +115,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import {
-  User, UserFilled, Setting, FolderOpened, Document, SwitchButton
+  User, UserFilled, Setting, FolderOpened, Document, SwitchButton, Connection
 } from '@element-plus/icons-vue'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
 import { useAuthStore } from '@/stores/auth'

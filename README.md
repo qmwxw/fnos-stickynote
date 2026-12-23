@@ -43,13 +43,13 @@
 | **通用附件** | PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频、图片；多选、拖拽、上传进度、失败重试；原始文件名、UUID 文件名、大小、MIME、SHA256、归属与时间元数据 |
 | **安全与备份** | 单篇笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（`.snbak`）、隔离校验与失败回滚恢复 |
 | **个人模式** | 免登录个人会话、稳定账号解析、兼容既有单用户数据库；可选恢复标准多用户模式 |
-| **MCP** | 笔记/文件夹/标签/历史/回收站/批量操作/附件工具，免密钥直接调用 |
+| **MCP** | 38 个工具覆盖笔记/文件夹/标签/历史/分享/回收站/批量/配额/附件，免密钥直接调用，并提供可视化管理页 |
 
 ## 部署方式
 
 ### 方式一：飞牛 fnOS FPK（主要交付方式）
 
-1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.7-fnos-amd64.fpk`）。
+1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.8-fnos-amd64.fpk`）。
 2. 打开飞牛应用中心 → 手动安装 → 上传 FPK。
 3. 按向导配置应用端口（默认 `13390`）与网络访问设置（默认「可信网络模式」；可填写自定义可信 IP/CIDR、允许域名/Origin、可信反向代理），等待应用启动。
 4. 点击飞牛桌面「个人笔记」图标即可使用：
@@ -76,13 +76,13 @@ docker compose up -d --build
 或直接构建运行：
 
 ```bash
-docker build -t stickynote-personal:2.7.7 .
+docker build -t stickynote-personal:2.7.8 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.7
+  stickynote-personal:2.7.8
 ```
 
 - 容器内默认 `PERSONAL_MODE=1`、`PORT=13390`、`DATA_DIR=/app/data`，健康检查访问 `/api/health`。
@@ -93,7 +93,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.7/sticky-note
+./release/2.7.8/sticky-note
 ```
 
 默认监听 `13390`、数据目录 `./data`、静态资源目录 `./www`（构建时已内嵌到二进制）。常用环境变量：
@@ -197,6 +197,19 @@ sticky-note write-personal-network /path/to/personal-network.json \
 - 自定义域名/可信反向代理：`https://notes.example.com/mcp`（需加入允许域名，并将反代地址加入可信反代）
 - Docker 容器网络：`http://<容器或宿主机地址>:13390/mcp`（默认可信网段已含 RFC1918 与 `100.64.0.0/10`）
 
+### 可视化管理页
+
+系统设置下的「MCP 服务」页面（用户菜单 / 移动端菜单 `/admin-mcp`，旧路径 `/admin/mcp` 自动重定向）提供：
+
+- **真实状态**：运行/禁用/标准模式不可用、协议版本、服务名称与版本、Streamable HTTP 传输、免密钥鉴权方式，以及从实时注册表计算的工具总数与只读工具数。
+- **启停与只读模式**：默认启用，启停和「只读 / 读写」切换持久化到数据库并由后端强制生效；禁用时 `/mcp` 返回 HTTP 403 `mcp_disabled`，只读模式仅暴露 13 个只读工具并以 JSON-RPC `-32003` 拒绝写调用。
+- **连接地址**：自动探测局域网 IP、VPN/CGNAT 与 IPv6 ULA 地址、当前访问域名、飞牛网关/FN Connect 地址和自定义域名；无法自动识别时才可使用手动地址兜底，不会凭空编造地址。支持一键复制。
+- **客户端配置示例**：为 Codeg、Claude Code、Codex、Cursor 生成可直接复制的配置片段。
+- **真实连接测试**：当前地址在进程内、其他白名单地址通过真实 HTTP POST 执行只读的 `initialize` 与 `tools/list`，校验 JSON-RPC 2.0 结构、协议版本、服务端身份、能力与工具 schema，而不是只判断 HTTP 200。
+- **工具清单**：展示全部 38 个已注册工具的中文说明、参数、必填项、只读/可写/破坏性标识，支持搜索与按 10 个分类筛选。
+- **调用记录**：记录时间、方法/工具名、结果与耗时，最多保留最近 500 条；不记录笔记正文、标题或敏感附件参数，支持分页与清空。
+- **风险提示与网络策略**：明确提示免密钥 MCP 拥有笔记与附件读写权限、切勿暴露公网，并展示当前统一的个人网络访问策略（可信网段、允许域名、可信反代、回环设置）。
+
 特性：
 
 - Streamable HTTP（JSON-RPC 2.0 over HTTP POST），不使用 `Authorization`、API Key 或自定义密钥。
@@ -226,14 +239,19 @@ sticky-note write-personal-network /path/to/personal-network.json \
 
 已用 Codeg、Claude Code、Codex 等支持的 Streamable HTTP 客户端配置上述 URL 即可，无需 API Key/Token；Web 与 MCP 共用同一稳定个人账号与同一数据库。
 
-已提供工具：
+已提供工具（38 个，10 个分类）：
 
-- 笔记：`note_list`、`note_search`、`note_recent`、`note_get`、`note_create`、`note_update`、`note_append`、`note_move`、`note_trash`、`note_restore`、`note_delete_permanent`、`note_batch_delete`、`note_batch_move`
+- 笔记：`note_list`、`note_recent`、`note_get`、`note_create`、`note_update`、`note_append`、`note_move`、`note_pin`、`note_copy`、`note_search`
 - 文件夹：`folder_list`、`folder_create`、`folder_update`、`folder_delete`
-- 标签：`tag_list`、`tag_create`、`tag_delete`、`tag_rename`、`tag_move`
+- 标签：`tag_list`、`tag_create`、`tag_rename`、`tag_move`、`tag_delete`
 - 历史：`history_list`、`history_get`、`history_restore`
-- 回收站：`trash_list`、`trash_empty`
-- 附件：`attachment_list`、`attachment_upload`、`attachment_link`、`attachment_download`、`attachment_delete`
+- 分享：`share_list`、`share_create`、`share_revoke`
+- 回收站：`trash_list`、`note_trash`、`note_restore`、`note_delete_permanent`、`trash_empty`
+- 批量：`note_batch_delete`、`note_batch_move`
+- 配额：`quota_get`
+- 附件：`attachment_list`、`attachment_download`、`attachment_upload`、`attachment_link`、`attachment_delete`
+
+只读模式包含 13 个只读工具（列表/读取/搜索/下载类），后端在调用阶段仍会校验完整注册表并拒绝写工具。
 
 约束与说明：
 
@@ -252,7 +270,8 @@ sticky-note write-personal-network /path/to/personal-network.json \
   - 图片默认内联显示（可加 `?download=1` 强制下载）；
   - PDF 与文本在隔离的 `Content-Security-Policy: sandbox` 下受控预览，其余 Office/压缩包等一律下载；
   - 所有下载/预览均校验附件归属。
-- 前端：统一的附件上传入口、多选、拖拽、上传队列进度、失败重试与轻量附件卡片；切换笔记时会销毁旧编辑器实例，防止把上传结果插入到错误的笔记。
+- 前端：统一的附件上传入口、多选、拖拽、剪贴板粘贴非图片文件进入上传队列、上传队列进度、失败重试与轻量附件卡片；上传队列适配移动端安全区、`dvh` 视口、触控目标与明暗主题；切换笔记时会销毁旧编辑器实例，防止把上传结果插入到错误的笔记。
+- 飞牛手机 App / iOS：主布局使用 `100dvh` 与顶部/左右/底部安全区适配，移动端滚动收敛与标题省略，移动端管理菜单包含「MCP 服务」。
 - 网关子路径：前端通过 appBase 自动适配根路径与 `/app/stickynote-personal` 前缀。
 
 ## 备份与恢复
@@ -281,7 +300,7 @@ sticky-note write-personal-network /path/to/personal-network.json \
 前置：Go 1.26.12+、Node.js 22+。
 
 ```bash
-make build          # 构建前端并编译单二进制到 release/2.7.7/sticky-note
+make build          # 构建前端并编译单二进制到 release/2.7.8/sticky-note
 make build-fpk      # 构建 Linux amd64/arm64 载荷并调用官方 fnpack 生成 FPK
 ```
 
@@ -290,7 +309,7 @@ FPK 构建说明：
 - 官方 fnpack CLI 需位于 `PATH`，或用 `FNPACK=/path/to/fnpack` 指定；`FNPACK_ARCHS="amd64"` 可只构建单架构。
 - 签名：默认使用 `fnpack` 已导入的开发者证书；也可通过 `FNPACK_KEY`、`FNPACK_CERT` 指定证书文件。未配置证书时设置 `FNPACK_NOSIGN=1` 可生成用于本地安装验证的未签名候选包（不可提交飞牛商店）。
 - 组包流程：`scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh`（临时 stage 内组装，不修改源模板）→ `scripts/verify-fpk.sh` 强制校验。
-- 产物位于 `release/v2.7.7/`，包含 `stickynote-personal-v2.7.7-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
+- 产物位于 `release/v2.7.8/`，包含 `stickynote-personal-v2.7.8-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
 - 组包自测：`bash scripts/test-pack-fpk.sh`。
 
 ## 测试与质量
@@ -316,7 +335,7 @@ python3 scripts/check_secrets.py
 
 - 数据目录结构：`notepad.db`（SQLite + FTS5）、`upload/`（附件）、`logs/`、`tmp/`、`.jwt_secret`、`personal-network.json`（网络访问配置）。
 - 升级前请先退出应用或使用提供的升级脚本；FPK 升级脚本会先备份数据（数据库一致性快照、附件、历史 upload、`.jwt_secret`、`personal-network.json`，保留最近 3 份）再替换文件，保留既有数据库、附件与设置；备份失败会阻断升级。
-- 从 v2.7.6 覆盖升级：直接在飞牛应用中心手动安装 v2.7.7 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置；升级后旧进程被替换并重新加载新配置。
+- 从 v2.7.6 / v2.7.7 覆盖升级：直接在飞牛应用中心手动安装 v2.7.8 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置并兼容既有数据库（自动补充 MCP 调用记录表与配置默认值）；升级后旧进程被替换并重新加载新配置。
 - 卸载时默认保留数据；仅当在卸载向导显式选择删除数据时才清理个人版自身目录。
 - 备份建议：定期使用 WebDAV `.snbak` 备份，或直接备份整个数据目录（请先停止服务以保证 SQLite 一致性）。
 

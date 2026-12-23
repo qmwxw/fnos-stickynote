@@ -43,13 +43,13 @@ Differences from the official StickyNote package:
 | **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, audio/video and images; multi-select, drag-and-drop, progress and retry; original filename, UUID filename, size, MIME, SHA256, owner and timestamps |
 | **Security & backup** | Per-note password encryption, folder access lock, scheduled encrypted WebDAV backups (`.snbak`), isolated verification and rollback-safe restore |
 | **Personal mode** | No-login personal session, stable account resolution, compatibility with existing single-user databases; optional standard multi-user mode |
-| **MCP** | Notes, folders, tags, history, trash, batch operations and attachments, with no keys required |
+| **MCP** | 38 tools across notes/folders/tags/history/shares/trash/batch/quota/attachments, key-free, plus a visual management page |
 
 ## Deployment
 
 ### Option 1: fnOS FPK (primary delivery)
 
-1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.7-fnos-amd64.fpk`).
+1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.8-fnos-amd64.fpk`).
 2. Open fnOS App Center → Manual install → upload the FPK.
 3. Configure the app port (default `13390`) and network access settings (default Trusted Network mode; optionally custom trusted IP/CIDRs, allowed domains/origins and trusted reverse proxies) in the wizard, then wait for the app to start.
 4. Click the「个人笔记」desktop icon:
@@ -76,13 +76,13 @@ docker compose up -d --build
 Or build and run directly:
 
 ```bash
-docker build -t stickynote-personal:2.7.7 .
+docker build -t stickynote-personal:2.7.8 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.7
+  stickynote-personal:2.7.8
 ```
 
 - Inside the container: `PERSONAL_MODE=1`, `PORT=13390`, `DATA_DIR=/app/data`; healthcheck hits `/api/health`.
@@ -93,7 +93,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.7/sticky-note
+./release/2.7.8/sticky-note
 ```
 
 Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded at build time). Common environment variables:
@@ -197,6 +197,19 @@ When personal mode is enabled, the native MCP endpoint is:
 - Custom domain/trusted reverse proxy: `https://notes.example.com/mcp` (add to allowed domains and trusted proxies)
 - Docker network: `http://<container-or-host>:13390/mcp` (built-in RFC1918 and `100.64.0.0/10` trusted)
 
+### Visual management page
+
+Under system settings, the **MCP 服务** page (`/admin-mcp`, also reachable from the user menu and mobile menu; legacy `/admin/mcp` redirects) provides:
+
+- **Real status**: running/disabled/standard-mode-unavailable, protocol version, server name/version, Streamable HTTP transport, key-free auth mode, and dynamic tool/read-only counts from the live registry.
+- **Enable/disable and read-only mode**: enabled by default, persisted to the database and enforced by the backend. Disabled returns HTTP 403 `mcp_disabled`; read-only exposes only the 13 read-only tools and rejects write calls with JSON-RPC `-32003`.
+- **Endpoints**: automatically discovered LAN IPs, VPN/CGNAT and IPv6 ULA addresses, current domain, fnOS gateway/FN Connect URL and custom domain; manual endpoints are a fallback only and never fabricate unseen addresses. One-click copy is included.
+- **Client snippets**: copy-ready configurations for Codeg, Claude Code, Codex and Cursor.
+- **Real connection test**: performs read-only JSON-RPC `initialize` and `tools/list` (in-process for the current endpoint, real HTTP POST for allowlisted targets) and validates JSON-RPC 2.0, protocol, server identity, capabilities and tool schemas instead of accepting HTTP 200 alone.
+- **Tool catalog**: all 38 registered tools with Chinese descriptions, parameters, required flags, read-only/writable/destructive badges, search and 10 category filters.
+- **Call records**: time, method/tool, result and duration, latest 500 entries, paginated and clearable; never stores note bodies, titles or sensitive attachment parameters.
+- **Risk warning and network policy**: explicit notice that key-free MCP grants note/attachment read-write access and must not be publicly exposed, plus the active unified personal network policy summary.
+
 Properties:
 
 - Streamable HTTP (JSON-RPC 2.0 over HTTP POST); no `Authorization`, API key or shared secret.
@@ -226,14 +239,19 @@ Example client configuration (field names vary by client):
 
 Configure these URLs in Codeg, Claude Code, Codex or any Streamable HTTP MCP client; no API key/token is required. Web and MCP share the same stable personal account and database.
 
-Available tools:
+Available tools (38 tools in 10 categories):
 
-- Notes: `note_list`, `note_search`, `note_recent`, `note_get`, `note_create`, `note_update`, `note_append`, `note_move`, `note_trash`, `note_restore`, `note_delete_permanent`, `note_batch_delete`, `note_batch_move`
+- Notes: `note_list`, `note_recent`, `note_get`, `note_create`, `note_update`, `note_append`, `note_move`, `note_pin`, `note_copy`, `note_search`
 - Folders: `folder_list`, `folder_create`, `folder_update`, `folder_delete`
-- Tags: `tag_list`, `tag_create`, `tag_delete`, `tag_rename`, `tag_move`
+- Tags: `tag_list`, `tag_create`, `tag_rename`, `tag_move`, `tag_delete`
 - History: `history_list`, `history_get`, `history_restore`
-- Trash: `trash_list`, `trash_empty`
-- Attachments: `attachment_list`, `attachment_upload`, `attachment_link`, `attachment_download`, `attachment_delete`
+- Shares: `share_list`, `share_create`, `share_revoke`
+- Trash: `trash_list`, `note_trash`, `note_restore`, `note_delete_permanent`, `trash_empty`
+- Batch: `note_batch_delete`, `note_batch_move`
+- Quota: `quota_get`
+- Attachments: `attachment_list`, `attachment_download`, `attachment_upload`, `attachment_link`, `attachment_delete`
+
+Read-only mode exposes 13 read-only tools; the backend still validates calls against the full registry and rejects write tools.
 
 Limits and behavior:
 
@@ -252,7 +270,8 @@ Limits and behavior:
   - Images render inline (append `?download=1` to force download).
   - PDF and text previews are served under a sandboxed `Content-Security-Policy`; Office files, archives and other types always download.
   - Ownership is verified for every download/preview.
-- Frontend: unified attachment button, multi-select, drag-and-drop, upload queue with progress and retry, and lightweight attachment cards. Switching notes destroys the old editor instance so uploads cannot be inserted into the wrong note.
+- Frontend: unified attachment button, multi-select, drag-and-drop, clipboard paste of non-image files into the upload queue, upload queue with progress and retry, and lightweight attachment cards. The queue adapts to mobile safe areas, `dvh` viewports, touch targets and light/dark CSS variables. Switching notes destroys the old editor instance so uploads cannot be inserted into the wrong note.
+- fnOS mobile App / iOS: the main layout uses `100dvh` and top/left/right/bottom safe-area padding, contained overscroll and single-line ellipsis for the header; the mobile admin menu includes MCP 服务.
 - Gateway subpaths are handled by appBase for both root and `/app/stickynote-personal`.
 
 ## Backup and restore
@@ -281,7 +300,7 @@ Confirm these boundaries match your environment:
 Requirements: Go 1.26.12+, Node.js 22+.
 
 ```bash
-make build          # build frontend and binary at release/2.7.7/sticky-note
+make build          # build frontend and binary at release/2.7.8/sticky-note
 make build-fpk      # build Linux amd64/arm64 payloads and package with official fnpack
 ```
 
@@ -290,7 +309,7 @@ FPK notes:
 - The official fnpack CLI must be in `PATH`, or set `FNPACK=/path/to/fnpack`; `FNPACK_ARCHS="amd64"` limits architectures.
 - Signing: uses the developer certificate imported into `fnpack` by default, or set `FNPACK_KEY` and `FNPACK_CERT`. Without a certificate, set `FNPACK_NOSIGN=1` for an unsigned local-verification candidate (cannot be submitted to the fnOS store).
 - Pipeline: `scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh` (assembled in a temporary stage, source templates untouched) → `scripts/verify-fpk.sh`.
-- Outputs are in `release/v2.7.7/`, e.g. `stickynote-personal-v2.7.7-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
+- Outputs are in `release/v2.7.8/`, e.g. `stickynote-personal-v2.7.8-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
 - Packaging self-test: `bash scripts/test-pack-fpk.sh`.
 
 ## Tests and quality gates
@@ -316,7 +335,7 @@ python3 scripts/check_secrets.py
 
 - Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`, `personal-network.json`.
 - Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up a consistent DB snapshot, attachments, legacy upload, `.jwt_secret` and `personal-network.json` (latest 3 copies) before replacing files; backup failure blocks the upgrade.
-- In-place upgrade from v2.7.6: install the v2.7.7 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and the old process is replaced.
+- In-place upgrade from v2.7.6 / v2.7.7: install the v2.7.8 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and stays compatible with existing databases (adds the MCP call-log table and config defaults online); the old process is replaced and reloaded.
 - Uninstalling keeps data by default; it only deletes personal-edition directories when explicitly chosen in the wizard.
 - Recommended backup: scheduled WebDAV `.snbak` archives, or copy the whole data directory while the service is stopped for SQLite consistency.
 

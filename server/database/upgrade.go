@@ -99,6 +99,9 @@ func runUpgrades(appVersion string) error {
 	if err := ensureLoginFailsTable(); err != nil {
 		return fmt.Errorf("failed to ensure login_fails: %w", err)
 	}
+	if err := ensureMCPCallLogsTable(); err != nil {
+		return fmt.Errorf("failed to ensure mcp_call_logs: %w", err)
+	}
 
 	return nil
 }

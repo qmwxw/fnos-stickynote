@@ -352,16 +352,41 @@ function isImageFile (file) {
   return Boolean(file && (String(file.type || '').toLowerCase().startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|apng)$/i.test(file.name || '')))
 }
 
-function splitDroppedFiles (dataTransfer) {
+function splitClipboardOrDroppedFiles (dataTransfer) {
   const all = Array.from(dataTransfer?.files || [])
-  if (!all.length) return { images: [], attachments: [] }
+  const seen = new Set()
   const images = []
   const attachments = []
-  for (const file of all) {
-    if (isImageFile(file)) images.push(file)
+  const add = (file) => {
+    if (!file) return
+    const key = `${file.name || ''}|${file.size || 0}|${file.type || ''}|${file.lastModified || 0}`
+    if (seen.has(key)) return
+    seen.add(key)
+    if (isImageFile(file) || /^(image\/(gif|apng))$/i.test(file.type || '')) images.push(file)
     else attachments.push(file)
   }
+  for (const file of all) add(file)
+  const items = dataTransfer?.items ? Array.from(dataTransfer.items) : []
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+    add(file)
+  }
   return { images, attachments }
+}
+
+function splitDroppedFiles (dataTransfer) {
+  return splitClipboardOrDroppedFiles(dataTransfer)
+}
+
+function enqueuePastedAttachments (attachments) {
+  if (!attachments.length) return
+  const unsupported = attachments.filter(file => !isSupportedAttachmentFile(file))
+  if (unsupported.length) {
+    message.errorOnce(`不支持该文件类型：${unsupported.map(f => f.name || '未命名').join('、')}`)
+  }
+  const supported = attachments.filter(file => isSupportedAttachmentFile(file))
+  if (supported.length) toolbarRef.value?.enqueueAttachmentFiles?.(supported)
 }
 
 const editor = useEditor({
@@ -377,17 +402,21 @@ const editor = useEditor({
       const text = cd.getData('text/plain') || ''
       const html = cd.getData('text/html') || ''
       const files = extractClipboardImageFiles(cd)
+      const pastedFiles = splitClipboardOrDroppedFiles(cd)
+      const pastedAttachments = pastedFiles.attachments
       const htmlInfo = inspectHtmlImages(html)
       const hasAnimatedFile = files.some(f => /^(image\/gif|image\/apng)$/i.test(f.type || '') || /\.(gif|apng)$/i.test(f.name || ''))
+      const onlyMarkdownWithImages = files.length > 0 && pastedAttachments.length === 0 && text && isMarkdownPaste(text)
 
       if (htmlInfo.hasAnimatedDataImage && !hasAnimatedFile) {
         event.preventDefault()
         pasteHtmlWithEmbeddedImages(editor.value, html)
         return true
       }
-      if (files.length > 0 && !(text && isMarkdownPaste(text))) {
+      if ((files.length > 0 || pastedAttachments.length > 0) && !onlyMarkdownWithImages) {
         event.preventDefault()
-        uploadAndInsertImageFiles(editor.value, files)
+        if (files.length > 0) uploadAndInsertImageFiles(editor.value, files)
+        enqueuePastedAttachments(pastedAttachments)
         return true
       }
       if (htmlInfo.hasDataImage) {

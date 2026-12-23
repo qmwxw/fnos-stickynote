@@ -5,6 +5,20 @@
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 - Security: upgraded `axios` to 1.23.0 and `postcss-html` to 2.0.1, and pinned `postcss-selector-parser` 7.2.1 plus `htmlparser2` 12.0.0 via overrides to clear all npm audit advisories without widening the vulnerability baseline.
 
+## 2.7.8
+
+### 个人笔记（MCP 可视化管理、附件体验与移动端适配）
+
+- Added an independent **MCP 服务** management page under system settings (available from the user menu and mobile dropdown at `/admin-mcp`, with `/admin/mcp` redirected): shows real running/disabled/standard-mode status, protocol and runtime server version, Streamable HTTP transport, key-free auth mode, and dynamic tool counts derived from the live registry.
+- MCP can be enabled/disabled and switched between read-only and read-write modes from the UI; settings persist in the database and are enforced by the backend (disabled returns HTTP 403 `mcp_disabled`; read-only exposes 13 read-only tools and rejects write calls with JSON-RPC `-32003`).
+- Automatic endpoint discovery and copy: LAN IPs, VPN/CGNAT and IPv6 ULA addresses, fnOS gateway/FN Connect URLs, and custom domains are derived from real interfaces and requests; manual endpoints are only a fallback and never fabricate unseen addresses. Includes one-click copy and Codeg, Claude Code, Codex and Cursor configuration snippets.
+- Real connection test executes JSON-RPC `initialize` and `tools/list` (in-process for the current endpoint, allowlisted HTTP probe otherwise) and validates protocol version, server identity, capabilities and tool schemas instead of accepting HTTP 200 alone.
+- Full tool catalog for all 38 registered tools across 10 categories (notes, search, folders, tags, attachments, history, shares, trash, batch, quota) with Chinese descriptions, parameters, required flags, and read-only/writable/destructive badges; added missing capabilities (`note_pin`, `note_copy`, `share_list/create/revoke`, `quota_get`, `attachment_download/delete`) without duplicate tools.
+- Added recent MCP call records (time, method/tool, result, duration, latest 500, paginated and clearable) that store no note content, titles, attachment names or sensitive arguments; clearly warns that key-free MCP has full note/attachment read/write access and must not be exposed publicly, and reuses the unified personal network policy summary.
+- Attachment UX: pasting non-image files from the clipboard now goes through the attachment upload queue and inserts attachment cards; upload queue adapts to mobile safe areas, `dvh` viewport, touch targets and CSS theme variables.
+- fnOS mobile App / iOS compatibility: main layout uses `100dvh` fallback, safe-area padding for top/left/right/bottom, contained overscroll and single-line ellipsis for the mobile header; mobile admin menu includes MCP 服务.
+- No breaking schema changes, no new runtime dependencies; direct overwrite upgrade from v2.7.6/v2.7.7 preserves data and network configuration.
+
 ## 2.7.7
 
 ### 个人笔记（StickyNote Personal 网络访问与免登录修复）

@@ -55,6 +55,20 @@ func mustCIDR(s string) *net.IPNet {
 	return n
 }
 
+// DefaultTrustedCIDRStrings lists the built-in trusted private/VPN ranges for admin display.
+func DefaultTrustedCIDRStrings() []string {
+	out := make([]string, 0, len(defaultTrustedNets))
+	for _, n := range defaultTrustedNets {
+		out = append(out, n.String())
+	}
+	return out
+}
+
+// IsDefaultTrustedIP reports whether ip falls in built-in LAN/VPN/link-local ranges.
+func IsDefaultTrustedIP(ip net.IP) bool {
+	return ipInNets(ip, defaultTrustedNets)
+}
+
 func normalizeIP(ip net.IP) net.IP {
 	if ip == nil {
 		return nil
