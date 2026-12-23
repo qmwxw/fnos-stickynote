@@ -75,6 +75,7 @@ jobs:
               curl -fL --retry 3 -o "$RUNNER_TEMP/fnpack/fnpack" "$FNPACK_URL"
               chmod +x "$RUNNER_TEMP/fnpack/fnpack"
               echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
+              export PATH="$RUNNER_TEMP/fnpack:$PATH"
             else
               echo "::error::未找到官方 fnpack CLI：请先在 runner 安装 fnpack，或通过 fnpack_url 提供官方下载地址"
               exit 1
