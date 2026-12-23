@@ -265,7 +265,7 @@ jobs:
       # 同一 workflow 内 backend 写入、frontend 精确恢复；不使用 restore-keys。
       - name: cache server binary (跨 job 传递)
         id: server-bin-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: server/sticky-note
           key: server-bin-${{ runner.os }}-${{ github.sha }}
@@ -330,7 +330,7 @@ jobs:
       - name: restore server binary
         # 2026-10-09：与 backend job 的 cache 步骤成对（原 download-artifact）。
         # 键必须与 backend 侧完全一致，否则 restore 落空→ 后续冒烟/E2E 拿不到二进制。
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: server/sticky-note
           key: server-bin-${{ runner.os }}-${{ github.sha }}
@@ -356,7 +356,7 @@ jobs:
         working-directory: .
       - name: cache Playwright browsers
         id: pw-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: pw-chromium-${{ runner.os }}-${{ hashFiles('scripts/requirements-test.txt') }}
