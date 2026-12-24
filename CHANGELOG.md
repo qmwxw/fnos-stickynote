@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.7.10
+
+### 个人笔记（稳定性、首屏性能与通用附件修复）
+
+- Generic `.key` attachment support across upload, download, delete, backup/restore and MCP: treated as an ordinary binary attachment (`application/octet-stream`, attachment disposition, `nosniff`) with the existing size, dangerous-file, path-traversal and ownership checks; the file is never parsed or displayed as a private key, no dedicated key-management feature was added, and logs never output attachment contents.
+- Unified default application name `个人笔记` across the browser tab title, top-left title, default `site_title`, initialization title, PWA manifest `name`/`short_name`, TOTP issuer and related copy. Custom site titles remain supported; the database upgrade only migrates the exact legacy default `Sticky note` to `个人笔记` and is idempotent, so existing customized values are preserved.
+- First-screen performance: non-first-screen modules are lazy-loaded according to real usage, Element Plus icons are imported by name instead of registering all icons, irrelevant admin/backup/preview modules are excluded from PWA precache, and folders/tags/public-config requests are deduplicated with stale-response guards. Initial list loading runs folder, note and tag requests in parallel; selection and route-load sequence guards prevent slow responses from overwriting a later note selection.
+- Editor blank-screen fix: async editor loading now shows an explicit placeholder, the edit/preview switch keeps the same Tiptap editor mounted via `v-show`, and the root element is always rendered instead of disappearing until `useEditor` creates the instance. Continuous editing, autosave, note switching, save-failure retry and Chinese IME composition keep the same editor instance and preserve content, cursor, selection, scroll, undo/redo and attachments.
+- Service Worker update safety: wait-mode updates do not reload automatically, and chunk errors/updates do not force a full reload while there is unsaved editor content or an active editor/input focus; precache excludes authenticated APIs, uploads and non-first-screen admin/preview chunks to avoid stale resources and version mismatch.
+- HTTP compression/cache protocol fixes: replaced the gzip middleware so `HEAD` no longer emits an illegal `Content-Length: -1`, `GET`/`HEAD` responses are protocol-compliant, gzip bodies decompress correctly, `Vary: Accept-Encoding` is present on compressed and uncompressed variants, and Range/206, 304, `ETag`, `Last-Modified` and `Cache-Control` behave correctly while retaining long-lived hashed static asset caching.
+- Added protocol-level HTTP tests, `.key` upload/download/MCP/restore tests, site-title migration tests, folder/tag/config request-dedup tests, Service Worker tests and browser regression coverage for editing, races, save failures, mobile layout and `.key` attachments.
+- No breaking schema changes; in-place upgrade from v2.7.6–v2.7.9 preserves notes, attachments, folders, tags, history, trash, network settings, MCP configuration/logs and custom site titles.
+
 ## 2.7.9
 
 ### 个人笔记（附件统一卡片/预览中心与飞牛手机 App 来源修复）

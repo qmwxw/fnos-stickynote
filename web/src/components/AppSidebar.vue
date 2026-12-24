@@ -11,7 +11,7 @@
     <div class="sb-top">
       <div
         class="sb-logo"
-        :title="collapsed ? 'Sticky note' : ''"
+        :title="collapsed ? config.siteTitle : ''"
         @click="goHome"
       >
         <!-- 2.6.4：左上图标换应用图标（原 Element 线型 Document 图标） -->

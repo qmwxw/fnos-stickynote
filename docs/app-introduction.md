@@ -1,6 +1,6 @@
 # 个人笔记（StickyNote Personal）— 应用介绍
 
-当前版本：2.7.9（以 `VERSION` 与 `fnpack/manifest` 为准）
+当前版本：2.7.10（以 `VERSION` 与 `fnpack/manifest` 为准）
 
 ## 概述
 
@@ -32,7 +32,7 @@
 
 ### 通用附件管理
 
-- 支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频与图片；允许列表排除 HTML/SVG/JS/CSS 等同源可执行内容。
+- 支持 PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、`.key` 二进制附件、音视频与图片；允许列表排除 HTML/SVG/JS/CSS 等同源可执行内容。`.key` 仅作为普通二进制附件上传/下载/删除/备份恢复，不解析或展示其内容。
 - 持久化原始文件名、UUID 文件名、大小、MIME、SHA256、归属与上传时间，旧附件自动回退到内部文件名；数据库迁移向后兼容。
 - 安全下载：通用附件默认 `attachment`，中文文件名使用 RFC 5987 编码，带 `nosniff`；图片内联显示；PDF/文本在受控 sandbox CSP 下预览；音视频 `?preview=1` 支持规范 MIME 与 Range/HTTP 206 播放；所有下载校验收件归属。
 - 统一附件卡片：工具栏/卡片/MCP 使用统一线性 SVG 文件类型图标（PDF/Word/Excel/PPT/图片/文本/源码/音频/视频/压缩包/未知），无 emoji；卡片含文件名（超长省略）、类型、大小、独立下载按钮与更多操作菜单；点击主体打开预览/详情而非直接下载，更多操作支持复制文件名/链接、文件详情、移除引用与永久删除（校验引用并确认，移除引用不删物理文件）。
@@ -90,7 +90,7 @@
 | 数据目录 | fnOS：`${TRIM_PKGVAR}/data`（历史 `${TRIM_PKGVAR}/upload` 自动沿用）；二进制：`./data`；Docker：`/app/data` |
 | 网络配置 | 数据目录下 `personal-network.json`；飞牛应用配置向导可设置模式/可信网段/允许域名/可信反代/可信网关 WebView 来源主机；环境变量 `PERSONAL_*` 优先级更高 |
 | 访问方式 | 飞牛桌面「个人笔记」图标 / FN Connect；飞牛手机 App（配置可信网关 WebView 来源主机后兼容动态端口）；`http://<NAS_IP>:13390`；VPN/Tailscale `http://<VPN_IP>:13390`；自定义域名经可信反代 |
-| 安装包 | `stickynote-personal-v2.7.9-fnos-amd64.fpk` / `-arm64.fpk` |
+| 安装包 | `stickynote-personal-v2.7.10-fnos-amd64.fpk` / `-arm64.fpk` |
 | Docker | `docker compose up -d --build`（独立服务 `stickynote-personal`，不发布公共镜像） |
 | MCP 地址 | `http://<NAS_IP>:13390/mcp`、`http://<VPN_IP>:13390/mcp` 或 `https://author.fnos.net/app/stickynote-personal/mcp` |
 | 桌面端 | 不提供独立桌面客户端；飞牛桌面图标仅为 Web 入口 |

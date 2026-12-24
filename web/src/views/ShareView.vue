@@ -1,7 +1,7 @@
 <template>
   <div class="share-page">
     <header class="share-header">
-      <span class="share-brand">Sticky note</span>
+      <span class="share-brand">{{ config.siteTitle }}</span>
     </header>
     <main class="share-main">
       <div
@@ -31,25 +31,33 @@
       </template>
     </main>
     <footer class="share-footer">
-      由 Sticky note 分享 · 只读
+      由 {{ config.siteTitle }} 分享 · 只读
     </footer>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getSharedNote } from '@/api/share'
 import { sanitizeNoteHtml } from '@/utils/sanitize'
 import { formatDate } from '@/utils/note'
 import { handleStaticAttachmentClick } from '@/components/attachment/attachmentActions'
+import { useConfigStore } from '@/stores/config'
 
 const route = useRoute()
+const config = useConfigStore()
 const loading = ref(true)
 const error = ref('')
 const note = ref(null)
 
 const sanitizedContent = computed(() => sanitizeNoteHtml(note.value?.content || ''))
+
+function syncSharedTitle() {
+  if (!note.value) return
+  document.title = `${note.value.title || '分享笔记'} · ${config.siteTitle}`
+}
+watch(() => config.siteTitle, syncSharedTitle)
 
 function onContentClick(e) {
   handleStaticAttachmentClick(e)
@@ -65,7 +73,7 @@ onMounted(async () => {
   try {
     const { data } = await getSharedNote(token)
     note.value = data
-    document.title = `${data.title || '分享笔记'} · Sticky note`
+    syncSharedTitle()
   } catch (e) {
     error.value = e?.response?.status === 404
       ? '分享链接不存在、已过期或已撤销'

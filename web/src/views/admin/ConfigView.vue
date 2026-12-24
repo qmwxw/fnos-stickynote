@@ -334,7 +334,7 @@ async function handleEdit() {
     loadConfigs()
     // F-6（Q7 即时生效）：应用标题类配置改完主动刷新公共配置，
     // 使 store.siteTitle 立即更新，页头/登录页标题无需重登即生效。
-    await config.fetchPublicConfig()
+    await config.fetchPublicConfig({ force: true })
   } catch (e) {
     message.error(e.response?.data?.error || '更新失败')
   }

@@ -71,6 +71,24 @@ describe('v2.7.3-2 标签新建、排序与移动端管理', () => {
     expect(store.tags).toEqual(['学习', '生活', '工作'])
   })
 
+  it('loadTags 并发去重为一次请求，force 刷新绕过去重', async () => {
+    const store = useTagStore()
+    let resolveFirst
+    apiMocks.getTags.mockReset()
+    apiMocks.getTags.mockReturnValueOnce(new Promise((r) => { resolveFirst = r }))
+    const p1 = store.loadTags()
+    const p2 = store.loadTags()
+    expect(apiMocks.getTags).toHaveBeenCalledTimes(1)
+    resolveFirst({ data: { tags: ['甲', '乙'] } })
+    await Promise.all([p1, p2])
+    expect(store.tags).toEqual(['甲', '乙'])
+
+    apiMocks.getTags.mockResolvedValueOnce({ data: { tags: ['乙', '甲'] } })
+    await store.loadTags({ force: true })
+    expect(apiMocks.getTags).toHaveBeenCalledTimes(2)
+    expect(store.tags).toEqual(['乙', '甲'])
+  })
+
   it('TagContextMenu 渲染 4 个排序选项并按首尾边界正确禁用', async () => {
     const wFirst = mount(TagContextMenu, {
       props: { visible: true, x: 10, y: 10, tag: '生活', index: 0, total: 3 },

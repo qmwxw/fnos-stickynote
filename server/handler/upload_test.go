@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +17,92 @@ import (
 	"github.com/gin-gonic/gin"
 	"stickynote/model"
 )
+
+func newUploadMultipartContext(t *testing.T, filename string, payload []byte, userID int64) (*gin.Context, *httptest.ResponseRecorder) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodPost, "/api/upload", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	c.Request = req
+	c.Set("userID", userID)
+	return c, w
+}
+
+func TestUploadKeyAttachmentAsGenericBinary(t *testing.T) {
+	u, dir := setupPersonalHandlerDB(t)
+	payload := []byte("SYNTHETIC-TEST-KEY-NOT-REAL-000000\n")
+	c, w := newUploadMultipartContext(t, "private.wx0000000000000000.key", payload, u.ID)
+	Upload(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload .key status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	filename, _ := resp["filename"].(string)
+	if !strings.HasSuffix(filename, ".key") || resp["original_name"] != "private.wx0000000000000000.key" ||
+		resp["mime"] != "application/octet-stream" || int(resp["size"].(float64)) != len(payload) {
+		t.Fatalf("unexpected .key upload response: %v", resp)
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, filename))
+	if err != nil || !bytes.Equal(saved, payload) {
+		t.Fatalf("saved .key content mismatch: err=%v", err)
+	}
+	wantSum := sha256.Sum256(payload)
+	if resp["sha256"] != hex.EncodeToString(wantSum[:]) {
+		t.Fatalf("sha256 mismatch: %v", resp["sha256"])
+	}
+
+	// 下载/预览请求都按普通二进制附件返回，不解析、不内联执行。
+	for _, q := range []string{"", "preview=1", "download=1"} {
+		sc, sw := newServeUploadContext(filename, u.ID, "user")
+		sc.Request.URL.RawQuery = q
+		sc.Request.Host = "notes.local:13390"
+		ServeUpload(sc)
+		if sw.Code != http.StatusOK || !bytes.Equal(sw.Body.Bytes(), payload) {
+			t.Fatalf(".key download q=%q status=%d", q, sw.Code)
+		}
+		if sw.Header().Get("Content-Type") != "application/octet-stream" ||
+			!strings.HasPrefix(strings.ToLower(sw.Header().Get("Content-Disposition")), "attachment") ||
+			sw.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf(".key download q=%q headers=%v", q, sw.Header())
+		}
+	}
+
+	// 既有危险类型仍拒绝，验证未通过放宽白名单绕过校验。
+	for _, bad := range []string{"evil.js", "evil.html", "evil.svg"} {
+		bc, bw := newUploadMultipartContext(t, bad, []byte("nope"), u.ID)
+		Upload(bc)
+		if bw.Code != http.StatusBadRequest {
+			t.Fatalf("%s should be rejected, got %d", bad, bw.Code)
+		}
+	}
+	// 文件名中的路径段被安全化，不落出 uploadDir。
+	pctx, pw := newUploadMultipartContext(t, "../../evil.key", []byte("synthetic"), u.ID)
+	Upload(pctx)
+	if pw.Code != http.StatusOK {
+		t.Fatalf("path-like .key upload got %d", pw.Code)
+	}
+	var pathResp map[string]any
+	_ = json.Unmarshal(pw.Body.Bytes(), &pathResp)
+	if strings.Contains(pathResp["filename"].(string), "/") || strings.Contains(pathResp["original_name"].(string), "/") {
+		t.Fatalf("path traversal not sanitized: %v", pathResp)
+	}
+}
 
 func newServeUploadContext(name string, userID int64, role string) (*gin.Context, *httptest.ResponseRecorder) {
 	w := httptest.NewRecorder()

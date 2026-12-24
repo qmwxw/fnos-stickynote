@@ -11,7 +11,7 @@ import "github.com/gin-gonic/gin"
 //
 // ⚠ 改 web/index.html 的内联脚本内容后必须同步本常量与 index.html 的 meta；
 // TestBootFallbackHashMatchesInlineScript 会直接判红，防静默失效。
-const BootFallbackHash = "sha256-C2qFUGeWuqS80N1g2xmQsO6p70uoGAUoBv75e9IeVTo="
+const BootFallbackHash = "sha256-VLGhBxYK7L5t+41UJr70MImr8/osKrl+jTBqcSbxbYI="
 
 // SecureHeaders 写入基础安全响应头。
 //

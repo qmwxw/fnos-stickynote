@@ -26,14 +26,16 @@ export default defineConfig(() => ({
     }),
     // PWA 仅用于 Web；桌面完全不生成 Service Worker 资产，避免误注册和无效预缓存。
     VitePWA({
-      // v1.0.175 P0-A（v20 §120）：桌面构建不注入 Service Worker 注册脚本
-      registerType: 'autoUpdate',
-      // 新版本构建后清理过期预缓存，避免旧资源长期滞留（网关子路径/PWA 更新）
+      // v2.7.10：等待型更新（不自动跳过等待/接管），由 swUpdate.js 手动注册并节流检测；
+      // 编辑中不强制刷新，旧页面与旧预缓存保持自洽，避免资源版本错配和未保存内容丢失。
+      registerType: 'prompt',
+      injectRegister: false,
+      // 新版本激活后清理过期预缓存，避免旧资源长期滞留（网关子路径/PWA 更新）
       cleanupOutdatedCaches: true,
       includeAssets: ['favicon.svg', 'favicon.png'],
       manifest: {
-        name: 'Sticky note',
-        short_name: 'Sticky note',
+        name: '个人笔记',
+        short_name: '个人笔记',
         description: '轻量、精美的多用户笔记管理应用',
         lang: 'zh-CN',
         display: 'standalone',
@@ -72,22 +74,23 @@ export default defineConfig(() => ({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        // 首屏只预缓存应用壳；管理/备份/长图等低频能力按需下载并缓存。
+        // 首屏只预缓存应用壳；管理/备份/长图/预览 worker 等低频能力按需下载，不占用首屏带宽与缓存。
         globIgnores: [
-          '**/assets/AdminLogsView-*.js',
-          '**/assets/BackupView-*.js',
-          '**/assets/UsersView-*.js',
-          '**/assets/ConfigView-*.js',
-          '**/assets/LimitsView-*.js',
-          '**/assets/snapdom-*.js',
-          '**/assets/PdfPreview-*.js',
-          '**/assets/pdf-*.js',
-          '**/assets/OfficePreview-*.js',
-          '**/assets/pdf.worker-*.mjs'
+          '**/assets/AdminLogsView-*',
+          '**/assets/BackupView-*',
+          '**/assets/UsersView-*',
+          '**/assets/ConfigView-*',
+          '**/assets/LimitsView-*',
+          '**/assets/snapdom-*',
+          '**/assets/PdfPreview-*',
+          '**/assets/OfficePreview-*',
+          '**/assets/pdf-*',
+          '**/assets/pdf.worker*',
+          '**/assets/codeBlockCopy-*',
+          '**/assets/AttachmentPreviewBody-*'
         ],
-        // Edge 安卓安装要求：SW 立即接管当前页面（clientsClaim）+ 新版立即激活（skipWaiting）
-        clientsClaim: true,
-        skipWaiting: true,
+        clientsClaim: false,
+        skipWaiting: false,
         // SPA 导航：网络优先，离线回退 index.html（前端路由可离线直达）
         // /api 与 /uploads 明确排除——数据/上传走网络，绝不缓存到本地
         // v2.1.2：回退地址改**相对**，子路径挂载时不会回退到宿主根的 /index.html。

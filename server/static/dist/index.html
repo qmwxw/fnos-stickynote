@@ -14,7 +14,7 @@
       以及 Go 单测 TestBootFallbackHashMatchesInlineScript（直接判红，防静默失效）。
       重算：python -c "import hashlib,base64,re;s=open('web/index.html',encoding='utf-8').read();m=re.search(r'<script id=\"sn-boot-inline\">(.*?)</script>',s,re.S);print('sha256-'+base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode())"
     -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-C2qFUGeWuqS80N1g2xmQsO6p70uoGAUoBv75e9IeVTo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VLGhBxYK7L5t+41UJr70MImr8/osKrl+jTBqcSbxbYI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'">
     <!-- ==========================================================================
          v2.1.2 移动端启动卡死根治 —— 本脚本必须排在**所有相对资源之前**，
          且必须内联（任何外部文件都可能正是加载失败的那一个）。
@@ -59,7 +59,7 @@
     var t=g.querySelector('.boot-title');
     var h=g.querySelector('.boot-hint');
     var r=document.getElementById('boot-reload');
-    if(t){t.textContent='Sticky note 启动失败';t.style.color='#c45656';}
+    if(t){t.textContent='个人笔记 启动失败';t.style.color='#c45656';}
     if(h){h.textContent='错误摘要：'+(m||'前端脚本未执行。')+' 可点下方按钮重新加载；若反复出现，请把本页截图发给维护者。';}
     if(r){r.style.display='inline-block';}
     g.style.background='#fef0f0';
@@ -79,21 +79,21 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="apple-mobile-web-app-title" content="Sticky note">
-    <title>Sticky note</title>
-    <script type="module" crossorigin src="./assets/index-jJe_3aMz.js"></script>
+    <meta name="apple-mobile-web-app-title" content="个人笔记">
+    <title>个人笔记</title>
+    <script type="module" crossorigin src="./assets/index-Cxp9F3oM.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-T2SY52r9.css">
-  <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
+    <link rel="stylesheet" crossorigin href="./assets/index-BedA2BLM.css">
+  <link rel="manifest" href="./manifest.webmanifest"></head>
   <body>
     <!-- v21.194 白屏根治：静态启动占位——Vue 挂载成功后由 main.js 移除。
          v21.195：占位改三态（启动中/成功移除/失败展示原因+重载），且「重新加载」
          是纯 <a href>，不依赖任何 JS——即便整个 bundle 没跑起来也能自救。 -->
     <div id="boot-guard" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f5f7fa;color:#606266;font:14px/1.8 system-ui,-apple-system,'Segoe UI',sans-serif;z-index:99998;">
-      <div class="boot-title" style="font-size:17px;margin-bottom:8px;">正在启动 Sticky note…</div>
+      <div class="boot-title" style="font-size:17px;margin-bottom:8px;">正在启动 个人笔记…</div>
       <div class="boot-hint" style="color:#909399;text-align:center;max-width:520px;padding:0 16px;">若长时间停留在此页面，请按 Ctrl+R 重新加载；反复出现请到「账号与设备」查看同步状态。</div>
       <!-- v2.1.2：相对 './'——有了 head 里自举的 <base>，它会解析回挂载点而非宿主根。 -->
-      <a id="boot-reload" href="./" style="display:none;margin-top:14px;color:#409eff;text-decoration:none;font-size:14px;">重新加载 Sticky note</a>
+      <a id="boot-reload" href="./" style="display:none;margin-top:14px;color:#409eff;text-decoration:none;font-size:14px;">重新加载 个人笔记</a>
     </div>
     <div id="app"></div>
   </body>

@@ -12,9 +12,9 @@ import { clearBootGuard, showBootFailure } from '@/utils/bootGuard'
 function mountGuard () {
   document.body.innerHTML =
     '<div id="boot-guard">' +
-    '<div class="boot-title">正在启动 Sticky note…</div>' +
+    '<div class="boot-title">正在启动 个人笔记…</div>' +
     '<div class="boot-hint">若长时间停留在此页面，请按 Ctrl+R 重新加载。</div>' +
-    '<a id="boot-reload" href="/" style="display:none;">重新加载 Sticky note</a>' +
+    '<a id="boot-reload" href="/" style="display:none;">重新加载 个人笔记</a>' +
     '</div>'
 }
 

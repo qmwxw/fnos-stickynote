@@ -254,7 +254,8 @@ export function applyPreviewMetrics (body, metrics, posterContentWidth = POSTER_
 export function buildPosterElement (opts) {
   const {
     title, html, updated, created,
-    width = POSTER_WIDTH, withHeader = true, exportAt = new Date(), previewMetrics = null
+    width = POSTER_WIDTH, withHeader = true, exportAt = new Date(), previewMetrics = null,
+    siteTitle = '个人笔记'
   } = opts
 
   const root = document.createElement('div')
@@ -293,7 +294,7 @@ export function buildPosterElement (opts) {
 
   const foot = document.createElement('div')
   foot.className = 'poster-foot'
-  foot.textContent = `Sticky note · 导出于 ${formatPosterDate(exportAt)}`
+  foot.textContent = `${siteTitle || '个人笔记'} · 导出于 ${formatPosterDate(exportAt)}`
   root.appendChild(foot)
 
   return root
@@ -325,7 +326,7 @@ export function saveBlobDownload (blob, filename) {
  *   warnings 非空时由调用方决定提示文案（如分窗降级 / 图片占位）。
  */
 export async function exportNotePoster (note, opts = {}) {
-  const { width = POSTER_WIDTH, withHeader = true, previewMetrics = null } = opts
+  const { width = POSTER_WIDTH, withHeader = true, previewMetrics = null, siteTitle = '个人笔记' } = opts
   if (!note || !note.content) throw new Error('笔记内容为空')
 
   const html = sanitizeNoteHtml(note.content)
@@ -338,7 +339,8 @@ export async function exportNotePoster (note, opts = {}) {
     width,
     withHeader,
     exportAt,
-    previewMetrics
+    previewMetrics,
+    siteTitle
   })
   document.body.appendChild(el)
 

@@ -33,7 +33,7 @@ export function showBootFailure (summary) {
   if (!g || !document.body) return
   const title = g.querySelector('.boot-title')
   const hint = g.querySelector('.boot-hint')
-  if (title) { title.textContent = 'Sticky note 启动失败'; title.style.color = '#c45656' }
+  if (title) { title.textContent = '个人笔记 启动失败'; title.style.color = '#c45656' }
   if (hint) {
     hint.textContent = (summary ? `错误摘要：${summary}` : '应用初始化时发生异常。') +
       ' 可尝试重新加载；若反复出现，请检查网络与浏览器后重试，或联系 NAS 管理员查看应用日志（不会影响已保存的笔记数据）。'

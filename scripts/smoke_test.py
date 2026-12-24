@@ -220,8 +220,8 @@ def main():
         print("== 7. SPA 页面 ==")
         s, _, _, body = req("GET", "/")
         text = body.decode("utf-8", errors="replace")
-        # v21.96 改名：应用展示名由「便签」改为「Sticky note」（index.html 构建时写入）
-        check("首页 200 且标题为 Sticky note", s == 200 and "Sticky note" in text)
+        # 应用默认展示名为「个人笔记」（index.html 构建时写入）；保留自定义站点标题能力
+        check("首页 200 且默认标题为个人笔记", s == 200 and "个人笔记" in text)
         import re as _re
         m = _re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', text)
         csp = m.group(1) if m else ""
@@ -261,9 +261,37 @@ def main():
             # 8.2 缓存头：assets 发一年 immutable
             check("assets 缓存头 immutable 一年", "immutable" in h2.get("cache-control", "") and "31536000" in h2.get("cache-control", ""),
                   h2.get("cache-control", ""))
+            check("gzip/identity 均带 Vary: Accept-Encoding", "accept-encoding" in h1.get("vary", "").lower() and "accept-encoding" in h2.get("vary", "").lower(),
+                  f"{h1.get('vary')} / {h2.get('vary')}")
+            # 8.2b HEAD 协议合规：不压缩、不返回非法 Content-Length: -1、保留实际长度与 Vary
+            conn = http.client.HTTPConnection(BASE, timeout=10)
+            conn.request("HEAD", asset_path, headers={"Accept-Encoding": "gzip"})
+            hr = conn.getresponse(); hb = hr.read()
+            hh = {k.lower(): v for k, v in hr.getheaders()}; conn.close()
+            check("HEAD 不压缩且保留 Content-Length", hr.status == 200 and hh.get("content-encoding") is None and hh.get("content-length") == str(len(d2)) and len(hb) == 0,
+                  f"status={hr.status} ce={hh.get('content-encoding')} cl={hh.get('content-length')} body={len(hb)}")
+            # 8.2c Range/206 不被 gzip 破坏
+            conn = http.client.HTTPConnection(BASE, timeout=10)
+            conn.request("GET", asset_path, headers={"Accept-Encoding": "gzip", "Range": "bytes=0-15"})
+            rr = conn.getresponse(); rb = rr.read()
+            rh = {k.lower(): v for k, v in rr.getheaders()}; conn.close()
+            check("Range 206 保持未压缩且可读", rr.status == 206 and rh.get("content-encoding") is None and len(rb) == 16 and rr.getheader("Content-Range", "").startswith("bytes 0-15/"),
+                  f"status={rr.status} ce={rh.get('content-encoding')} len={len(rb)} cr={rh.get('content-range')}")
+            # 8.2d ETag + If-None-Match 304 不被 gzip 破坏
+            etag = h2.get("etag", "")
+            check("静态资源返回合法 ETag", bool(etag), etag)
+            st304, h304, d304 = raw_get(asset_path, {"Accept-Encoding": "gzip", "If-None-Match": etag})
+            check("If-None-Match 返回 304 无正文/不压缩且带 Vary", st304 == 304 and len(d304) == 0 and h304.get("content-encoding") is None and "accept-encoding" in h304.get("vary", "").lower(),
+                  f"status={st304} ce={h304.get('content-encoding')} body={len(d304)} vary={h304.get('vary')}")
         # 8.3 index.html / 根路径发 no-cache（根治升级后旧缓存白屏）
         st3, h3, _ = raw_get("/")
         check("根路径 no-cache", "no-cache" in h3.get("cache-control", ""), h3.get("cache-control", ""))
+        conn = http.client.HTTPConnection(BASE, timeout=10)
+        conn.request("HEAD", "/", headers={"Accept-Encoding": "gzip"})
+        hr2 = conn.getresponse(); hb2 = hr2.read()
+        hh2 = {k.lower(): v for k, v in hr2.getheaders()}; conn.close()
+        check("HEAD / 不压缩且 Content-Length 合法非负", hr2.status == 200 and hh2.get("content-encoding") is None and (hh2.get("content-length", "").isdigit() and int(hh2["content-length"]) > 1000) and len(hb2) == 0,
+              f"status={hr2.status} ce={hh2.get('content-encoding')} cl={hh2.get('content-length')} body={len(hb2)}")
 
         print("== 9. 回收站（v16 核心新增）==")
         # 建一篇带唯一标签的笔记

@@ -13,6 +13,7 @@ import {
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
+import { useConfigStore } from '@/stores/config'
 import api from '@/api/request'
 import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
@@ -221,8 +222,9 @@ const showShortQueryHint = computed(() => {
   return q.length > 0 && q.length < 3
 })
 
-onMounted(async () => {
-  await folderStore.loadFolders()
+onMounted(() => {
+  // 首屏并行：文件夹、笔记列表、标签彼此独立，不再串行等待。
+  folderStore.loadFolders()
   loadNotes()
   loadTags()
 })
@@ -702,7 +704,7 @@ async function handleCardMenuCommand(cmd, note) {
         message.warning('笔记内容为空，无需导出')
         return
       }
-      const r = await exportNotePoster(full)
+      const r = await exportNotePoster(full, { siteTitle: useConfigStore().siteTitle })
       message.success(`长图已导出：${r.filename}`)
     } catch {
       message.error('导出长图失败，请重试')

@@ -54,7 +54,7 @@ describe('通用附件：扩展名白名单、上传与卡片', () => {
   })
 
   it('允许文档/归档/文本/源码/音视频/图片，排除同源可执行类型', () => {
-    for (const ext of ['.pdf', '.docx', '.xlsx', '.pptx', '.zip', '.7z', '.rar', '.txt', '.md', '.csv', '.json', '.go', '.py', '.mp4', '.mp3', '.png', '.jpg', '.gif', '.webp']) {
+    for (const ext of ['.pdf', '.docx', '.xlsx', '.pptx', '.key', '.zip', '.7z', '.rar', '.txt', '.md', '.csv', '.json', '.go', '.py', '.mp4', '.mp3', '.png', '.jpg', '.gif', '.webp']) {
       expect(ATTACHMENT_EXTS).toContain(ext)
     }
     for (const ext of ['.html', '.htm', '.svg', '.js', '.css']) {

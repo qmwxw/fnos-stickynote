@@ -15,6 +15,7 @@ type upgrade struct {
 // upgrades 按版本号升序排列，新增版本追加在末尾
 var upgrades = []upgrade{
 	{"1.0.0", upgrade_v1_0_0},
+	{"2.7.10", upgrade_v2_7_10},
 	// {"1.2.0", upgrade_v1_2_0},
 	// {"1.3.0", nil},  // fn 为 nil 表示空升级，仅记录版本
 }
@@ -203,16 +204,16 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_uploads_user_id ON uploads(user_id)`,
-		// v21.97（用户反馈 B1）：site_title 默认值「便签」→「Sticky note」（应用改名）。
-		// INSERT OR IGNORE 仅影响全新安装（键已存在则跳过）；存量库的 site_title 保持用户
-		// 既有值不变（含用户已自行修改的标题）。
+		// v2.7.10：默认应用名统一为「个人笔记」。INSERT OR IGNORE 仅影响全新安装；
+		// 旧库中仍为历史默认值 Sticky note 的在 upgrade_v2_7_10 中一次性迁移，
+		// 用户自定义值保持不变。
 		// v21.133 M-04（审计 Grok-M-04 / GPT）：allow_register 种子由 'true' 改为 'false'——
 		// 新装实例默认不开放自助注册。仅影响全新安装（存量库保持用户既有值）。首管注册不受影响：
 		// 注册处理仅在 CountUsers()>0 时校验此开关，故首个管理员（count==0）总能注册；之后局域网
 		// 自助注册默认关闭，管理员可在【配额与限额/系统配置】中重新开启。
 		`INSERT OR IGNORE INTO configs (key, value, description) VALUES
 			('allow_register', 'false', '允许新用户注册（新装默认关闭；首个管理员注册不受此开关限制）'),
-			('site_title', 'Sticky note', '应用标题'),
+			('site_title', '个人笔记', '应用标题'),
 			('max_notes_per_user', '1000', '每用户最大笔记数'),
 			('cors_origins', '', 'CORS 跨域白名单（逗号分隔；* 全放行；空=仅同源）'),
 			('max_storage_mb_per_user', '1024', '每用户上传存储总配额（MB，0=不限）'),
@@ -292,3 +293,15 @@ func unescapeToFixpoint(s string) string {
 }
 
 // backfillContentText 把存量笔记的 content 转为纯文本回填 content_text。
+
+// upgrade_v2_7_10 将旧默认站点标题「Sticky note」安全迁移为「个人笔记」。
+// 仅精确匹配旧默认值，用户自定义的 site_title 绝不被覆盖；幂等。
+func upgrade_v2_7_10(tx *sql.Tx) error {
+	if _, err := tx.Exec(
+		"UPDATE configs SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE key = 'site_title' AND value = ?",
+		"个人笔记", "Sticky note",
+	); err != nil {
+		return err
+	}
+	return nil
+}

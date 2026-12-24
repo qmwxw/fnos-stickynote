@@ -188,6 +188,27 @@ describe('useNotes 乐观锁 version 同步（v21.84 修复 409）', () => {
     expect(ctx.currentNote.value.title).toBe('旧')
     expect(ctx.currentNote.value.version).toBe(1)
   })
+
+  it('快速连续点选不同笔记：慢的旧详情响应不得覆盖后选中的笔记', async () => {
+    const ctx = makeCtx()
+    const { selectNote } = useNotes(ctx.currentNote, ctx.currentTagInput)
+    const d1 = deferred()
+    const d2 = deferred()
+    getNote.mockImplementation((id) => (id === 1 ? d1.p : d2.p))
+
+    const p1 = selectNote({ id: 1, title: 'A', content: '<p>A</p>' })
+    const p2 = selectNote({ id: 2, title: 'B', content: '<p>B</p>' })
+    d2.resolve({ data: { id: 2, title: 'B-new', content: '<p>B-new</p>', tags: 'b', version: 2 } })
+    await p2
+    expect(ctx.currentNote.value.id).toBe(2)
+    expect(ctx.currentNote.value.title).toBe('B-new')
+    d1.resolve({ data: { id: 1, title: 'A-new', content: '<p>A-new</p>', tags: 'a', version: 1 } })
+    expect(await p1).toBe(false)
+    // 旧请求完成后仍保持后选中的笔记与标签
+    expect(ctx.currentNote.value.id).toBe(2)
+    expect(ctx.currentNote.value.title).toBe('B-new')
+    expect(ctx.currentTagInput.value).toEqual(['b'])
+  })
 })
 
 // ---- 滚动触底续载（2026-10-15 用户需求：默认 20 条 + 触底加载后 20 条）----

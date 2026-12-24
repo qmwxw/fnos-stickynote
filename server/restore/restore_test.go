@@ -1,6 +1,7 @@
 package restore
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -346,6 +347,9 @@ func TestRestorePreservesGenericAttachmentsAndMetadata(t *testing.T) {
 	pdfSum := sha256.Sum256(pdfBytes)
 	pdfSha := hex.EncodeToString(pdfSum[:])
 	legacyPng := []byte("legacy-png-bytes")
+	keyBytes := []byte("SYNTHETIC-TEST-KEY-NOT-REAL-RESTORE")
+	keySum := sha256.Sum256(keyBytes)
+	keySha := hex.EncodeToString(keySum[:])
 
 	mustDB := func(q string, args ...any) {
 		t.Helper()
@@ -361,11 +365,16 @@ func TestRestorePreservesGenericAttachmentsAndMetadata(t *testing.T) {
 		"doc.pdf", 1, len(pdfBytes), pdfSha, "项目合同.pdf", "application/pdf")
 	mustDB(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES(?,?,?,?,?,'','attached')`,
 		"legacy.png", 1, len(legacyPng), "", "")
-	mustDB(`INSERT INTO note_uploads(note_id,filename) VALUES(2,'doc.pdf'),(2,'legacy.png')`)
+	mustDB(`INSERT INTO uploads(filename,user_id,size,sha256,original_name,mime,status) VALUES(?,?,?,?,?,'application/octet-stream','attached')`,
+		"wxkey.key", 1, len(keyBytes), keySha, "private.wx0000000000000000.key")
+	mustDB(`INSERT INTO note_uploads(note_id,filename) VALUES(2,'doc.pdf'),(2,'legacy.png'),(2,'wxkey.key')`)
 	if err := os.WriteFile(filepath.Join(uploadDir, "doc.pdf"), pdfBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(uploadDir, "legacy.png"), legacyPng, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "wxkey.key"), keyBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -424,6 +433,16 @@ func TestRestorePreservesGenericAttachmentsAndMetadata(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(uploadDir, "legacy.png")); err != nil || string(got) != string(legacyPng) {
 		t.Fatalf("legacy image attachment not restored: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(uploadDir, "wxkey.key")); err != nil || !bytes.Equal(got, keyBytes) {
+		t.Fatalf(".key attachment not restored: %v", err)
+	}
+	var keyOrig, keyMime, keyRestoredSha string
+	if err := database.DB.QueryRow(`SELECT original_name,mime,sha256 FROM uploads WHERE filename='wxkey.key'`).Scan(&keyOrig, &keyMime, &keyRestoredSha); err != nil {
+		t.Fatal(err)
+	}
+	if keyOrig != "private.wx0000000000000000.key" || keyMime != "application/octet-stream" || keyRestoredSha != keySha {
+		t.Fatalf(".key metadata not restored: orig=%q mime=%q sha=%q", keyOrig, keyMime, keyRestoredSha)
 	}
 	if exists(filepath.Join(uploadDir, "after-backup.txt")) {
 		t.Fatal("post-backup extra attachment should not survive restore")

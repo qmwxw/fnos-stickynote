@@ -123,8 +123,14 @@ describe('buildPosterElement — 海报容器拼装', () => {
     expect(el.querySelector('.poster-title').textContent).toBe('T1')
     expect(el.querySelector('.poster-meta').textContent).toContain('2026-10-28 09:05')
     expect(el.querySelector('.poster-body').innerHTML).toContain('正文')
-    expect(el.querySelector('.poster-foot').textContent).toContain('Sticky note')
+    expect(el.querySelector('.poster-foot').textContent).toContain('个人笔记')
     expect(el.querySelector('style').textContent).toContain('.note-poster')
+  })
+  it('保留自定义站点标题（不强制覆盖为默认「个人笔记」）', () => {
+    const el = buildPosterElement({
+      title: 'T1', html: '<p>正文</p>', updated: '2026-10-28 09:05', siteTitle: '我的工作台'
+    })
+    expect(el.querySelector('.poster-foot').textContent).toContain('我的工作台 · 导出于')
   })
   it('无更新时间时回退创建时间', () => {
     const el = buildPosterElement({ title: 'T', html: '<p>x</p>', updated: '', created: '2026-01-02 03:04' })

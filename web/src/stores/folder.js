@@ -208,21 +208,37 @@ export const useFolderStore = defineStore('folder', () => {
     clearGrants()
   }
 
-  async function loadFolders() {
+  let loadInFlight = null
+  let loadSeq = 0
+
+  async function loadFolders(options = {}) {
+    const force = options === true || options?.force === true
+    if (loadInFlight && !force) return loadInFlight
+    const seq = ++loadSeq
+    const task = (async () => {
+      try {
+        const { data } = await getFolders()
+        if (seq === loadSeq) {
+          folders.value = data.folders || []
+          loaded.value = true
+        }
+      } catch {
+        if (seq === loadSeq) message.error('加载文件夹失败')
+      }
+      // 当前选中的文件夹若已锁定且本会话未解锁，回退到「全部笔记」，避免停在不可见视图
+      const active = activeFolder.value
+      if (active && isFolderLocked(active)) {
+        activeFolderId.value = 'all'
+        bumpNotesRefresh()
+      }
+      return folders.value
+    })()
+    loadInFlight = task
     try {
-      const { data } = await getFolders()
-      folders.value = data.folders || []
-      loaded.value = true
-    } catch {
-      message.error('加载文件夹失败')
+      return await task
+    } finally {
+      if (loadInFlight === task) loadInFlight = null
     }
-    // 当前选中的文件夹若已锁定且本会话未解锁，回退到「全部笔记」，避免停在不可见视图
-    const active = activeFolder.value
-    if (active && isFolderLocked(active)) {
-      activeFolderId.value = 'all'
-      bumpNotesRefresh()
-    }
-    return folders.value
   }
 
   async function createNewFolder(name, parentId = null) {
@@ -253,7 +269,7 @@ export const useFolderStore = defineStore('folder', () => {
     try {
       await moveFolder(id, position)
       // 乐观更新失败也无妨：重拉一次保证顺序与后端一致
-      await loadFolders()
+      await loadFolders({ force: true })
       return true
     } catch (e) {
       message.error(e.response?.data?.error || '移动失败')
@@ -293,7 +309,7 @@ export const useFolderStore = defineStore('folder', () => {
     forgetUnlocked(id)
     collapseFolder(id)
     const wasActive = activeFolderId.value === id
-    await loadFolders()
+    await loadFolders({ force: true })
     if (wasActive) {
       activeFolderId.value = 'all'
     }
@@ -306,7 +322,7 @@ export const useFolderStore = defineStore('folder', () => {
   async function decryptFolderById(id, password) {
     const { data } = await decryptFolder(id, password)
     forgetUnlocked(id)
-    await loadFolders()
+    await loadFolders({ force: true })
     bumpNotesRefresh()
     return data
   }
@@ -317,7 +333,7 @@ export const useFolderStore = defineStore('folder', () => {
     if (data?.unlock_token) saveGrant(id, data.unlock_token)
     markUnlocked(id)
     // 解锁后计数与锁定态可能变化，刷新一次文件夹列表
-    await loadFolders()
+    await loadFolders({ force: true })
     // v2.7.1：解锁父夹后默认自动展开其下属子文件夹
     if (customFolders.value.some(x => x.parent_id === id)) {
       expandFolder(id)

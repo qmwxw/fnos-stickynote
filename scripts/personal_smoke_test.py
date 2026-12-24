@@ -626,6 +626,37 @@ def phase_personal_full():
         s, _, is_err, _, _ = mcp_tool("attachment_download", {"filename": up2["filename"]})
         check("MCP 删除未引用附件后不可下载", is_err, str(is_err))
 
+        # 虚构 .key：普通二进制附件上传/下载/删除，不作私钥解析
+        key_bytes = b"SYNTHETIC-TEST-KEY-NOT-REAL-MCP-000000\n"
+        key_sha = hashlib.sha256(key_bytes).hexdigest()
+        key_up = mcp_json("attachment_upload", {
+            "filename": "private.wx0000000000000000.key",
+            "data": base64.b64encode(key_bytes).decode(),
+        })
+        key_name = key_up["filename"]
+        check("MCP 支持虚构 .key 作为普通二进制附件上传",
+              key_up.get("original_name") == "private.wx0000000000000000.key"
+              and key_up.get("sha256") == key_sha and key_up.get("size") == len(key_bytes)
+              and key_up.get("mime") == "application/octet-stream" and key_name.endswith(".key"),
+              str(key_up))
+        key_dl = mcp_json("attachment_download", {"filename": key_name})
+        key_decoded = base64.b64decode(key_dl.get("data", ""))
+        check("MCP .key 下载字节与 SHA256 一致",
+              key_dl.get("sha256") == key_sha and key_decoded == key_bytes
+              and key_dl.get("original_name") == "private.wx0000000000000000.key",
+              str(key_dl)[:240])
+        # 通过 HTTP 验证受控下载响应头（attachment + octet-stream + nosniff）
+        s, jdl, hdl, rawdl, _ = auth_get(f"/uploads/{key_name}?download=1", token)
+        check("MCP .key 附件 HTTP 下载为普通二进制附件",
+              s == 200 and rawdl == key_bytes
+              and hdl.get("content-type") == "application/octet-stream"
+              and "attachment" in (hdl.get("content-disposition") or "")
+              and hdl.get("x-content-type-options") == "nosniff",
+              f"status={s} headers={hdl}")
+        mcp_json("attachment_delete", {"filename": key_name})
+        s, _, is_err, _, _ = mcp_tool("attachment_download", {"filename": key_name})
+        check("MCP 删除虚构 .key 附件后不可下载", is_err and s in (200, 404), f"isError={is_err} status={s}")
+
         s, _, is_err, text, _ = mcp_tool("attachment_upload", {
             "filename": "x.svg", "data": base64.b64encode(b"<svg/>").decode()
         })

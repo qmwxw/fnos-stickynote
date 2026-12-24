@@ -18,12 +18,19 @@ import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNo
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
+import { useConfigStore } from '@/stores/config'
 import { stripHtml, splitTags, toggleTaskItemInHtml } from '@/utils/note'
 import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
+import { setEditorDirty } from '@/utils/swUpdate'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
-// v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
-import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
+// v21.220：代码块复制按钮（预览态按需动态加载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
+// v2.7.10：静态 import 会把 @tiptap/core + ProseMirror 整块拖进首屏，改为渲染预览内容时再加载。
+let codeCopyModulePromise = null
+function loadCodeCopyModule() {
+  if (!codeCopyModulePromise) codeCopyModulePromise = import('@/components/editor/codeBlockCopy')
+  return codeCopyModulePromise
+}
 import { handleStaticAttachmentClick } from '@/components/attachment/attachmentActions'
 import { getNote, moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
 
@@ -286,13 +293,17 @@ function onHistoryRestored(note) {
 }
 
 function attachPreviewCodeCopy() {
-  nextTick(() => {
-    attachCodeCopyButtons(viewContentRef.value)
-    attachCodeCopyButtons(notePreviewContentRef.value)
+  nextTick(async () => {
+    const viewEl = viewContentRef.value
+    const previewEl = notePreviewContentRef.value
+    if (!viewEl && !previewEl) return
+    const { attachCodeCopyButtons } = await loadCodeCopyModule()
+    attachCodeCopyButtons(viewEl)
+    attachCodeCopyButtons(previewEl)
   })
 }
 
-watch([sanitizedContent, previewSanitizedContent], attachPreviewCodeCopy)
+watch([sanitizedContent, previewSanitizedContent, previewMode, editMode], attachPreviewCodeCopy)
 
 // 列表预览：FTS 搜索命中时渲染 <mark> 高亮片段（P2-2），否则用纯文本摘要
 // v21.85：按 id+updated_at 记忆化——stripHtml 是全文 DOMParser 解析，
@@ -391,6 +402,7 @@ async function selectNote(note) {
     if (!saved) return
   }
   await _select(note)
+  if (currentNote.value?.id !== note.id) return
   resetBaseline(currentNote.value)
   isDirty.value = false
   editMode.value = false
@@ -450,6 +462,7 @@ function togglePreview() {
 
 async function quickEditNote(note) {
   await selectNote(note)
+  if (currentNote.value?.id !== note.id) return
   editMode.value = true
   if (isMobile.value) sidebarOpen.value = false
 }
@@ -683,7 +696,7 @@ async function exportNoteAsImage() {
     // 确保预览 DOM 已按最新内容渲染后再量测（加密笔记口令解锁后内容刚注入）
     await nextTick()
     const previewMetrics = collectPreviewMetrics()
-    const r = await exportNotePoster(currentNote.value, { previewMetrics })
+    const r = await exportNotePoster(currentNote.value, { previewMetrics, siteTitle: useConfigStore().siteTitle })
     if (r.sizeMB > 20) message.success(`长图已导出（${r.sizeMB} MB，文件较大）`)
     else message.success(`长图已导出：${r.filename}`)
     // 捕获警告（如分窗降级、图片占位）仅记控制台，不产出半截图口径由失败分支兜底
@@ -857,6 +870,7 @@ onUnmounted(() => {
   cleanupTimers()
 })
 
+let routeLoadSeq = 0
 watch(() => route.query.note_id, async (newId) => {
   if (!newId) return
   if (currentNote.value && String(newId) === String(currentNote.value.id)) return
@@ -871,6 +885,7 @@ watch(() => route.query.note_id, async (newId) => {
       return
     }
   }
+  const seq = ++routeLoadSeq
   await nextTick()
   openingNote.value = true
   try {
@@ -880,8 +895,9 @@ watch(() => route.query.note_id, async (newId) => {
       tagStore.loadTags().then((tags) => { allTags.value = [...tags] })
     ])
   } finally {
-    openingNote.value = false
+    if (seq === routeLoadSeq) openingNote.value = false
   }
+  if (seq !== routeLoadSeq) return
   clearSaveState()
   // v21.106 P1-8：URL 直达路径同样触发草稿恢复提示
   if (currentNote.value && String(currentNote.value.id) === String(newId)) {
@@ -996,6 +1012,10 @@ watch(() => currentNote.value?.id, () => {
 watch([editMode, previewMode], () => {
   viewSearchOpen.value = false
 })
+
+// SW/更新重载保护：编辑内容未落库期间不自动重载
+watch(isDirty, (dirty) => setEditorDirty(dirty), { immediate: true })
+onUnmounted(() => setEditorDirty(false))
 
   return {
     router, route, folderStore, folderSecurity, tagStore, customFolders,

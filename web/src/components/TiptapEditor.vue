@@ -1,136 +1,147 @@
 <template>
-  <div
-    v-if="editor"
-    class="tiptap-editor"
-  >
-    <EditorToolbar
-      ref="toolbarRef"
-      :editor="editor"
-      :tick="toolbarTick"
-      :search-open="searchOpen"
-      :shortcuts-open="shortcutsOpen"
-      @toggle-search="toggleSearchBar"
-      @open-shortcuts="shortcutsOpen = true"
-    />
-
-    <SearchReplaceBar
-      ref="searchBarRef"
-      :editor="editor"
-      :visible="searchOpen"
-      :show-replace="searchShowReplace"
-      :scroll-host="editorScrollRef"
-      :tick="toolbarTick"
-      @close="closeSearchBar"
-    />
-
+  <div class="tiptap-editor">
     <div
-      ref="editorScrollRef"
-      class="editor-content"
-      @mousedown.capture="onEditorMouseDown"
-      @mousemove="onEditorMouseMove"
-      @mouseleave="hideTablePlus"
-      @scroll.passive="hideTablePlus"
-      @contextmenu="handleContentContextMenu"
+      v-if="!editor"
+      class="tiptap-initializing"
+      role="status"
+      aria-live="polite"
     >
-      <editor-content :editor="editor" />
-
-      <!-- v2.7.2 表格悬停快速增列/增行 + 按钮（Joplin 风格：贴合当前列右边框/首列下边框交界线） -->
-      <button
-        v-if="tablePlus.colVisible"
-        type="button"
-        class="table-plus-btn table-plus-col"
-        title="右侧插入列"
-        aria-label="右侧插入列"
-        :style="{ left: tablePlus.colX + 'px', top: tablePlus.colY + 'px' }"
-        @mousedown.prevent.stop
-        @click.stop="onTablePlusAddCol"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="11"
-          height="11"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-        ><line
-          x1="8"
-          y1="3"
-          x2="8"
-          y2="13"
-        /><line
-          x1="3"
-          y1="8"
-          x2="13"
-          y2="8"
-        /></svg>
-      </button>
-      <button
-        v-if="tablePlus.rowVisible"
-        type="button"
-        class="table-plus-btn table-plus-row"
-        title="下方插入行"
-        aria-label="下方插入行"
-        :style="{ left: tablePlus.rowX + 'px', top: tablePlus.rowY + 'px' }"
-        @mousedown.prevent.stop
-        @click.stop="onTablePlusAddRow"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="11"
-          height="11"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-        ><line
-          x1="8"
-          y1="3"
-          x2="8"
-          y2="13"
-        /><line
-          x1="3"
-          y1="8"
-          x2="13"
-          y2="8"
-        /></svg>
-      </button>
+      <span
+        class="tiptap-initializing-spinner"
+        aria-hidden="true"
+      />
+      <span>编辑器加载中…</span>
     </div>
+    <template v-if="editor">
+      <EditorToolbar
+        ref="toolbarRef"
+        :editor="editor"
+        :tick="toolbarTick"
+        :search-open="searchOpen"
+        :shortcuts-open="shortcutsOpen"
+        @toggle-search="toggleSearchBar"
+        @open-shortcuts="shortcutsOpen = true"
+      />
 
-    <TableContextMenu
-      :visible="tableCtx.visible"
-      :x="tableCtx.x"
-      :y="tableCtx.y"
-      :context="tableCtx.context"
-      @close="closeTableContextMenu"
-      @command="handleTableCtxCommand"
-    />
+      <SearchReplaceBar
+        ref="searchBarRef"
+        :editor="editor"
+        :visible="searchOpen"
+        :show-replace="searchShowReplace"
+        :scroll-host="editorScrollRef"
+        :tick="toolbarTick"
+        @close="closeSearchBar"
+      />
 
-    <EditorContextMenu
-      :visible="editorCtx.visible"
-      :x="editorCtx.x"
-      :y="editorCtx.y"
-      :has-selection="editorCtx.hasSelection"
-      :marks="editorCtx.marks"
-      @close="closeEditorContextMenu"
-      @command="handleEditorCtxCommand"
-    />
+      <div
+        ref="editorScrollRef"
+        class="editor-content"
+        @mousedown.capture="onEditorMouseDown"
+        @mousemove="onEditorMouseMove"
+        @mouseleave="hideTablePlus"
+        @scroll.passive="hideTablePlus"
+        @contextmenu="handleContentContextMenu"
+      >
+        <editor-content :editor="editor" />
 
-    <SlashMenu
-      v-if="slashOpen"
-      ref="slashMenuRef"
-      :items="slashItems"
-      :active-index="slashIndex"
-      :top="slashPos.top"
-      :left="slashPos.left"
-      @select="applySlashItem"
-      @hover="slashIndex = $event"
-    />
+        <!-- v2.7.2 表格悬停快速增列/增行 + 按钮（Joplin 风格：贴合当前列右边框/首列下边框交界线） -->
+        <button
+          v-if="tablePlus.colVisible"
+          type="button"
+          class="table-plus-btn table-plus-col"
+          title="右侧插入列"
+          aria-label="右侧插入列"
+          :style="{ left: tablePlus.colX + 'px', top: tablePlus.colY + 'px' }"
+          @mousedown.prevent.stop
+          @click.stop="onTablePlusAddCol"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="11"
+            height="11"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          ><line
+            x1="8"
+            y1="3"
+            x2="8"
+            y2="13"
+          /><line
+            x1="3"
+            y1="8"
+            x2="13"
+            y2="8"
+          /></svg>
+        </button>
+        <button
+          v-if="tablePlus.rowVisible"
+          type="button"
+          class="table-plus-btn table-plus-row"
+          title="下方插入行"
+          aria-label="下方插入行"
+          :style="{ left: tablePlus.rowX + 'px', top: tablePlus.rowY + 'px' }"
+          @mousedown.prevent.stop
+          @click.stop="onTablePlusAddRow"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="11"
+            height="11"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          ><line
+            x1="8"
+            y1="3"
+            x2="8"
+            y2="13"
+          /><line
+            x1="3"
+            y1="8"
+            x2="13"
+            y2="8"
+          /></svg>
+        </button>
+      </div>
 
-    <EditorShortcutsPanel
-      :visible="shortcutsOpen"
-      @close="shortcutsOpen = false"
-    />
+      <TableContextMenu
+        :visible="tableCtx.visible"
+        :x="tableCtx.x"
+        :y="tableCtx.y"
+        :context="tableCtx.context"
+        @close="closeTableContextMenu"
+        @command="handleTableCtxCommand"
+      />
+
+      <EditorContextMenu
+        :visible="editorCtx.visible"
+        :x="editorCtx.x"
+        :y="editorCtx.y"
+        :has-selection="editorCtx.hasSelection"
+        :marks="editorCtx.marks"
+        @close="closeEditorContextMenu"
+        @command="handleEditorCtxCommand"
+      />
+
+      <SlashMenu
+        v-if="slashOpen"
+        ref="slashMenuRef"
+        :items="slashItems"
+        :active-index="slashIndex"
+        :top="slashPos.top"
+        :left="slashPos.left"
+        @select="applySlashItem"
+        @hover="slashIndex = $event"
+      />
+
+      <EditorShortcutsPanel
+        :visible="shortcutsOpen"
+        @close="shortcutsOpen = false"
+      />
+    </template>
   </div>
 </template>
 
@@ -146,7 +157,7 @@
 //   ② useEditor 生命周期胶水 + 内容回流（scheduleEmit/flushContent）+ toolbarTick 驱动留本组件；
 //   ③ 与 NotesView 的弹框组件化联动（另立项）。
 import { useEditor, EditorContent } from '@tiptap/vue-3'
-import { watch, ref } from 'vue'
+import { watch, ref, onBeforeUnmount } from 'vue'
 import StarterKit from '@tiptap/starter-kit'
 // v21.109 tiptap 3.x 迁移：Placeholder 并入 @tiptap/extensions（命名导入；本项目仅用 placeholder 文本，
 // 被移除的 considerAnyAsEmpty 选项未使用）
@@ -203,6 +214,7 @@ import { isSupportedAttachmentFile } from './editor/attachmentUpload'
 import { isUploadUrl } from '@/utils/uploadUrl'
 import { buildAttachmentMeta } from '@/utils/attachmentMeta'
 import { openAttachmentPreview } from '@/components/attachment/previewStore'
+import { setEditorDirty } from '@/utils/swUpdate'
 // v2.2.2 R3（R2 缺陷修复）：清理 R2 列宽缺陷遗留的「表格前纯 > 段落」。
 // 只剥紧邻表格的纯 '>' 段落，真实正文不受影响；幂等（清理后再载入无变化）。
 import { stripLegacyColWidthArtifacts } from './editor/tableColWidth'
@@ -529,6 +541,7 @@ const editor = useEditor({
   },
   onUpdate: () => {
     // v21.85：不再每事务全量 getHTML() 回流，防抖合并后统一发出
+    setEditorDirty(true)
     updateSlashState()
     scheduleEmit()
   },
@@ -637,6 +650,8 @@ watch(() => props.modelValue, (newValue) => {
   lastEmittedHtml = ed.getHTML()
 })
 
+
+onBeforeUnmount(() => setEditorDirty(false))
 </script>
 
 <style src="@/styles/tiptap-editor.css" scoped></style>

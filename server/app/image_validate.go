@@ -180,6 +180,7 @@ func decodeWebPConfig(r io.Reader) (int, int, error) {
 // HTML/SVG/JS/CSS are deliberately excluded because they can execute in a same-origin context.
 var AllowedAttachmentExts = map[string]bool{
 	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true,
+	".key": true,
 	".zip": true, ".7z": true, ".rar": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
 	".log": true, ".xml": true, ".yaml": true, ".yml": true, ".ini": true, ".conf": true, ".toml": true,
 	".sql": true, ".py": true, ".go": true, ".java": true, ".c": true, ".h": true, ".cpp": true, ".hpp": true,

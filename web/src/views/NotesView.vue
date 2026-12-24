@@ -452,7 +452,7 @@
             class="editor-content"
           >
             <TiptapEditor
-              v-if="!previewMode"
+              v-show="!previewMode"
               :key="currentNote?.id ?? 'draft'"
               ref="editorRef"
               v-model="currentNote.content"
@@ -460,7 +460,7 @@
               @update:model-value="markDirty"
             />
             <div
-              v-else
+              v-if="previewMode"
               ref="notePreviewContentRef"
               class="note-preview-content"
               @click="handleContentClick"
@@ -631,7 +631,12 @@
 import { Plus, Document, EditPen, View, Upload, ArrowLeft, ArrowRight, MoreFilled, Loading } from '@element-plus/icons-vue'
 import { formatDate } from '@/utils/note'
 import { defineAsyncComponent } from 'vue'
-const TiptapEditor = defineAsyncComponent(() => import('@/components/TiptapEditor.vue'))
+import EditorLoadingPlaceholder from '@/components/EditorLoadingPlaceholder.vue'
+const TiptapEditor = defineAsyncComponent({
+  loader: () => import('@/components/TiptapEditor.vue'),
+  loadingComponent: EditorLoadingPlaceholder,
+  delay: 0
+})
 import NoteSidebar from '@/components/NoteSidebar.vue'
 import LockIcon from '@/components/LockIcon.vue'
 import NoteImagePreview from '@/components/NoteImagePreview.vue'

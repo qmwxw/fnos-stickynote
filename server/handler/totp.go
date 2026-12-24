@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	totpIssuer       = "Sticky note" // v21.133 L-01：随应用改名 Sticky note（原「便签」）；仅影响新生成的 otpauth 标签，校验用密钥不受影响
+	totpIssuer       = "个人笔记" // v2.7.10：默认应用名统一为「个人笔记」；仅影响新生成的 otpauth 标签，校验用密钥不受影响
 	trustedDeviceTTL = 30 * 24 * time.Hour
 	recoveryCodeLen  = 10
 	recoveryCodeCnt  = 8

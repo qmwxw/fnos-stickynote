@@ -14,16 +14,30 @@ export const useTagStore = defineStore('tag', () => {
   const loaded = ref(false)
   const tagRefreshTick = ref(0)
 
-  async function loadTags() {
+  let loadInFlight = null
+  let loadSeq = 0
+
+  async function loadTags(options = {}) {
+    const force = options === true || options?.force === true
+    if (loadInFlight && !force) return loadInFlight
+    const seq = ++loadSeq
+    const task = (async () => {
+      try {
+        const { data } = await getTags()
+        if (seq === loadSeq) {
+          const list = Array.isArray(data?.tags) ? data.tags : []
+          // v2.7.3：严格保留后端 user_tags.sort_order 顺序，不再强制前端按拼音重排
+          tags.value = [...list]
+          loaded.value = true
+        }
+      } catch { /* keep previous tags */ }
+      return tags.value
+    })()
+    loadInFlight = task
     try {
-      const { data } = await getTags()
-      const list = Array.isArray(data?.tags) ? data.tags : []
-      // v2.7.3：严格保留后端 user_tags.sort_order 顺序，不再强制前端按拼音重排
-      tags.value = [...list]
-      loaded.value = true
-      return tags.value
-    } catch {
-      return tags.value
+      return await task
+    } finally {
+      if (loadInFlight === task) loadInFlight = null
     }
   }
 
@@ -56,7 +70,7 @@ export const useTagStore = defineStore('tag', () => {
     try {
       const { data } = await createTag(clean)
       const created = data?.tag || clean
-      await loadTags()
+      await loadTags({ force: true })
       message.success('标签创建成功')
       return created
     } catch (e) {
@@ -73,7 +87,7 @@ export const useTagStore = defineStore('tag', () => {
       if (Array.isArray(data?.tags)) {
         tags.value = [...data.tags]
       } else {
-        await loadTags()
+        await loadTags({ force: true })
       }
       return true
     } catch (e) {
@@ -101,7 +115,7 @@ export const useTagStore = defineStore('tag', () => {
     try {
       await renameTag(cleanOld, cleanNew)
       if (activeTag.value === cleanOld) activeTag.value = cleanNew
-      await loadTags()
+      await loadTags({ force: true })
       bumpTagRefresh()
       message.success('重命名成功')
       return true
@@ -117,7 +131,7 @@ export const useTagStore = defineStore('tag', () => {
     try {
       await deleteTag(clean)
       if (activeTag.value === clean) activeTag.value = ''
-      await loadTags()
+      await loadTags({ force: true })
       bumpTagRefresh()
       message.success('删除成功')
       return true

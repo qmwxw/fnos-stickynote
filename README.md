@@ -40,7 +40,7 @@
 | **检索** | SQLite FTS5 全文搜索、文件夹树、标签管理与排序、回收站 |
 | **历史** | 保存前快照、自动补快照、历史预览与一键恢复 |
 | **分享与导出** | 公开只读分享、长图 PNG、Markdown、批量 ZIP 导出；Markdown / HTML / TXT 导入 |
-| **通用附件** | PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、音视频、图片；统一 SVG 图标与附件文件卡片、独立下载/更多操作、统一预览中心（图片/PDF/文本/Markdown/源码/音视频/DOCX/XLSX/PPTX/ZIP 目录）；多选、拖拽、上传进度、失败重试；历史附件自动兼容 |
+| **通用附件** | PDF、Office、ZIP/7Z/RAR、TXT/MD/CSV/JSON、常见源码/配置、`.key` 二进制附件、音视频、图片；统一 SVG 图标与附件文件卡片、独立下载/更多操作、统一预览中心（图片/PDF/文本/Markdown/源码/音视频/DOCX/XLSX/PPTX/ZIP 目录）；多选、拖拽、上传进度、失败重试；历史附件自动兼容 |
 | **安全与备份** | 单篇笔记口令加密、文件夹访问锁、WebDAV 定时加密备份（`.snbak`）、隔离校验与失败回滚恢复 |
 | **个人模式** | 免登录个人会话、稳定账号解析、兼容既有单用户数据库；可选恢复标准多用户模式 |
 | **MCP** | 38 个工具覆盖笔记/文件夹/标签/历史/分享/回收站/批量/配额/附件，免密钥直接调用，并提供可视化管理页 |
@@ -49,7 +49,7 @@
 
 ### 方式一：飞牛 fnOS FPK（主要交付方式）
 
-1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.9-fnos-amd64.fpk`）。
+1. 获取个人版 FPK 安装包（文件名形如 `stickynote-personal-v2.7.10-fnos-amd64.fpk`）。
 2. 打开飞牛应用中心 → 手动安装 → 上传 FPK。
 3. 按向导配置应用端口（默认 `13390`）与网络访问设置（默认「可信网络模式」；可填写自定义可信 IP/CIDR、允许域名/Origin、可信反向代理；飞牛手机 App 用户可填写「可信网关 WebView 来源主机」），等待应用启动。
 4. 点击飞牛桌面「个人笔记」图标即可使用：
@@ -77,13 +77,13 @@ docker compose up -d --build
 或直接构建运行：
 
 ```bash
-docker build -t stickynote-personal:2.7.9 .
+docker build -t stickynote-personal:2.7.10 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.9
+  stickynote-personal:2.7.10
 ```
 
 - 容器内默认 `PERSONAL_MODE=1`、`PORT=13390`、`DATA_DIR=/app/data`，健康检查访问 `/api/health`。
@@ -94,7 +94,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.9/sticky-note
+./release/2.7.10/sticky-note
 ```
 
 默认监听 `13390`、数据目录 `./data`、静态资源目录 `./www`（构建时已内嵌到二进制）。常用环境变量：
@@ -314,7 +314,7 @@ sticky-note write-personal-network /path/to/personal-network.json \
 前置：Go 1.26.12+、Node.js 22+。
 
 ```bash
-make build          # 构建前端并编译单二进制到 release/2.7.9/sticky-note
+make build          # 构建前端并编译单二进制到 release/2.7.10/sticky-note
 make build-fpk      # 构建 Linux amd64/arm64 载荷并调用官方 fnpack 生成 FPK
 ```
 
@@ -323,7 +323,7 @@ FPK 构建说明：
 - 官方 fnpack CLI 需位于 `PATH`，或用 `FNPACK=/path/to/fnpack` 指定；`FNPACK_ARCHS="amd64"` 可只构建单架构。
 - 签名：默认使用 `fnpack` 已导入的开发者证书；也可通过 `FNPACK_KEY`、`FNPACK_CERT` 指定证书文件。未配置证书时设置 `FNPACK_NOSIGN=1` 可生成用于本地安装验证的未签名候选包（不可提交飞牛商店）。
 - 组包流程：`scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh`（临时 stage 内组装，不修改源模板）→ `scripts/verify-fpk.sh` 强制校验。
-- 产物位于 `release/v2.7.9/`，包含 `stickynote-personal-v2.7.9-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
+- 产物位于 `release/v2.7.10/`，包含 `stickynote-personal-v2.7.10-fnos-amd64.fpk` 等；使用 `FNPACK_NOSIGN=1` 本地构建时请在安装前确认飞牛系统允许手动安装未签名包，正式发布前应使用开发者证书重新签名。
 - 组包自测：`bash scripts/test-pack-fpk.sh`。
 
 ## 测试与质量
@@ -349,8 +349,8 @@ python3 scripts/check_secrets.py
 
 - 数据目录结构：`notepad.db`（SQLite + FTS5）、`upload/`（附件）、`logs/`、`tmp/`、`.jwt_secret`、`personal-network.json`（网络访问配置）。
 - 升级前请先退出应用或使用提供的升级脚本；FPK 升级脚本会先备份数据（数据库一致性快照、附件、历史 upload、`.jwt_secret`、`personal-network.json`，保留最近 3 份）再替换文件，保留既有数据库、附件与设置；备份失败会阻断升级。
-- 从 v2.7.6 / v2.7.7 / v2.7.8 覆盖升级：直接在飞牛应用中心手动安装 v2.7.9 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口与网络配置并兼容既有数据库（自动补充 MCP 调用记录表与配置默认值）；升级后旧进程被替换并重新加载新配置。历史附件、笔记、文件夹、标签、回收站、历史版本、网络配置与 MCP 配置/日志保持不变，无需重新上传附件或重写历史内容。
-- 回滚说明：升级前脚本会在数据目录保留最近 3 份备份（数据库一致性快照、附件、`.jwt_secret`、`personal-network.json`）；v2.7.9 无破坏性数据库变更，如需回滚可停止应用、安装 v2.7.8 等旧版 FPK 并保留数据目录，旧版会忽略新增的 `trusted_gateway_origins` 字段。若需完整恢复升级前状态，先停止服务，再按备份目录中的快照与附件恢复（切勿在应用运行中覆盖 SQLite 文件）。
+- 从 v2.7.6 / v2.7.7 / v2.7.8 / v2.7.9 覆盖升级：直接在飞牛应用中心手动安装 v2.7.10 FPK（勿卸载旧版、勿删除数据目录），升级向导会保留既有端口、网络配置与既有数据库；升级后旧进程被替换并重新加载新配置。历史附件、笔记、文件夹、标签、回收站、历史版本、网络配置与 MCP 配置/日志保持不变，无需重新上传附件或重写历史内容。旧默认站点标题 `Sticky note` 会幂等迁移为 `个人笔记`，用户自定义站点标题保持不变。
+- 回滚说明：升级前脚本会在数据目录保留最近 3 份备份（数据库一致性快照、附件、`.jwt_secret`、`personal-network.json`）；v2.7.10 无破坏性数据库变更，如需回滚可停止应用、安装 v2.7.9 等旧版 FPK 并保留数据目录。若需完整恢复升级前状态，先停止服务，再按备份目录中的快照与附件恢复（切勿在应用运行中覆盖 SQLite 文件）。
 - 卸载时默认保留数据；仅当在卸载向导显式选择删除数据时才清理个人版自身目录。
 - 备份建议：定期使用 WebDAV `.snbak` 备份，或直接备份整个数据目录（请先停止服务以保证 SQLite 一致性）。
 

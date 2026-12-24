@@ -4,7 +4,7 @@ import { buildAttachmentMeta, escapeHtml, formatFileSize } from '@/utils/attachm
 export { formatFileSize }
 
 export const ATTACHMENT_EXTS = [
-  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.key',
   '.zip', '.7z', '.rar', '.txt', '.md', '.csv', '.json', '.log', '.xml',
   '.yaml', '.yml', '.ini', '.conf', '.toml', '.sql', '.py', '.go', '.java',
   '.c', '.h', '.cpp', '.hpp', '.cs', '.rb', '.rs', '.php', '.ts', '.tsx',

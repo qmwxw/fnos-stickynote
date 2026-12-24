@@ -55,7 +55,7 @@ describe('2.7.1-4 关于弹窗 GitHub 入口与 UI 样式优化', () => {
     await wrapper.vm.$nextTick()
 
     expect(aboutVisible.value).toBe(true)
-    expect(wrapper.text()).toContain('Sticky note v2.7.1-4')
+    expect(wrapper.text()).toContain('个人笔记 v2.7.1-4')
     expect(wrapper.text()).toContain('开源协议：AGPL-3.0-or-later')
 
     const footer = wrapper.find('.sn-about-footer')

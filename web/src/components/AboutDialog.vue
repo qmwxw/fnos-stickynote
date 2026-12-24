@@ -9,7 +9,7 @@
   >
     <div class="sn-about-body">
       <p class="sn-about-line sn-about-name">
-        {{ aboutVersion ? 'Sticky note v' + aboutVersion : 'Sticky note' }}
+        {{ aboutVersion ? '个人笔记 v' + aboutVersion : '个人笔记' }}
       </p>
       <p class="sn-about-line">
         fnOS 原生便签 · Davy

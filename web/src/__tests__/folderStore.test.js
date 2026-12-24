@@ -196,6 +196,26 @@ describe('v2.3.0 文件夹访问锁', () => {
   })
 })
 
+describe('v2.7.10 loadFolders 去重与强制刷新', () => {
+  it('并发 loadFolders 共享同一次请求；force 可绕过去重', async () => {
+    let resolveFirst
+    getFolders.mockReset()
+    getFolders.mockReturnValueOnce(new Promise((r) => { resolveFirst = r }))
+    const s = useFolderStore()
+    const p1 = s.loadFolders()
+    const p2 = s.loadFolders()
+    expect(getFolders).toHaveBeenCalledTimes(1)
+    resolveFirst({ data: { folders: [defaultFolder, customA] } })
+    await Promise.all([p1, p2])
+    expect(s.loaded).toBe(true)
+
+    getFolders.mockResolvedValueOnce({ data: { folders: [defaultFolder, customA, customB] } })
+    await s.loadFolders({ force: true })
+    expect(getFolders).toHaveBeenCalledTimes(2)
+    expect(s.folders).toHaveLength(3)
+  })
+})
+
 describe('noteFolderHint（2.6.7 全部笔记选中笔记归属提示）', () => {
   it('初始为 null（无选中笔记不显示蓝点）', () => {
     const s = useFolderStore()

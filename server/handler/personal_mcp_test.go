@@ -664,6 +664,23 @@ func TestMCPAttachmentsAndSanitizer(t *testing.T) {
 		t.Fatalf("unsupported extension should fail, text=%s", text)
 	}
 
+	keyPayload := []byte("SYNTHETIC-TEST-KEY-NOT-REAL-111111")
+	keyUpload := mustMCPJSON(t, "attachment_upload", gin.H{
+		"filename": "private.wx1111111111111111.key",
+		"data":     base64.StdEncoding.EncodeToString(keyPayload),
+	})
+	keyFilename := keyUpload["filename"].(string)
+	if !strings.HasSuffix(keyFilename, ".key") || keyUpload["original_name"] != "private.wx1111111111111111.key" ||
+		keyUpload["mime"] != "application/octet-stream" || keyUpload["size"].(float64) != float64(len(keyPayload)) {
+		t.Fatalf("unexpected MCP .key upload: %v", keyUpload)
+	}
+	keyDownload := mustMCPJSON(t, "attachment_download", gin.H{"filename": keyFilename})
+	decodedKey, err := base64.StdEncoding.DecodeString(keyDownload["data"].(string))
+	if err != nil || !bytes.Equal(decodedKey, keyPayload) {
+		t.Fatalf("MCP .key download mismatch: %v", err)
+	}
+	mustMCPJSON(t, "attachment_delete", gin.H{"filename": keyFilename})
+
 	oversize := strings.Repeat("A", base64.StdEncoding.EncodedLen((8<<20)+1))
 	_, _, rpcErr = testMCPToolCall(t, "attachment_upload", gin.H{"filename": "big.txt", "data": oversize})
 	if rpcErr == nil || !strings.Contains(rpcErr.Message, "8 MiB") {

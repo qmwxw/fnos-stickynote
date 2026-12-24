@@ -2,13 +2,14 @@ package router
 
 import (
 	"bytes"
+	"compress/gzip"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 	"stickynote/appbase"
 	"stickynote/handler"
@@ -68,12 +69,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 			}
 		}
 	})
-	// gzip：压缩文本类响应（JS 373KB→约 124KB）。图片本身已压缩，
-	// 再 gzip 纯浪费 CPU，故按扩展名排除图片类型。
-	r.Use(gzip.Gzip(gzip.DefaultCompression,
-		gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".snbak"}),
-		gzip.WithExcludedPaths([]string{"/api/backup/download", "/api/sync/snapshot/"}), // 归档/快照 zip 已压缩，二次 gzip 纯耗 CPU
-	))
+	// gzip：仅压缩 GET 的可压缩文本响应；HEAD/Range/206/已编码响应原样透传，
+	// 统一按内容类型判定并正确设置 Vary: Accept-Encoding。
+	r.Use(middleware.Gzip(gzip.DefaultCompression))
 
 	r.GET("/health", handler.Health)
 	r.POST("/mcp", middleware.RateLimit(10, 20), middleware.MaxBodySize(16<<20), handler.MCP)
@@ -325,6 +323,11 @@ func Setup(uploadDir string, webDir string) http.Handler {
 			if hasAppStaticFile(webDir, distFS, path) {
 				// v2.1.2：交给 FileServer 的必须是**剥离前缀后**的路径
 				c.Request.URL.Path = path
+				if c.Writer.Header().Get("ETag") == "" {
+					if info := appStaticFileInfo(webDir, distFS, path); info != nil {
+						c.Writer.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, info.ModTime().Unix(), info.Size()))
+					}
+				}
 				fileServer.ServeHTTP(c.Writer, c.Request)
 				return
 			}
@@ -418,24 +421,25 @@ func legacyAdminRoute(p string) (string, bool) {
 	return "", false
 }
 
-func hasAppStaticFile(webDir string, distFS fs.FS, p string) bool {
+func appStaticFileInfo(webDir string, distFS fs.FS, p string) fs.FileInfo {
 	if webDir != "" {
-		// v21.90 P2（审计低危项）：改用 filepath.Join 消除双斜杠拼接；
-		// http.FileServer 本身拒绝 ..，此处为工程规范收敛。
 		if info, err := os.Stat(filepath.Join(webDir, p)); err == nil && !info.IsDir() {
-			return true
+			return info
 		}
 	}
 	if distFS != nil {
 		name := strings.TrimPrefix(p, "/")
-		if name == "" {
-			return false
-		}
-		if info, err := fs.Stat(distFS, name); err == nil && !info.IsDir() {
-			return true
+		if name != "" {
+			if info, err := fs.Stat(distFS, name); err == nil && !info.IsDir() {
+				return info
+			}
 		}
 	}
-	return false
+	return nil
+}
+
+func hasAppStaticFile(webDir string, distFS fs.FS, p string) bool {
+	return appStaticFileInfo(webDir, distFS, p) != nil
 }
 
 // readIndexHTML 读取 index.html（webDir 优先，embed 兜底）。
@@ -498,8 +502,10 @@ func serveAppIndex(c *gin.Context, webDir string, distFS fs.FS, prefix string) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 		return
 	}
+	body := rewriteAppAssetPaths(html, prefix)
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Header("Cache-Control", "no-cache")
+	c.Header("Content-Length", fmt.Sprintf("%d", len(body)))
 	c.Status(http.StatusOK)
-	_, _ = c.Writer.Write(rewriteAppAssetPaths(html, prefix))
+	_, _ = c.Writer.Write(body)
 }

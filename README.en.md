@@ -40,7 +40,7 @@ Differences from the official StickyNote package:
 | **Search & organize** | SQLite FTS5 full-text search, folder tree, tag management and ordering, trash |
 | **History** | Snapshot before each save, automatic snapshots, read-only preview and one-click restore |
 | **Sharing & export** | Read-only public share links, long-image PNG, Markdown and batch ZIP export; Markdown/HTML/TXT import |
-| **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, audio/video and images; unified SVG icons and attachment cards, independent download/more menu, unified preview center (images/PDF/text/Markdown/source/audio/video/DOCX/XLSX/PPTX/ZIP listing); multi-select, drag-and-drop, progress and retry; historical attachments compatible automatically |
+| **Generic attachments** | PDF, Office, ZIP/7Z/RAR, TXT/MD/CSV/JSON, common source/config files, `.key` binary attachments, audio/video and images; unified SVG icons and attachment cards, independent download/more menu, unified preview center (images/PDF/text/Markdown/source/audio/video/DOCX/XLSX/PPTX/ZIP listing); multi-select, drag-and-drop, progress and retry; historical attachments compatible automatically |
 | **Security & backup** | Per-note password encryption, folder access lock, scheduled encrypted WebDAV backups (`.snbak`), isolated verification and rollback-safe restore |
 | **Personal mode** | No-login personal session, stable account resolution, compatibility with existing single-user databases; optional standard multi-user mode |
 | **MCP** | 38 tools across notes/folders/tags/history/shares/trash/batch/quota/attachments, key-free, plus a visual management page |
@@ -49,7 +49,7 @@ Differences from the official StickyNote package:
 
 ### Option 1: fnOS FPK (primary delivery)
 
-1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.9-fnos-amd64.fpk`).
+1. Obtain the personal FPK package (for example `stickynote-personal-v2.7.10-fnos-amd64.fpk`).
 2. Open fnOS App Center → Manual install → upload the FPK.
 3. Configure the app port (default `13390`) and network access settings (default Trusted Network mode; optionally custom trusted IP/CIDRs, allowed domains/origins, trusted reverse proxies and the fnOS mobile App trusted gateway WebView origin host) in the wizard, then wait for the app to start.
 4. Click the「个人笔记」desktop icon:
@@ -77,13 +77,13 @@ docker compose up -d --build
 Or build and run directly:
 
 ```bash
-docker build -t stickynote-personal:2.7.9 .
+docker build -t stickynote-personal:2.7.10 .
 docker run -d --name stickynote-personal \
   -p 13390:13390 \
   -v "$PWD/data:/app/data" \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  stickynote-personal:2.7.9
+  stickynote-personal:2.7.10
 ```
 
 - Inside the container: `PERSONAL_MODE=1`, `PORT=13390`, `DATA_DIR=/app/data`; healthcheck hits `/api/health`.
@@ -94,7 +94,7 @@ docker run -d --name stickynote-personal \
 
 ```bash
 make build
-./release/2.7.9/sticky-note
+./release/2.7.10/sticky-note
 ```
 
 Defaults: port `13390`, data directory `./data`, web directory `./www` (embedded at build time). Common environment variables:
@@ -314,7 +314,7 @@ Confirm these boundaries match your environment:
 Requirements: Go 1.26.12+, Node.js 22+.
 
 ```bash
-make build          # build frontend and binary at release/2.7.9/sticky-note
+make build          # build frontend and binary at release/2.7.10/sticky-note
 make build-fpk      # build Linux amd64/arm64 payloads and package with official fnpack
 ```
 
@@ -323,7 +323,7 @@ FPK notes:
 - The official fnpack CLI must be in `PATH`, or set `FNPACK=/path/to/fnpack`; `FNPACK_ARCHS="amd64"` limits architectures.
 - Signing: uses the developer certificate imported into `fnpack` by default, or set `FNPACK_KEY` and `FNPACK_CERT`. Without a certificate, set `FNPACK_NOSIGN=1` for an unsigned local-verification candidate (cannot be submitted to the fnOS store).
 - Pipeline: `scripts/build-all.sh` → `scripts/build-fnpack.sh` → `scripts/pack-fpk.sh` (assembled in a temporary stage, source templates untouched) → `scripts/verify-fpk.sh`.
-- Outputs are in `release/v2.7.9/`, e.g. `stickynote-personal-v2.7.9-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
+- Outputs are in `release/v2.7.10/`, e.g. `stickynote-personal-v2.7.10-fnos-amd64.fpk`. Confirm the fnOS device permits manual installation of unsigned packages before installing a `FNPACK_NOSIGN=1` build; sign with a developer certificate before formal release.
 - Packaging self-test: `bash scripts/test-pack-fpk.sh`.
 
 ## Tests and quality gates
@@ -349,8 +349,8 @@ python3 scripts/check_secrets.py
 
 - Data layout: `notepad.db` (SQLite + FTS5), `upload/` (attachments), `logs/`, `tmp/`, `.jwt_secret`, `personal-network.json`.
 - Stop the app (or use the provided upgrade script) before upgrading; the FPK upgrade script backs up a consistent DB snapshot, attachments, legacy upload, `.jwt_secret` and `personal-network.json` (latest 3 copies) before replacing files; backup failure blocks the upgrade.
-- In-place upgrade from v2.7.6 / v2.7.7 / v2.7.8: install the v2.7.9 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port and network config and stays compatible with existing databases (adds the MCP call-log table and config defaults online); the old process is replaced and reloaded. Historical attachments, notes, folders, tags, trash, history snapshots, network config and MCP config/logs remain intact with no re-upload or content rewrite.
-- Rollback: the pre-upgrade script keeps the latest 3 backups in the data directory (consistent DB snapshot, attachments, `.jwt_secret`, `personal-network.json`). v2.7.9 has no destructive schema changes; to roll back, stop the app, install the older FPK (e.g. v2.7.8) and keep the data directory — the old version ignores the added `trusted_gateway_origins` field. For a full pre-upgrade restore, stop the service first and restore the snapshot/attachments from the backup directory (never overwrite SQLite files while running).
+- In-place upgrade from v2.7.6 / v2.7.7 / v2.7.8 / v2.7.9: install the v2.7.10 FPK via fnOS App Center manual install (do not uninstall or delete the data directory); the wizard preserves the port, network config and existing database; the old process is replaced and reloaded. Historical attachments, notes, folders, tags, trash, history snapshots, network config and MCP config/logs remain intact with no re-upload or content rewrite. The legacy default title `Sticky note` is idempotently migrated to `个人笔记`; user-customized site titles are preserved.
+- Rollback: the pre-upgrade script keeps the latest 3 backups in the data directory (consistent DB snapshot, attachments, `.jwt_secret`, `personal-network.json`). v2.7.10 has no destructive schema changes; to roll back, stop the app, install the older FPK (e.g. v2.7.9) and keep the data directory. For a full pre-upgrade restore, stop the service first and restore the snapshot/attachments from the backup directory (never overwrite SQLite files while running).
 - Uninstalling keeps data by default; it only deletes personal-edition directories when explicitly chosen in the wizard.
 - Recommended backup: scheduled WebDAV `.snbak` archives, or copy the whole data directory while the service is stopped for SQLite consistency.
 
